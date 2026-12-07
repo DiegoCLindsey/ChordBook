@@ -11,6 +11,8 @@ export function load() {
     songs: Array.isArray(data.songs) ? data.songs : null,
     // Cancioneros: { id, name, createdAt, entries: [{ songId, sections: { [claveSección]: oculta }, transpose? }] }
     books: Array.isArray(data.books) ? data.books : [],
+    // Borrados recientes { id: cuándo }, para que la sincronización no los resucite.
+    deleted: data.deleted && typeof data.deleted === 'object' ? data.deleted : {},
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
   };
 }

@@ -2,6 +2,8 @@ import { makeCtx, chordParts, hue, transposeLines, keyLabel } from './music.js';
 import { parse, serialize, convertLineType, groupSections } from './chordpro.js';
 import { load, persist, uid } from './store.js';
 import { ICON } from './icons.js';
+import { createCloud, providers, loadGoogle } from './cloud.js';
+import { libraryOf } from './sync.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -27,13 +29,56 @@ con un [D]solo bo[D7]tón`;
 if (!state.songs) {
   const p = parse(DEMO);
   const now = Date.now();
-  state.songs = [{ id: uid(), title: p.meta.title, artist: p.meta.artist, lines: p.lines, viewTranspose: 0, createdAt: now, updatedAt: now }];
-  save();
+  state.songs = [{ id: uid(), title: p.meta.title, artist: p.meta.artist, lines: p.lines, viewTranspose: 0, createdAt: now, updatedAt: now, demo: true }];
+  persistLocal();
 }
 
-function save() {
+/** Guarda solo en este dispositivo (ajustes como tema, notación o tamaño de letra). */
+function persistLocal() {
   if (!persist(state)) toast('No se pudo guardar: el almacenamiento del navegador está lleno');
 }
+
+/** Guarda un cambio en los datos: marca como modificados los objetos dados y lo sube a la nube. */
+function save(...touched) {
+  const now = Date.now();
+  for (const o of touched) if (o) o.updatedAt = now;
+  persistLocal();
+  cloud.changed();
+}
+
+/** Recuerda el borrado para que la sincronización no lo resucite desde otro dispositivo. */
+const markDeleted = (id) => (state.deleted[id] = Date.now());
+
+// La vista abierta registra cómo repintarse cuando llegan cambios de la nube,
+// y qué limpiar al salir de ella.
+let refreshView = null;
+let viewCleanup = null;
+
+/** Aplica la biblioteca fusionada reutilizando los objetos que ya hay (la vista abierta los usa). */
+function applyLibrary(lib) {
+  const reuse = (current, incoming) => {
+    const byId = new Map(current.map((x) => [x.id, x]));
+    return incoming.map((it) => {
+      const cur = byId.get(it.id);
+      if (!cur || cur === it) return it;
+      for (const k of Object.keys(cur)) delete cur[k];
+      return Object.assign(cur, it);
+    });
+  };
+  state.songs = reuse(state.songs, lib.songs);
+  state.books = reuse(state.books, lib.books);
+  state.deleted = lib.deleted;
+  persistLocal();
+  refreshView?.();
+}
+
+const cloud = createCloud({
+  read: () => libraryOf(state),
+  apply: applyLibrary,
+  // La primera vez, si la nube ya tiene canciones, no se sube la de ejemplo sin tocar.
+  firstSyncFilter: (local, remote) =>
+    remote.songs.length ? { ...local, songs: local.songs.filter((s) => !(s.demo && s.updatedAt === s.createdAt)) } : local,
+});
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -70,14 +115,14 @@ darkQuery.addEventListener?.('change', applyTheme);
 
 function toggleTheme() {
   state.settings.theme = isDark() ? 'light' : 'dark';
-  save();
+  persistLocal();
   applyTheme();
 }
 
 const notationLabel = () => (state.settings.notation === 'latin' ? 'Do Re Mi' : 'C D E');
 function toggleNotation() {
   state.settings.notation = state.settings.notation === 'latin' ? 'american' : 'latin';
-  save();
+  persistLocal();
   document.querySelectorAll('[data-act=notation]').forEach((b) => (b.textContent = notationLabel()));
 }
 
@@ -252,7 +297,7 @@ function createBook(then) {
   if (!name) return;
   const book = { id: uid(), name, entries: [], createdAt: Date.now() };
   state.books.push(book);
-  save();
+  save(book);
   then?.(book);
   return book;
 }
@@ -284,13 +329,13 @@ function songBooksDialog(song, onClose) {
       const b = findBook(id);
       if (checked) b.entries.push({ songId: song.id, sections: {} });
       else b.entries = b.entries.filter((e) => e.songId !== song.id);
-      save();
+      save(b);
     },
     extra: {
       label: 'Nuevo cancionero',
       action: () => createBook((b) => {
         b.entries.push({ songId: song.id, sections: {} });
-        save();
+        save(b);
         toast(`Añadida a «${b.name}»`);
       }),
     },
@@ -308,10 +353,12 @@ function showHome(tab) {
       <div class="brand">${ICON.note}<span>ChordBook</span></div>
       <span class="spacer"></span>
       ${notationBtn()}
+      ${cloudBtn()}
       ${themeBtn()}
       <details class="menu">
         <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
         <div class="menu-pop">
+          <a href="#/sync">Copia en la nube</a>
           <button data-act="import">Importar canciones…</button>
           <button data-act="export">Exportar biblioteca</button>
         </div>
@@ -355,6 +402,7 @@ function showHome(tab) {
   };
   q.oninput = draw;
   draw();
+  refreshView = draw;
 
   app.onclick = (e) => {
     if (menu.open && !e.target.closest('.menu')) menu.open = false;
@@ -440,6 +488,7 @@ function showBook(id) {
       : '<li class="empty">Este cancionero está vacío.<br>Pulsa «Añadir canciones».</li>';
   };
   draw();
+  refreshView = draw;
 
   app.onclick = (e) => {
     if (menu.open && !e.target.closest('.menu')) menu.open = false;
@@ -456,25 +505,26 @@ function showBook(id) {
       case 'down': {
         const j = b.dataset.act === 'up' ? i - 1 : i + 1;
         [book.entries[i], book.entries[j]] = [book.entries[j], book.entries[i]];
-        save();
+        save(book);
         draw();
         break;
       }
       case 'remove':
         book.entries.splice(i, 1);
-        save();
+        save(book);
         draw();
         break;
       case 'rename': {
         menu.open = false;
         const name = prompt('Nombre del cancionero', book.name)?.trim();
-        if (name) { book.name = name; save(); draw(); }
+        if (name) { book.name = name; save(book); draw(); }
         break;
       }
       case 'delbook':
         menu.open = false;
         if (confirm(`¿Eliminar el cancionero «${book.name}»? Las canciones no se borran.`)) {
           state.books = state.books.filter((x) => x !== book);
+          markDeleted(book.id);
           save();
           go('#/books');
         }
@@ -489,7 +539,7 @@ function showBook(id) {
           onToggle: (sid, checked) => {
             if (checked) book.entries.push({ songId: sid, sections: {} });
             else book.entries = book.entries.filter((x) => x.songId !== sid);
-            save();
+            save(book);
           },
           onClose: () => list.isConnected && draw(), // la vista puede haber cambiado ya
         });
@@ -552,6 +602,7 @@ async function importFiles(files) {
       for (const s of Array.isArray(list) ? list : []) {
         if (!s || !Array.isArray(s.lines)) continue;
         const song = sanitizeSong(s);
+        song.updatedAt = Date.now(); // lo importado a propósito prevalece sobre borrados anteriores
         const i = state.songs.findIndex((x) => x.id === song.id);
         if (i >= 0) state.songs[i] = song;
         else state.songs.push(song);
@@ -560,6 +611,7 @@ async function importFiles(files) {
       for (const b of Array.isArray(data.books) ? data.books : []) {
         if (!b) continue;
         const book = sanitizeBook(b);
+        book.updatedAt = Date.now();
         const i = state.books.findIndex((x) => x.id === book.id);
         if (i >= 0) state.books[i] = book;
         else state.books.push(book);
@@ -653,6 +705,7 @@ function showViewer(id, bookId) {
     $('#toff').textContent = off > 0 ? `+${off}` : off < 0 ? `−${-off}` : 'original';
   };
   draw();
+  refreshView = draw;
   requestWake();
 
   const transpose = (d) => {
@@ -664,12 +717,12 @@ function showViewer(id, bookId) {
   const setOffset = (v) => {
     if (entry) entry.transpose = v;
     else song.viewTranspose = v;
-    save();
+    save(entry ? book : song);
     draw();
   };
   const font = (d) => {
     state.settings.fontSize = Math.min(40, Math.max(12, state.settings.fontSize + d));
-    save();
+    persistLocal();
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
   };
 
@@ -699,7 +752,7 @@ function showViewer(id, bookId) {
         // Solo se guarda la diferencia con la canción: si coincide, se quita la excepción.
         if (hide === g.hidden) delete entry.sections[g.key];
         else entry.sections[g.key] = hide;
-        save();
+        save(book);
         draw();
         break;
       }
@@ -899,23 +952,25 @@ function showEditor(id, bookId) {
         syncFromText();
         draft.title = titleIn.value.trim() || guessTitle(draft.lines);
         draft.artist = artistIn.value.trim();
-        draft.updatedAt = Date.now();
+        delete draft.demo;
         if (!draft.id) {
           draft.id = uid();
-          draft.createdAt = draft.updatedAt;
-          state.songs.push(draft);
-        } else {
-          state.songs[state.songs.findIndex((s) => s.id === draft.id)] = draft;
+          draft.createdAt = Date.now();
         }
-        save();
+        const k = state.songs.findIndex((s) => s.id === draft.id);
+        if (k >= 0) state.songs[k] = draft;
+        else state.songs.push(draft); // nueva, o borrada en otro dispositivo mientras se editaba
+        save(draft);
         go(songHref(draft.id, book?.id));
         break;
       }
       case 'delete':
         if (confirm(`¿Eliminar «${existing.title}»? No se puede deshacer.`)) {
           state.songs = state.songs.filter((s) => s.id !== existing.id);
-          state.books.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== existing.id)));
-          save();
+          markDeleted(existing.id);
+          const affected = state.books.filter((b) => b.entries.some((e) => e.songId === existing.id));
+          affected.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== existing.id)));
+          save(...affected);
           go(book ? `#/book/${encodeURIComponent(book.id)}` : '#/');
         }
         break;
@@ -942,22 +997,151 @@ function showEditor(id, bookId) {
   refresh();
 }
 
+// ---------- Copia en la nube ----------
+
+function timeAgo(ts) {
+  if (!ts) return '';
+  const s = (Date.now() - ts) / 1000;
+  if (s < 60) return 'hace un momento';
+  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+  const d = new Date(ts);
+  const hm = d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  return new Date().toDateString() === d.toDateString() ? `hoy a las ${hm}` : `${d.toLocaleDateString('es')} ${hm}`;
+}
+
+function cloudStatusText(s) {
+  if (s.state === 'syncing') return 'Sincronizando…';
+  if (s.state === 'error') return 'No se pudo sincronizar';
+  if (s.state === 'auth') return 'Hay que reconectar';
+  if (s.state === 'off') return 'Sin conectar';
+  return s.lastSync ? `Sincronizado ${timeAgo(s.lastSync)}` : 'Al día';
+}
+
+const cloudBtn = () =>
+  `<a class="icon-btn cloud-btn" href="#/sync" data-cloud="${cloud.status.state}" aria-label="Copia en la nube: ${cloudStatusText(cloud.status)}" title="Copia en la nube">${ICON.cloud}<span class="dot"></span></a>`;
+
+// Mantiene al día el indicador de la nube de cualquier pantalla.
+cloud.onStatus((s) => {
+  document.querySelectorAll('.cloud-btn').forEach((b) => {
+    b.dataset.cloud = s.state;
+    b.setAttribute('aria-label', `Copia en la nube: ${cloudStatusText(s)}`);
+  });
+});
+
+const PROVIDER_INFO = {
+  dropbox: 'Se guarda en una carpeta propia de la app. La conexión no caduca.',
+  gdrive: 'Se guarda como ChordBook.json en tu Drive. Google pide reconectar cada cierto tiempo.',
+};
+
+function showSync() {
+  document.title = 'Copia en la nube · ChordBook';
+  if (providers.gdrive.configured) loadGoogle().catch(() => {}); // preparada para el toque
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="#/" aria-label="Volver">${ICON.back}</a>
+      <div class="bar-title"><div class="t">Copia en la nube</div></div>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </header>
+    <main class="library sync-page" id="syncmain"></main>`;
+  const main = $('#syncmain');
+  let busy = false;
+
+  const draw = () => {
+    const s = cloud.status;
+    const p = cloud.provider;
+    let html;
+    if (p && s.state !== 'off') {
+      html = `<section class="sync-card" data-cloud="${s.state}">
+          <div class="sync-head"><span class="book-icon">${ICON.cloud}</span>
+            <div class="song-meta"><div class="song-title">Conectado a ${esc(p.name)}</div>
+            <div class="song-artist"><span class="dot"></span>${esc(cloudStatusText(s))}</div></div></div>
+          ${s.message && s.state !== 'idle' && s.state !== 'syncing' ? `<p class="sync-msg">${esc(s.message)}</p>` : ''}
+          <div class="sync-actions">
+            ${s.state === 'auth'
+              ? '<button class="btn primary" data-act="reconnect">Reconectar</button>'
+              : `<button class="btn primary" data-act="syncnow"${s.state === 'syncing' ? ' disabled' : ''}>${ICON.sync}<span>Sincronizar ahora</span></button>`}
+            <button class="btn" data-act="disconnect">Desconectar</button>
+          </div>
+          <p class="hint">Copia en <b>${esc(p.where)}</b></p>
+        </section>`;
+    } else {
+      html = `<p class="hint">Guarda tus canciones y cancioneros en tu propia nube y tenlos iguales en el móvil y la tablet.
+          Los cambios se suben solos y, si editas en dos dispositivos, se combinan sin perder nada.</p>
+        ${['dropbox', 'gdrive'].map((id) => {
+          const pr = providers[id];
+          return `<button class="provider" data-act="connect" data-id="${id}"${pr.configured && !busy ? '' : ' disabled'}>
+              <span class="book-icon">${ICON.cloud}</span>
+              <span class="song-meta"><span class="song-title">Conectar ${esc(pr.name)}</span>
+              <span class="song-artist">${pr.configured ? PROVIDER_INFO[id] : 'No disponible todavía: falta registrar la app (ver README).'}</span></span>
+            </button>`;
+        }).join('')}`;
+    }
+    main.innerHTML = html + `<p class="hint small sync-foot">Se sincronizan las canciones y los cancioneros. El tema, la notación y el tamaño de letra son de cada dispositivo.</p>`;
+  };
+  draw();
+  const off = cloud.onStatus(draw);
+  viewCleanup = off;
+
+  const run = async (fn, ok) => {
+    busy = true;
+    draw();
+    try {
+      await fn();
+      if (ok) toast(ok);
+    } catch (e) {
+      toast(e.message || String(e));
+    } finally {
+      busy = false;
+      draw();
+    }
+  };
+
+  app.onclick = (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    switch (b.dataset.act) {
+      case 'connect': {
+        const id = b.dataset.id;
+        run(() => cloud.connect(id), id === 'gdrive' ? 'Conectado a Google Drive' : null);
+        break;
+      }
+      case 'reconnect': run(() => cloud.reconnect(), 'Reconectado'); break;
+      case 'syncnow': run(() => cloud.syncNow(), 'Sincronizado'); break;
+      case 'disconnect':
+        if (confirm(`¿Desconectar ${cloud.provider.name}? Tus canciones se quedan en este dispositivo y en la nube.`)) {
+          run(() => cloud.disconnect(), 'Desconectado');
+        }
+        break;
+    }
+  };
+}
+
 // ---------- Rutas ----------
 
 function route() {
   releaseWake();
   document.querySelectorAll('dialog.picker').forEach((d) => d.close());
   app.onclick = app.onchange = null;
+  refreshView = null;
+  viewCleanup?.();
+  viewCleanup = null;
   const [view, id, sub, sid] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (view === 'song' && id) showViewer(id);
   else if (view === 'book' && id && sub === 'song' && sid) showViewer(sid, id);
   else if (view === 'book' && id) showBook(id);
   else if (view === 'edit' && id) showEditor(id, sub);
   else if (view === 'new') showEditor(null);
+  else if (view === 'sync') showSync();
   else showHome(view === 'books' ? 'books' : 'songs');
   window.scrollTo(0, 0);
 }
 
 window.addEventListener('hashchange', route);
 applyTheme();
+// Si volvemos de autorizar Dropbox, hay que completar la conexión antes de pintar.
+try {
+  await cloud.init();
+} catch (e) {
+  setTimeout(() => toast(e.message || String(e)), 0);
+}
 route();
