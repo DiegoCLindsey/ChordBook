@@ -257,6 +257,13 @@ function createBook(then) {
   return book;
 }
 
+/**
+ * Transposición con la que se muestra una canción. Dentro de un cancionero, si se ha
+ * elegido un tono propio (`entry.transpose`), manda ese; si no, el de la canción.
+ */
+const hasOwnTone = (entry) => Number.isFinite(entry?.transpose);
+const effectiveOffset = (song, entry) => (hasOwnTone(entry) ? entry.transpose : song.viewTranspose || 0);
+
 /** Cuántas secciones quedan ocultas en este cancionero por decisión propia (no de la canción). */
 function bookHiddenCount(entry) {
   const song = findSong(entry.songId);
@@ -367,8 +374,8 @@ function showHome(tab) {
   };
 }
 
-function songItem(s, href, extra = '') {
-  const ctx = makeCtx(s.lines, s.viewTranspose || 0, state.settings.notation, true);
+function songItem(s, href, extra = '', offset = s.viewTranspose || 0) {
+  const ctx = makeCtx(s.lines, offset, state.settings.notation, true);
   const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
   return `<li><a class="item" href="${href}">
     <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist || extra ? `<div class="song-artist">${esc(s.artist || '')}${extra}</div>` : ''}</div>
@@ -404,7 +411,7 @@ function showBook(id) {
       </details>
     </header>
     <main class="library">
-      <p class="hint book-hint">Abre una canción y pulsa ${ICON.layers} para elegir qué secciones se ven en este cancionero. No afecta a la canción ni a otros cancioneros.</p>
+      <p class="hint book-hint">Dentro de este cancionero, el tono que elijas y las secciones que ocultes (abre una canción y pulsa ${ICON.layers}) son solo suyos: no afectan a la canción ni a otros cancioneros.</p>
       <ol class="songs entries" id="list"></ol>
     </main>
     <button class="fab" data-act="add">${ICON.plus}<span>Añadir canciones</span></button>`;
@@ -420,8 +427,9 @@ function showBook(id) {
       ? book.entries.map((e, i) => {
           const s = findSong(e.songId);
           const hidden = bookHiddenCount(e);
-          const extra = hidden ? `<span class="badge">${plural(hidden, 'sección oculta', 'secciones ocultas')}</span>` : '';
-          return songItem(s, `#/book/${encodeURIComponent(book.id)}/song/${encodeURIComponent(s.id)}`, extra)
+          let extra = hidden ? `<span class="badge">${plural(hidden, 'sección oculta', 'secciones ocultas')}</span>` : '';
+          if (hasOwnTone(e)) extra += '<span class="badge">tono propio</span>';
+          return songItem(s, `#/book/${encodeURIComponent(book.id)}/song/${encodeURIComponent(s.id)}`, extra, effectiveOffset(s, e))
             .replace('<li>', `<li class="entry" data-i="${i}"><span class="num">${i + 1}</span>`)
             .replace('</li>', `<span class="entry-actions">
                 <button class="icon-btn sm" data-act="up" aria-label="Subir"${i === 0 ? ' disabled' : ''}>${ICON.up}</button>
@@ -483,7 +491,7 @@ function showBook(id) {
             else book.entries = book.entries.filter((x) => x.songId !== sid);
             save();
           },
-          onClose: draw,
+          onClose: () => list.isConnected && draw(), // la vista puede haber cambiado ya
         });
         break;
     }
@@ -521,7 +529,11 @@ function sanitizeBook(b) {
     name: String(b.name || 'Cancionero'),
     entries: (Array.isArray(b.entries) ? b.entries : [])
       .filter((e) => e && typeof e.songId === 'string')
-      .map((e) => ({ songId: e.songId, sections: e.sections && typeof e.sections === 'object' ? { ...e.sections } : {} })),
+      .map((e) => ({
+        songId: e.songId,
+        sections: e.sections && typeof e.sections === 'object' ? { ...e.sections } : {},
+        ...(Number.isFinite(e.transpose) ? { transpose: e.transpose } : {}),
+      })),
     createdAt: Number(b.createdAt) || Date.now(),
   };
 }
@@ -616,7 +628,7 @@ function showViewer(id, bookId) {
       ${prev ? `<a class="icon-btn nav-btn" href="${prev.href}" aria-label="Anterior: ${esc(prev.s.title)}">${ICON.back}</a>` : ''}
       <div class="stepper" role="group" aria-label="Transposición">
         <button class="icon-btn" data-act="tdown" aria-label="Bajar un semitono">${ICON.minus}</button>
-        <button class="stepper-val" data-act="treset" title="Volver al tono original"><span id="tkey"></span><small id="toff"></small></button>
+        <button class="stepper-val" data-act="treset" title="Volver al tono original${book ? ' (en este cancionero)' : ''}"><span id="tkey"></span><small id="toff"></small></button>
         <button class="icon-btn" data-act="tup" aria-label="Subir un semitono">${ICON.plus}</button>
       </div>
       ${notationBtn()}
@@ -630,7 +642,7 @@ function showViewer(id, bookId) {
 
   const sheet = $('#sheet');
   const draw = () => {
-    const off = song.viewTranspose || 0;
+    const off = effectiveOffset(song, entry);
     const ctx = makeCtx(song.lines, off, state.settings.notation, true);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections })
@@ -644,9 +656,14 @@ function showViewer(id, bookId) {
   requestWake();
 
   const transpose = (d) => {
-    let v = (song.viewTranspose || 0) + d;
+    let v = effectiveOffset(song, entry) + d;
     if (Math.abs(v) >= 12) v = 0;
-    song.viewTranspose = v;
+    setOffset(v);
+  };
+  // En un cancionero el tono se guarda en el cancionero; fuera, en la canción.
+  const setOffset = (v) => {
+    if (entry) entry.transpose = v;
+    else song.viewTranspose = v;
     save();
     draw();
   };
@@ -689,7 +706,7 @@ function showViewer(id, bookId) {
       case 'books': songBooksDialog(song); break;
       case 'tup': transpose(1); break;
       case 'tdown': transpose(-1); break;
-      case 'treset': song.viewTranspose = 0; save(); draw(); break;
+      case 'treset': setOffset(0); break;
       case 'notation': toggleNotation(); draw(); break;
       case 'fup': font(2); break;
       case 'fdown': font(-2); break;
@@ -929,6 +946,7 @@ function showEditor(id, bookId) {
 
 function route() {
   releaseWake();
+  document.querySelectorAll('dialog.picker').forEach((d) => d.close());
   app.onclick = app.onchange = null;
   const [view, id, sub, sid] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (view === 'song' && id) showViewer(id);
