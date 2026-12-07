@@ -416,7 +416,7 @@ function formDialog({ title, fields, submitLabel = 'Guardar' }) {
     dlg.innerHTML = `
       <form method="dialog">
         <h2>${esc(title)}</h2>
-        ${fields.map((f, i) => `<label class="field"><span>${esc(f.label)}</span>
+        ${fields.map((f, i) => `<label class="form-field"><span>${esc(f.label)}</span>
           <input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${i === 0 ? ' autofocus' : ''} autocomplete="off"></label>`).join('')}
         <div class="confirm-actions">
           <button class="btn" type="button" data-r="cancel">Cancelar</button>
