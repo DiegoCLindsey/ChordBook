@@ -11,6 +11,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   se ven (botón de capas en el visor), sin tocar la canción ni los demás cancioneros. Si no
   se elige un tono en el cancionero, se usa el de la canción. Dentro de un cancionero el
   visor tiene botones de anterior/siguiente.
+  Desde «Añadir canciones» también se puede crear una canción nueva: al guardarla queda en
+  el cancionero (lo mismo en los bolos, como canción suelta).
 - **Bolos**: el repertorio de cada actuación, con nombre, fecha y lugar. Se llena con
   cancioneros enteros y canciones sueltas, en el orden que quieras. «Empezar» lo recorre
   todo seguido con anterior/siguiente. Las canciones de un cancionero suenan con el tono y

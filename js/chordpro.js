@@ -120,6 +120,19 @@ function tidy(lines) {
 }
 
 /** Texto plano o ChordPro → { lines, meta: { title?, artist? } }. Detecta el tipo de cada línea. */
+/**
+ * Limpia el texto pegado: quita caracteres invisibles (espacio de ancho cero, BOM, guion
+ * blando, marcas de dirección…) que traen las webs, WhatsApp o Word y que impiden reconocer
+ * los acordes, y convierte los espacios especiales (no separable, estrecho…) en espacios
+ * normales para no descuadrar las columnas.
+ */
+export function cleanText(input) {
+  return String(input)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+}
+
 export function parse(input) {
   const meta = {};
   const lines = [];
@@ -127,7 +140,7 @@ export function parse(input) {
   const push = (l) => lines.push({ ...l, hidden });
   const section = (label) => push({ type: 'section', label: label.trim() || 'Sección' });
 
-  for (let raw of String(input).replace(/\r\n?/g, '\n').split('\n')) {
+  for (let raw of cleanText(input).split('\n')) {
     raw = raw.replace(/\t/g, TAB).trimEnd();
     const t = raw.trim();
     if (!t) { push({ type: 'blank' }); continue; }
