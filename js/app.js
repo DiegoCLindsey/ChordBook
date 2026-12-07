@@ -155,11 +155,11 @@ document.addEventListener('visibilitychange', () => {
 // ---------- Render de líneas ----------
 
 function chordHtml(item, ctx) {
-  if (!item.chord) return `<span class="ch raw">${esc(item.text)}</span>`;
+  if (!item.chord) return `<span class="chip raw"><span class="ch">${esc(item.text)}</span></span>`;
   const p = chordParts(item.chord, ctx);
-  let html = `<span class="ch" style="--h:${hue(p.root.pc)}">${esc(p.root.name + p.suffix)}</span>`;
-  if (p.bass) html += `<span class="sl">/</span><span class="ch" style="--h:${hue(p.bass.pc)}">${esc(p.bass.name)}</span>`;
-  return html;
+  let html = `<span class="chip"><span class="ch" style="--h:${hue(p.root.pc)}">${esc(p.root.name + p.suffix)}</span>`;
+  if (p.bass) html += `<span class="ch bass" style="--h:${hue(p.bass.pc)}"><span class="sl">/</span>${esc(p.bass.name)}</span>`;
+  return html + '</span>';
 }
 
 const lyricLine = (text) => `<div class="ln lyr">${esc(text)}</div>`;
