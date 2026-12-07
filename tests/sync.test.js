@@ -104,3 +104,15 @@ test('sin cambios no vuelve a subir', async () => {
   assert.equal(cloud.uploads, 1);
   assert.equal(phone.engine.status.state, 'idle');
 });
+
+test('los bolos se fusionan y una copia antigua sin bolos no los borra', () => {
+  const gig = (id, t, name = id) => ({ id, name, updatedAt: T + t, items: [] });
+  const local = { ...lib(), gigs: [gig('g1', 10, 'local'), gig('g2', 5)] };
+  const remote = { ...lib(), gigs: [gig('g1', 20, 'nube')] };
+  const m = mergeLibraries(local, remote);
+  assert.deepEqual(m.gigs.map((g) => g.name).sort(), ['g2', 'nube']);
+  const old = parseLibrary(JSON.stringify({ songs: [], books: [] }));
+  assert.deepEqual(old.gigs, []);
+  assert.equal(mergeLibraries(local, old).gigs.length, 2);
+  assert.ok(!sameLibrary(local, { ...local, gigs: [] }));
+});

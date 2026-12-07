@@ -11,6 +11,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   se ven (botón de capas en el visor), sin tocar la canción ni los demás cancioneros. Si no
   se elige un tono en el cancionero, se usa el de la canción. Dentro de un cancionero el
   visor tiene botones de anterior/siguiente.
+- **Bolos**: el repertorio de cada actuación, con nombre, fecha y lugar. Se llena con
+  cancioneros enteros y canciones sueltas, en el orden que quieras. «Empezar» lo recorre
+  todo seguido con anterior/siguiente. Las canciones de un cancionero suenan con el tono y
+  las secciones de ese cancionero; las sueltas pueden tener tono y secciones propios en el
+  bolo. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
+  pasados.
 - **Visor**: secciones plegables, transposición por semitonos, cambio entre notación
   americana (C D E) y latina (Do Re Mi), tamaño de letra, modo día/noche. La pantalla
   no se apaga mientras se muestra una canción.
@@ -18,6 +24,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
   estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
   secciones enteras sin borrarlas y se insertan secciones.
+- **Copia de seguridad**: menú ⋮ → «Exportar copia (.zip)». El .zip lleva `chordbook.json`
+  (todo: canciones, cancioneros, bolos y sus ajustes), cada canción en ChordPro
+  (`canciones/`) y el repertorio de cada cancionero y bolo en texto. «Importar…» acepta ese
+  .zip y deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más
+  reciente; no borra nada) o **reemplazar todo** (con una segunda confirmación que dice qué
+  se borrará). También importa un .zip con canciones `.cho`/`.txt` sueltas, `.json` y texto.
 - **Eliminar**: botón «Gestionar» en la lista de canciones o de cancioneros (aparece una
   papelera por fila), «Eliminar» en el editor de la canción o en el menú del cancionero.
   Siempre se pide confirmación: al borrar una canción se avisa de en qué cancioneros está
@@ -94,4 +106,4 @@ Se guarda como ChordPro (`[G]Hola mun[D]do`), con tres extensiones:
 ## Desarrollo
 
 Sírvela con cualquier servidor estático (usa módulos ES y no funciona abriendo el archivo
-directamente), por ejemplo `python3 -m http.server`. Para las pruebas: `npm test` (Node 20+): analizador, fusión y motor de sincronización.
+directamente), por ejemplo `python3 -m http.server`. Para las pruebas: `npm test` (Node 20+ y `python3`): analizador, fusión, motor de sincronización y .zip.
