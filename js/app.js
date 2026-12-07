@@ -701,7 +701,7 @@ function showBook(id) {
                 <button class="icon-btn sm" data-act="remove" aria-label="Quitar del cancionero">${ICON.close}</button>
               </span></li>`);
         }).join('')
-      : '<li class="empty">Este cancionero está vacío.<br>Pulsa «Añadir canciones».</li>';
+      : '<li class="empty">Este cancionero está vacío.<br>Pulsa «Añadir canciones» para elegirlas o crear una nueva.</li>';
   };
   draw();
   refreshView = draw;
@@ -752,6 +752,7 @@ function showBook(id) {
             else book.entries = book.entries.filter((x) => x.songId !== sid);
             save(book);
           },
+          extra: { label: 'Nueva canción', action: () => go(`#/new/book/${encodeURIComponent(book.id)}`) },
           onClose: () => list.isConnected && draw(), // la vista puede haber cambiado ya
         });
         break;
@@ -924,6 +925,7 @@ function showGig(id) {
       else gig.items = gig.items.filter((x) => !(x.type === 'song' && x.songId === sid));
       save(gig);
     },
+    extra: { label: 'Nueva canción', action: () => go(`#/new/gig/${encodeURIComponent(gig.id)}`) },
     onClose: () => list.isConnected && draw(),
   });
 
@@ -971,6 +973,7 @@ function showGig(id) {
           title: `Añadir a «${gig.name}»`,
           choices: [
             { label: 'Cancelar', value: null },
+            { label: 'Crear una canción nueva', value: 'new' },
             { label: 'Canciones sueltas', value: 'songs' },
             { label: 'Cancioneros', value: 'books', kind: 'primary' },
           ],
@@ -978,6 +981,7 @@ function showGig(id) {
         if (!list.isConnected) break;
         if (what === 'books') addBooks();
         else if (what === 'songs') addSongs();
+        else if (what === 'new') go(`#/new/gig/${encodeURIComponent(gig.id)}`);
         break;
       }
     }
@@ -1413,7 +1417,11 @@ function guessTitle(lines) {
   return l ? l.text.trim().slice(0, 40) : 'Sin título';
 }
 
-/** from: { back: adónde volver, exit: adónde ir si se borra } (viene de un cancionero o bolo). */
+/**
+ * from (cuando se llega desde un cancionero o bolo):
+ *   back: adónde volver · exit: adónde ir si se borra
+ *   into + created(song): canción nueva que se añade ahí; created devuelve adónde ir al guardar.
+ */
 function showEditor(id, from = null) {
   const existing = id ? findSong(id) : null;
   if (id && !existing) return go('#/');
@@ -1430,7 +1438,7 @@ function showEditor(id, from = null) {
   app.innerHTML = `
     <header class="bar">
       <button class="icon-btn" data-act="cancel" aria-label="Cancelar">${ICON.close}</button>
-      <div class="bar-title"><div class="t">${existing ? 'Editar canción' : 'Nueva canción'}</div></div>
+      <div class="bar-title"><div class="t">${existing ? 'Editar canción' : 'Nueva canción'}</div>${!existing && from?.into ? `<div class="s">en ${esc(from.into)}</div>` : ''}</div>
       <button class="btn primary" data-act="save">Guardar</button>
     </header>
     <main class="editor">
@@ -1605,7 +1613,7 @@ function showEditor(id, from = null) {
         if (k >= 0) state.songs[k] = draft;
         else state.songs.push(draft); // nueva, o borrada en otro dispositivo mientras se editaba
         save(draft);
-        go(from?.back || songHref(draft.id));
+        go(!existing && from?.created ? from.created(draft) : from?.back || songHref(draft.id));
         break;
       }
       case 'delete':
@@ -1796,7 +1804,30 @@ function route() {
   } else if (view === 'edit' && id) {
     showEditor(id, book ? { back: songHref(id, book.id), exit: `#/book/${encodeURIComponent(book.id)}` } : null);
   }
-  else if (view === 'new') showEditor(null);
+  else if (view === 'new' && id === 'book' && findBook(sub)) {
+    const bk = findBook(sub);
+    showEditor(null, {
+      back: `#/book/${encodeURIComponent(bk.id)}`, into: `«${bk.name}»`,
+      created: (song) => {
+        bk.entries.push({ songId: song.id, sections: {} });
+        save(bk);
+        toast(`Añadida a «${bk.name}»`);
+        return songHref(song.id, bk.id);
+      },
+    });
+  } else if (view === 'new' && id === 'gig' && findGig(sub)) {
+    const gig = findGig(sub);
+    showEditor(null, {
+      back: gigHref(gig), into: `el bolo «${gig.name}»`,
+      created: (song) => {
+        const item = { type: 'song', songId: song.id, sections: {} };
+        gig.items.push(item);
+        save(gig);
+        toast(`Añadida a «${gig.name}»`);
+        return `${gigHref(gig)}/play/${gigSetlist(gig).findIndex((st) => st.entry === item) + 1}`;
+      },
+    });
+  } else if (view === 'new') showEditor(null);
   else if (view === 'sync') showSync();
   else showHome(view === 'books' || view === 'gigs' ? view : 'songs');
   window.scrollTo(0, 0);
