@@ -126,6 +126,32 @@ function toggleNotation() {
   document.querySelectorAll('[data-act=notation]').forEach((b) => (b.textContent = notationLabel()));
 }
 
+// Sostenidos y bemoles: según la tonalidad, siempre ♯ o siempre ♭ (ajuste del dispositivo).
+const ACCIDENTALS = {
+  auto: { label: '♯♭', title: 'Sostenidos y bemoles según la tonalidad' },
+  sharp: { label: '♯', title: 'Siempre sostenidos' },
+  flat: { label: '♭', title: 'Siempre bemoles' },
+};
+const accMode = () => (ACCIDENTALS[state.settings.accidentals] ? state.settings.accidentals : 'auto');
+const ctxFor = (lines, offset, pretty) => makeCtx(lines, offset, state.settings.notation, pretty, accMode());
+function cycleAccidentals() {
+  const order = ['auto', 'sharp', 'flat'];
+  state.settings.accidentals = order[(order.indexOf(accMode()) + 1) % order.length];
+  persistLocal();
+  const a = ACCIDENTALS[accMode()];
+  document.querySelectorAll('[data-act=accidentals]').forEach((b) => {
+    b.textContent = a.label;
+    b.title = `${a.title}. Toca para cambiar`;
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', String(accMode() !== 'auto'));
+  });
+  toast(a.title);
+}
+const accidentalsBtn = () => {
+  const a = ACCIDENTALS[accMode()];
+  return `<button class="pill acc-btn" data-act="accidentals" aria-pressed="${accMode() !== 'auto'}" title="${a.title}. Toca para cambiar" aria-label="${a.title}. Toca para cambiar">${a.label}</button>`;
+};
+
 const themeBtn = () =>
   `<button class="icon-btn" data-act="theme" aria-label="${isDark() ? 'Cambiar a modo día' : 'Cambiar a modo noche'}">${isDark() ? ICON.sun : ICON.moon}</button>`;
 const notationBtn = () =>
@@ -514,7 +540,7 @@ function showHome(tab) {
 }
 
 function songItem(s, href, extra = '', offset = s.viewTranspose || 0) {
-  const ctx = makeCtx(s.lines, offset, state.settings.notation, true);
+  const ctx = ctxFor(s.lines, offset, true);
   const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
   return `<li><a class="item" href="${href}">
     <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist || extra ? `<div class="song-artist">${esc(s.artist || '')}${extra}</div>` : ''}</div>
@@ -770,6 +796,7 @@ function showViewer(id, bookId) {
         <button class="icon-btn" data-act="tup" aria-label="Subir un semitono">${ICON.plus}</button>
       </div>
       ${notationBtn()}
+      ${accidentalsBtn()}
       <div class="stepper" role="group" aria-label="Tamaño de letra">
         <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
         <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
@@ -781,7 +808,7 @@ function showViewer(id, bookId) {
   const sheet = $('#sheet');
   const draw = () => {
     const off = effectiveOffset(song, entry);
-    const ctx = makeCtx(song.lines, off, state.settings.notation, true);
+    const ctx = ctxFor(song.lines, off, true);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections })
       + (next && !editingSections
@@ -847,6 +874,7 @@ function showViewer(id, bookId) {
       case 'tdown': transpose(-1); break;
       case 'treset': setOffset(0); break;
       case 'notation': toggleNotation(); draw(); break;
+      case 'accidentals': cycleAccidentals(); draw(); break;
       case 'fup': font(2); break;
       case 'fdown': font(-2); break;
       case 'theme': toggleTheme(); break;
@@ -895,6 +923,7 @@ function showEditor(id, bookId) {
           <button class="icon-btn" data-act="tup" aria-label="Subir un semitono">${ICON.plus}</button>
         </div>
         ${notationBtn()}
+        ${accidentalsBtn()}
         <span class="spacer"></span>
         ${themeBtn()}
       </div>
@@ -925,7 +954,7 @@ function showEditor(id, bookId) {
   const artistIn = $('#f-artist');
   const panes = $('.panes');
 
-  const ctx = (pretty) => makeCtx(draft.lines, 0, state.settings.notation, pretty);
+  const ctx = (pretty) => ctxFor(draft.lines, 0, pretty);
   const writeText = () => { ta.value = serialize(draft.lines, ctx(false)); textDirty = false; };
   const updateKey = () => { const c = ctx(true); $('#ekey').textContent = c.hasKey ? keyLabel(c) : '—'; };
   const refresh = () => { writeText(); renderRows(); updateKey(); };
@@ -1003,7 +1032,7 @@ function showEditor(id, bookId) {
     e.preventDefault();
     const p = parse(txt);
     applyMeta(p.meta);
-    ta.setRangeText(serialize(p.lines, makeCtx(p.lines, 0, state.settings.notation, false)), ta.selectionStart, ta.selectionEnd, 'end');
+    ta.setRangeText(serialize(p.lines, ctxFor(p.lines, 0, false)), ta.selectionStart, ta.selectionEnd, 'end');
     textDirty = true;
     draft.lines = parse(ta.value).lines;
     renderRows();
@@ -1067,6 +1096,7 @@ function showEditor(id, bookId) {
         refresh();
         break;
       case 'notation': syncFromText(); toggleNotation(); refresh(); break;
+      case 'accidentals': syncFromText(); cycleAccidentals(); refresh(); break;
       case 'theme': toggleTheme(); break;
       case 'convert': textDirty = true; syncFromText(); toast('Convertido al formato estándar'); break;
       case 'tab': setTab(b.dataset.tab); break;

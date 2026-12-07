@@ -65,7 +65,15 @@ const SHARP_ORDER = [6, 1, 8, 3, 10]; // Fa# Do# Sol# Re# La#
 const FLAT_ORDER = [10, 3, 8, 1, 6]; // Sib Mib Lab Reb Solb
 const DEFAULT_SPELLING = { 1: '#', 3: 'b', 6: '#', 8: 'b', 10: 'b' }; // C# Eb F# Ab Bb
 
-export function spellingFor(keyPc, minor) {
+/**
+ * Ortografía de las teclas negras. accidentals: 'auto' (según la armadura de la tonalidad),
+ * 'sharp' (siempre sostenidos) o 'flat' (siempre bemoles).
+ */
+export function spellingFor(keyPc, minor, accidentals = 'auto') {
+  if (accidentals === 'sharp' || accidentals === 'flat') {
+    const a = accidentals === 'sharp' ? '#' : 'b';
+    return Object.fromEntries(Object.keys(DEFAULT_SPELLING).map((p) => [p, a]));
+  }
   const sig = KEY_SIGNATURE[minor ? mod12(keyPc + 3) : keyPc];
   const map = { ...DEFAULT_SPELLING };
   if (sig > 0) SHARP_ORDER.slice(0, sig).forEach((p) => (map[p] = '#'));
@@ -114,13 +122,14 @@ export function detectKey(lines) {
 
 /**
  * Contexto de presentación: desplazamiento de transposición, notación
- * ('american' | 'latin'), símbolos tipográficos y ortografía según la tonalidad resultante.
+ * ('american' | 'latin'), símbolos tipográficos y ortografía según la tonalidad resultante
+ * (o forzada a sostenidos/bemoles con accidentals, ver spellingFor).
  */
-export function makeCtx(lines, offset = 0, notation = 'american', pretty = false) {
+export function makeCtx(lines, offset = 0, notation = 'american', pretty = false, accidentals = 'auto') {
   const k = detectKey(lines);
   const pc = mod12((k ? k.pc : 0) + offset);
   const minor = k ? k.minor : false;
-  return { offset, notation, pretty, spelling: spellingFor(pc, minor), key: { pc, minor }, hasKey: !!k };
+  return { offset, notation, pretty, spelling: spellingFor(pc, minor, accidentals), key: { pc, minor }, hasKey: !!k };
 }
 
 export const keyLabel = (ctx) => noteName(ctx.key.pc, ctx) + (ctx.key.minor ? 'm' : '');

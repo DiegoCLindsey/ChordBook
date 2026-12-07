@@ -25,7 +25,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   la nube conectada, el borrado llega también a los demás dispositivos.
 
 Los sostenidos y bemoles se escriben según la armadura de la tonalidad (`Ab` → `G#` en Mi
-mayor; `A#` → `Bb` en Fa mayor). Cada una de las 12 notas tiene su propio color y los
+mayor; `A#` → `Bb` en Fa mayor). El botón `♯♭` del visor y del editor
+cambia entre «según la tonalidad», «siempre sostenidos» (`Eb` → `D#`) y «siempre bemoles»
+(`F#` → `Gb`); es un ajuste del dispositivo, como la notación. Cada una de las 12 notas tiene su propio color y los
 acordes se muestran como chips de ese color (en `D/F#` el bajo lleva el suyo).
 
 ## Copia en la nube
