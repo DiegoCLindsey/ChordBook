@@ -443,12 +443,18 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
 
 /* ---- Formularios y diálogos con varias opciones ---- */
 .form-dlg form { margin: 0; }
-.field { display: grid; gap: 0.3rem; margin-top: 0.8rem; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
-.field input {
-  height: 46px; padding: 0 0.8rem; border: 1px solid var(--border); border-radius: 12px;
-  background: var(--bg); color: var(--text); font-size: 1rem; font-weight: 400; width: 100%;
+.form-field { display: grid; gap: 0.3rem; margin-top: 0.8rem; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.form-field input {
+  display: block; width: 100%; min-width: 0; height: 46px; margin: 0; padding: 0 0.8rem;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text);
+  font-size: 1rem; font-weight: 400; text-align: left;
 }
-.field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Chrome en Android centra la fecha y encoge el campo vacío: se iguala a los demás. */
+.form-field input[type='date'] { -webkit-appearance: none; appearance: none; line-height: 44px; }
+.form-field input[type='date']::-webkit-date-and-time-value { text-align: left; margin: 0; }
+.form-field input[type='date']::-webkit-calendar-picker-indicator { opacity: 0.6; }
+.form-field input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.form-dlg .confirm-actions { margin-top: 1.4rem; }
 .confirm-actions.stacked { flex-direction: column-reverse; align-items: stretch; }
 .confirm-actions.stacked .btn { width: 100%; }
 @media (max-width: 400px) {
@@ -459,4 +465,9 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
 /* Móviles de 320 px en un cancionero o bolo: la notación se cambia desde la portada o el editor. */
 @media (max-width: 350px) {
   .controls.has-nav [data-act=notation] { display: none; }
+}
+/* Portada en móviles estrechos: sin el nombre, para que quepan todos los botones. */
+@media (max-width: 370px) {
+  .brand span { display: none; }
+  .bar .pill { padding: 0 0.6rem; }
 }
