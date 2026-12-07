@@ -850,7 +850,10 @@ function showGig(id) {
     </header>
     <main class="library">
       <p class="hint book-hint">Los cancioneros suenan con sus tonos y secciones. Las canciones sueltas pueden tener tono y secciones propios en este bolo (abre una y pulsa ${ICON.layers}).</p>
-      <a class="btn primary play-btn" id="play" hidden>${ICON.play}<span>Empezar</span></a>
+      <div class="play-row" id="playrow" hidden>
+        <a class="btn primary play-btn" id="play">${ICON.play}<span>Empezar</span></a>
+        <a class="btn play-btn" id="cont">${ICON.scroll}<span>Modo continuo</span></a>
+      </div>
       <ol class="songs entries gig-items" id="list"></ol>
     </main>
     <button class="fab" data-act="add">${ICON.plus}<span>Añadir</span></button>`;
@@ -867,9 +870,9 @@ function showGig(id) {
     const setlist = gigSetlist(gig);
     $('#gname').textContent = gig.name;
     $('#ginfo').textContent = [gigDate(gig), gig.place, plural(setlist.length, 'canción', 'canciones')].filter(Boolean).join(' · ');
-    const play = $('#play');
-    play.hidden = !setlist.length;
-    play.href = `${gigHref(gig)}/play/1`;
+    $('#playrow').hidden = !setlist.length;
+    $('#play').href = `${gigHref(gig)}/play/1`;
+    $('#cont').href = `${gigHref(gig)}/all`;
     list.classList.toggle('sorting', sorting);
     let n = 0;
     const songRow = (step, extra = '') => {
@@ -1408,6 +1411,163 @@ function showViewer(id, seq = null, pos = -1) {
   };
 }
 
+// ---------- Bolo en modo continuo y teleprompter ----------
+
+const PROMPT_MAX = 20;
+const promptSpeed = () => Math.min(PROMPT_MAX, Math.max(1, Number(state.settings.promptSpeed) || 5));
+// Píxeles por segundo: crece con el nivel y con el tamaño de letra (más letra, más rápido).
+const promptPxPerSec = () => promptSpeed() * 4.5 * (state.settings.fontSize / 20);
+
+/** Todo el repertorio del bolo como una sola hoja, con desplazamiento automático opcional. */
+function showContinuous(gig, startAt = 1) {
+  const steps = gigSetlist(gig);
+  if (!steps.length) return go(gigHref(gig));
+  const collapsed = steps.map(() => new Set());
+  document.title = `${gig.name} · ChordBook`;
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="${gigHref(gig)}" aria-label="Volver al bolo">${ICON.back}</a>
+      <div class="bar-title"><div class="t">${esc(gig.name)}</div><div class="s" id="cur"></div></div>
+      ${themeBtn()}
+    </header>
+    <main class="sheet continuous" id="sheet"></main>
+    <footer class="controls has-nav prompt-controls">
+      ${notationBtn()}
+      ${accidentalsBtn()}
+      <div class="stepper" role="group" aria-label="Tamaño de letra">
+        <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
+        <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
+      </div>
+      <div class="stepper prompt" role="group" aria-label="Teleprompter">
+        <button class="icon-btn" data-act="sdown" aria-label="Más despacio">${ICON.minus}</button>
+        <button class="icon-btn play" data-act="play" aria-pressed="false" aria-label="Desplazar automáticamente">${ICON.play}</button>
+        <span class="stepper-val"><span id="spd"></span><small>velocidad</small></span>
+        <button class="icon-btn" data-act="sup" aria-label="Más deprisa">${ICON.plus}</button>
+      </div>
+    </footer>`;
+
+  const sheet = $('#sheet');
+  const playBtn = $('[data-act=play]');
+  const draw = () => {
+    sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
+    sheet.innerHTML = steps.map((st, i) => {
+      const off = effectiveOffset(st.song, st.entry);
+      const ctx = ctxFor(st.song.lines, off, true);
+      const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
+      const from = st.owner !== gig ? `<span class="badge">${esc(st.owner.name)}</span>` : '';
+      return `<article class="cont-song" data-n="${i}" id="song-${i + 1}">
+        <a class="cont-head" href="${gigHref(gig)}/play/${i + 1}" title="Abrir sola (tono y secciones)">
+          <span class="num">${i + 1}</span>
+          <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${esc(st.song.artist || '')}${from}</span></span>
+          ${key}
+        </a>
+        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections })}
+      </article>`;
+    }).join('') + '<p class="cont-end">Fin del bolo</p>';
+    $('#spd').textContent = promptSpeed();
+    current();
+  };
+
+  // Canción que se está viendo, en la cabecera.
+  const current = () => {
+    const top = 80;
+    let n = 0;
+    sheet.querySelectorAll('.cont-song').forEach((el, i) => { if (el.getBoundingClientRect().top <= top) n = i; });
+    $('#cur').textContent = `${n + 1}/${steps.length} · ${steps[n].song.title}`;
+  };
+
+  // Teleprompter: desplaza la ventana a velocidad constante; el dedo puede moverla mientras.
+  let playing = false;
+  let raf = 0;
+  let last = 0;
+  let pos = 0;
+  const atEnd = () => window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+  const frame = (t) => {
+    if (!playing) return;
+    const dt = Math.min(0.1, (t - last) / 1000);
+    last = t;
+    if (Math.abs(window.scrollY - pos) > 3) pos = window.scrollY; // se ha movido a mano
+    pos += promptPxPerSec() * dt;
+    window.scrollTo(0, pos);
+    if (atEnd()) return setPlaying(false);
+    raf = requestAnimationFrame(frame);
+  };
+  const setPlaying = (on) => {
+    if (on && atEnd()) { toast('Has llegado al final'); on = false; }
+    playing = on;
+    cancelAnimationFrame(raf);
+    playBtn.innerHTML = on ? ICON.pause : ICON.play;
+    playBtn.setAttribute('aria-pressed', String(on));
+    playBtn.setAttribute('aria-label', on ? 'Pausar' : 'Desplazar automáticamente');
+    document.body.classList.toggle('prompting', on);
+    if (on) {
+      pos = window.scrollY;
+      last = performance.now();
+      raf = requestAnimationFrame(frame);
+    }
+  };
+  const speed = (d) => {
+    state.settings.promptSpeed = Math.min(PROMPT_MAX, Math.max(1, promptSpeed() + d));
+    persistLocal();
+    $('#spd').textContent = promptSpeed();
+  };
+  const font = (d) => {
+    state.settings.fontSize = Math.min(40, Math.max(12, state.settings.fontSize + d));
+    persistLocal();
+    sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
+  };
+
+  draw();
+  refreshView = () => { const y = window.scrollY; draw(); window.scrollTo(0, y); };
+  requestWake();
+  const onScroll = () => current();
+  const onKey = (e) => {
+    if (e.target.closest?.('input, textarea')) return;
+    if (e.key === ' ' || e.key === 'k') { e.preventDefault(); setPlaying(!playing); }
+    else if (e.key === '+' || e.key === 'ArrowRight') speed(1);
+    else if (e.key === '-' || e.key === 'ArrowLeft') speed(-1);
+  };
+  const onHide = () => document.visibilityState === 'hidden' && setPlaying(false);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('keydown', onKey);
+  document.addEventListener('visibilitychange', onHide);
+  viewCleanup = () => {
+    setPlaying(false);
+    window.removeEventListener('scroll', onScroll);
+    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('visibilitychange', onHide);
+  };
+  if (startAt > 1) requestAnimationFrame(() => document.getElementById(`song-${startAt}`)?.scrollIntoView());
+
+  app.onclick = (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) {
+      // Tocar la letra pausa o sigue (no los enlaces de cada canción).
+      if (e.target.closest('#sheet') && !e.target.closest('a')) setPlaying(!playing);
+      return;
+    }
+    switch (b.dataset.act) {
+      case 'sec': {
+        const sec = b.closest('.sec');
+        const set = collapsed[Number(b.closest('.cont-song').dataset.n)];
+        const gi = Number(sec.dataset.sec);
+        const isCollapsed = sec.classList.toggle('collapsed');
+        if (isCollapsed) set.add(gi); else set.delete(gi);
+        b.setAttribute('aria-expanded', String(!isCollapsed));
+        break;
+      }
+      case 'play': setPlaying(!playing); break;
+      case 'sup': speed(1); break;
+      case 'sdown': speed(-1); break;
+      case 'notation': toggleNotation(); refreshView(); break;
+      case 'accidentals': cycleAccidentals(); refreshView(); break;
+      case 'fup': font(2); break;
+      case 'fdown': font(-2); break;
+      case 'theme': toggleTheme(); break;
+    }
+  };
+}
+
 // ---------- Editor ----------
 
 const TYPE_LABELS = { chords: 'Acordes', lyrics: 'Letra', section: 'Sección' };
@@ -1797,6 +1957,10 @@ function route() {
     const gig = findGig(id);
     if (!gig) return go('#/gigs');
     showViewer(null, gigSeq(gig), Number(sid) - 1);
+  } else if (view === 'gig' && id && sub === 'all') {
+    const gig = findGig(id);
+    if (!gig) return go('#/gigs');
+    showContinuous(gig, Number(sid) || 1);
   } else if (view === 'gig' && id) showGig(id);
   else if (view === 'edit' && id && sub === 'gig') {
     const gig = findGig(sid);
