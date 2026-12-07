@@ -320,3 +320,33 @@ dialog.picker::backdrop { background: rgb(0 0 0 / 0.45); }
 .pick input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
 .pick .song-title, .pick .song-artist { display: block; }
 .picker-foot { display: flex; justify-content: center; }
+
+/* ---- Copia en la nube ---- */
+.menu-pop a { display: block; padding: 0.85rem 1rem; border-radius: 10px; }
+.menu-pop a:hover { background: var(--surface-2); }
+.cloud-btn { position: relative; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.cloud-btn .dot { position: absolute; right: 8px; bottom: 9px; box-shadow: 0 0 0 2px var(--bg); }
+[data-cloud='off'] .dot, .cloud-btn[data-cloud='off'] .dot { display: none; }
+[data-cloud='off'].cloud-btn { color: var(--muted); }
+[data-cloud='idle'] .dot { background: #2fa36b; }
+[data-cloud='syncing'] .dot { background: var(--accent); animation: pulse 1s ease-in-out infinite alternate; }
+[data-cloud='error'] .dot { background: var(--danger); }
+[data-cloud='auth'] .dot { background: #e0a020; }
+@keyframes pulse { to { opacity: 0.3; } }
+
+.sync-page .hint { font-size: 0.95rem; }
+.sync-card { padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow); }
+.sync-head { display: flex; align-items: center; gap: 0.75rem; }
+.sync-head .song-artist { display: flex; align-items: center; gap: 0.4rem; }
+.sync-msg { margin: 0.75rem 0 0; padding: 0.6rem 0.8rem; border-radius: 10px; background: var(--surface-2); font-size: 0.9rem; }
+.sync-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0.75rem; }
+.sync-card .hint { margin: 0; }
+.sync-foot { margin-top: 1.25rem; }
+.provider {
+  display: flex; align-items: center; gap: 0.8rem; width: 100%; margin-top: 0.6rem; padding: 0.9rem 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+  text-align: left; cursor: pointer;
+}
+.provider .song-title, .provider .song-artist { display: block; white-space: normal; }
+.provider:disabled { opacity: 0.55; cursor: default; }

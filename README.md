@@ -22,6 +22,57 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 Los sostenidos y bemoles se escriben según la armadura de la tonalidad (`Ab` → `G#` en Mi
 mayor; `A#` → `Bb` en Fa mayor). Cada una de las 12 notas tiene su propio color.
 
+## Copia en la nube
+
+Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Google (cuenta de
+FinanceApp)**, **Dropbox** o **Google Drive** y la biblioteca (canciones y cancioneros) se sube sola tras cada cambio,
+al abrir la app y cada minuto mientras está abierta. Si se edita en dos dispositivos, se
+fusiona canción a canción y cancionero a cancionero (gana la edición más reciente) y los
+borrados no resucitan. El tema, la notación y el tamaño de letra son de cada dispositivo.
+
+- **Google (cuenta de FinanceApp)**: reutiliza el proyecto de Firebase de FinanceApp, sin
+  configurar nada. ChordBook está en el mismo dominio (`diegoclindsey.github.io`), que ya
+  está autorizado en ese proyecto, y lee la configuración pública que publica el despliegue
+  de FinanceApp (`/financeapp/firebase/firebase-config.js`). Guarda en
+  `users/{uid}/data/chordbook` (troceado en `chordbook_part_N` si pasa de ~300 KB), que las
+  reglas de Firestore de FinanceApp ya permiten a las cuentas de su lista blanca. Las
+  subidas son transacciones con comprobación de revisión. La sesión no caduca.
+  Si FinanceApp deja de publicarse ahí, se puede fijar la config en `CLOUD_CONFIG.firebase`.
+- **Dropbox**: OAuth con PKCE y *refresh token*; la conexión no caduca. Solo ve la
+  carpeta de la app (`Aplicaciones/<nombre de la app>/chordbook.json`).
+- **Google Drive**: permiso `drive.file` (solo el `ChordBook.json` que crea la app).
+  Google da acceso por 1 hora a apps sin servidor; después hay que pulsar «Reconectar».
+  Mientras tanto los cambios se guardan en el dispositivo.
+
+Para activar Dropbox o Drive hay que registrar la app en cada servicio una vez y poner su identificador
+público en `js/cloud-config.js` (no son secretos).
+
+### Dropbox
+
+1. <https://www.dropbox.com/developers/apps> → *Create app* → *Scoped access* → *App folder*.
+2. Pestaña *Permissions*: marca `files.content.read` y `files.content.write` → *Submit*.
+3. Pestaña *Settings*:
+   - *OAuth2 → Redirect URIs*: añade `https://diegoclindsey.github.io/ChordBook/`
+     (y `http://localhost:8123/` para probar en local).
+   - *Allow public clients (Implicit Grant & PKCE)*: *Allow*.
+4. Copia el *App key* en `dropboxAppKey`.
+
+Se puede reutilizar la app de Dropbox que ya tengas para FinanceApp: añade la *Redirect URI*,
+permite PKCE y usa su *App key*. La copia quedará en la carpeta de esa app, junto a la de
+FinanceApp (`chordbook.json`; no se pisan).
+
+### Google Drive
+
+1. <https://console.cloud.google.com/> → crea un proyecto.
+2. *APIs y servicios → Biblioteca*: habilita **Google Drive API**.
+3. *Google Auth Platform* (pantalla de consentimiento): tipo *Externo*. En *Acceso a datos*
+   añade el permiso `.../auth/drive.file`. En *Público*, deja la app en *Prueba* y añade tu
+   cuenta como usuario de prueba (o publícala: `drive.file` no exige verificación).
+4. *Clientes → Crear cliente → Aplicación web*. En *Orígenes de JavaScript autorizados*:
+   `https://diegoclindsey.github.io` (y `http://localhost:8123`). No hacen falta URIs de
+   redirección.
+5. Copia el *ID de cliente* en `googleClientId`.
+
 ## Formato
 
 Se guarda como ChordPro (`[G]Hola mun[D]do`), con tres extensiones:
@@ -35,4 +86,4 @@ Se guarda como ChordPro (`[G]Hola mun[D]do`), con tres extensiones:
 ## Desarrollo
 
 Sírvela con cualquier servidor estático (usa módulos ES y no funciona abriendo el archivo
-directamente), por ejemplo `python3 -m http.server`. Para las pruebas: `npm test` (Node 20+).
+directamente), por ejemplo `python3 -m http.server`. Para las pruebas: `npm test` (Node 20+): analizador, fusión y motor de sincronización.
