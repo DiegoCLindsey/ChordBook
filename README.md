@@ -18,6 +18,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
   estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
   secciones enteras sin borrarlas y se insertan secciones.
+- **Eliminar**: botón «Gestionar» en la lista de canciones o de cancioneros (aparece una
+  papelera por fila), «Eliminar» en el editor de la canción o en el menú del cancionero.
+  Siempre se pide confirmación: al borrar una canción se avisa de en qué cancioneros está
+  (se quita de ellos); al borrar un cancionero sus canciones no se borran. Con la copia en
+  la nube conectada, el borrado llega también a los demás dispositivos.
 
 Los sostenidos y bemoles se escriben según la armadura de la tonalidad (`Ab` → `G#` en Mi
 mayor; `A#` → `Bb` en Fa mayor). Cada una de las 12 notas tiene su propio color.
