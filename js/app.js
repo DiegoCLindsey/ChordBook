@@ -343,6 +343,77 @@ function songBooksDialog(song, onClose) {
   });
 }
 
+// ---------- Confirmaciones y borrados ----------
+
+/**
+ * Diálogo de confirmación para acciones peligrosas. Devuelve una promesa con true/false.
+ * El botón de cancelar es el que tiene el foco: un toque o Intro por error no borra nada.
+ */
+function confirmDialog({ title, message, confirmLabel = 'Eliminar', danger = true }) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm';
+    dlg.innerHTML = `
+      <h2>${esc(title)}</h2>
+      <div class="confirm-msg">${message}</div>
+      <div class="confirm-actions">
+        <button class="btn" data-r="0" autofocus>Cancelar</button>
+        <button class="btn ${danger ? 'danger-fill' : 'primary'}" data-r="1">${esc(confirmLabel)}</button>
+      </div>`;
+    document.body.append(dlg);
+    let result = false;
+    dlg.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]');
+      if (b) { result = b.dataset.r === '1'; dlg.close(); }
+      else if (e.target === dlg) dlg.close(); // tocar fuera = cancelar
+    });
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
+    dlg.showModal();
+  });
+}
+
+const syncNote = () =>
+  cloud.provider && cloud.status.state !== 'off'
+    ? `<p>También se borrará de ${esc(cloud.provider.name)} y de tus otros dispositivos al sincronizar.</p>`
+    : '';
+
+/** Pide confirmación y elimina la canción (y la quita de los cancioneros). Devuelve si se borró. */
+async function deleteSong(song) {
+  const inBooks = state.books.filter((b) => b.entries.some((e) => e.songId === song.id));
+  const ok = await confirmDialog({
+    title: `¿Eliminar «${song.title}»?`,
+    message: `<p>Se borrará la canción con su letra y sus acordes.</p>
+      ${inBooks.length ? `<p>Está en ${plural(inBooks.length, 'cancionero', 'cancioneros')} (${inBooks.map((b) => `«${esc(b.name)}»`).join(', ')}) y se quitará de ${inBooks.length === 1 ? 'él' : 'ellos'}.</p>` : ''}
+      ${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
+    confirmLabel: 'Eliminar canción',
+  });
+  if (!ok) return false;
+  state.songs = state.songs.filter((s) => s.id !== song.id);
+  markDeleted(song.id);
+  inBooks.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== song.id)));
+  save(...inBooks);
+  toast(`«${song.title}» eliminada`);
+  return true;
+}
+
+/** Pide confirmación y elimina el cancionero (las canciones se quedan). Devuelve si se borró. */
+async function deleteBook(book) {
+  const n = bookSongs(book).length;
+  const ok = await confirmDialog({
+    title: `¿Eliminar el cancionero «${book.name}»?`,
+    message: `<p>Se perderán su orden${n ? ` de ${plural(n, 'canción', 'canciones')}` : ''}, las secciones ocultas y los tonos propios de este cancionero.</p>
+      <p>Las canciones <strong>no</strong> se borran: siguen en tu biblioteca.</p>
+      ${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
+    confirmLabel: 'Eliminar cancionero',
+  });
+  if (!ok) return false;
+  state.books = state.books.filter((x) => x !== book);
+  markDeleted(book.id);
+  save();
+  toast(`Cancionero «${book.name}» eliminado`);
+  return true;
+}
+
 // ---------- Portada: canciones y cancioneros ----------
 
 function showHome(tab) {
@@ -369,7 +440,10 @@ function showHome(tab) {
         <a href="#/" role="tab" aria-selected="${!books}">${ICON.note}<span>Canciones</span></a>
         <a href="#/books" role="tab" aria-selected="${books}">${ICON.book}<span>Cancioneros</span></a>
       </nav>
-      <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : 'Buscar por título o artista'}" autocomplete="off"></label>
+      <div class="list-tools">
+        <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : 'Buscar por título o artista'}" autocomplete="off"></label>
+        <button class="btn manage-btn" data-act="manage" aria-pressed="false">Gestionar</button>
+      </div>
       <ul class="songs" id="list"></ul>
     </main>
     ${books
@@ -381,15 +455,22 @@ function showHome(tab) {
   const list = $('#list');
   const file = $('#file');
   const menu = $('details.menu');
+  let managing = false;
+  // En modo «gestionar» cada elemento lleva su papelera y deja de abrirse al tocarlo.
+  const withDelete = (html, id, label) =>
+    managing
+      ? html.replace('<li>', `<li class="manage-row" data-id="${esc(id)}">`).replace(/<\/li>$/, `<button class="icon-btn del-btn" data-act="del" aria-label="Eliminar ${esc(label)}">${ICON.trash}</button></li>`)
+      : html;
 
   const draw = () => {
     const needle = norm(q.value.trim());
+    list.classList.toggle('managing', managing);
     if (books) {
       const items = state.books
         .filter((b) => !needle || norm(b.name).includes(needle))
         .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
       list.innerHTML = items.length
-        ? items.map(bookItem).join('')
+        ? items.map((b) => withDelete(bookItem(b), b.id, b.name)).join('')
         : `<li class="empty">${state.books.length ? 'No hay resultados.' : 'Aún no tienes cancioneros.<br>Agrupa tus canciones para cada concierto o repertorio.'}</li>`;
       return;
     }
@@ -397,7 +478,7 @@ function showHome(tab) {
       .filter((s) => !needle || norm(`${s.title} ${s.artist || ''}`).includes(needle))
       .sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
     list.innerHTML = songs.length
-      ? songs.map((s) => songItem(s, `#/song/${encodeURIComponent(s.id)}`)).join('')
+      ? songs.map((s) => withDelete(songItem(s, `#/song/${encodeURIComponent(s.id)}`), s.id, s.title)).join('')
       : `<li class="empty">${state.songs.length ? 'No hay resultados.' : 'Tu libro está vacío.<br>Pulsa «Nueva canción» para empezar.'}</li>`;
   };
   q.oninput = draw;
@@ -414,6 +495,16 @@ function showHome(tab) {
     else if (act === 'export') { menu.open = false; exportLibrary(); }
     else if (act === 'import') { menu.open = false; file.click(); }
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
+    else if (act === 'manage') {
+      managing = !managing;
+      b.setAttribute('aria-pressed', String(managing));
+      b.textContent = managing ? 'Hecho' : 'Gestionar';
+      draw();
+    } else if (act === 'del') {
+      const id = b.closest('.manage-row').dataset.id;
+      const item = books ? findBook(id) : findSong(id);
+      if (item) (books ? deleteBook(item) : deleteSong(item)).then((ok) => ok && draw());
+    }
   };
   file.onchange = async () => {
     await importFiles([...file.files]);
@@ -522,12 +613,7 @@ function showBook(id) {
       }
       case 'delbook':
         menu.open = false;
-        if (confirm(`¿Eliminar el cancionero «${book.name}»? Las canciones no se borran.`)) {
-          state.books = state.books.filter((x) => x !== book);
-          markDeleted(book.id);
-          save();
-          go('#/books');
-        }
+        deleteBook(book).then((ok) => ok && go('#/books'));
         break;
       case 'add':
         checklistDialog({
@@ -946,7 +1032,14 @@ function showEditor(id, bookId) {
     const i = row ? Number(row.dataset.i) : -1;
     switch (b.dataset.act) {
       case 'cancel':
-        if (!hasChanges() || confirm('¿Descartar los cambios?')) go(backTo);
+        if (!hasChanges()) go(backTo);
+        else {
+          confirmDialog({
+            title: '¿Descartar los cambios?',
+            message: '<p>Lo que has cambiado desde que abriste el editor se perderá.</p>',
+            confirmLabel: 'Descartar',
+          }).then((ok) => ok && go(backTo));
+        }
         break;
       case 'save': {
         syncFromText();
@@ -965,14 +1058,7 @@ function showEditor(id, bookId) {
         break;
       }
       case 'delete':
-        if (confirm(`¿Eliminar «${existing.title}»? No se puede deshacer.`)) {
-          state.songs = state.songs.filter((s) => s.id !== existing.id);
-          markDeleted(existing.id);
-          const affected = state.books.filter((b) => b.entries.some((e) => e.songId === existing.id));
-          affected.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== existing.id)));
-          save(...affected);
-          go(book ? `#/book/${encodeURIComponent(book.id)}` : '#/');
-        }
+        deleteSong(existing).then((ok) => ok && go(book ? `#/book/${encodeURIComponent(book.id)}` : '#/'));
         break;
       case 'tup':
       case 'tdown':
@@ -1119,9 +1205,12 @@ function showSync() {
       case 'reconnect': run(() => cloud.reconnect(), 'Reconectado'); break;
       case 'syncnow': run(() => cloud.syncNow(), 'Sincronizado'); break;
       case 'disconnect':
-        if (confirm(`¿Desconectar ${cloud.provider.name}? Tus canciones se quedan en este dispositivo y en la nube.`)) {
-          run(() => cloud.disconnect(), 'Desconectado');
-        }
+        confirmDialog({
+          title: `¿Desconectar ${cloud.provider.name}?`,
+          message: '<p>Dejará de sincronizarse. Tus canciones se quedan en este dispositivo y en la nube.</p>',
+          confirmLabel: 'Desconectar',
+          danger: false,
+        }).then((ok) => ok && run(() => cloud.disconnect(), 'Desconectado'));
         break;
     }
   };
@@ -1131,7 +1220,7 @@ function showSync() {
 
 function route() {
   releaseWake();
-  document.querySelectorAll('dialog.picker').forEach((d) => d.close());
+  document.querySelectorAll('dialog.picker, dialog.confirm').forEach((d) => d.close()); // cerrar = cancelar
   app.onclick = app.onchange = null;
   refreshView = null;
   viewCleanup?.();
