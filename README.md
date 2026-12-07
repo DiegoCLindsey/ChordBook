@@ -5,7 +5,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 
 ## Uso
 
-- **Biblioteca**: busca, crea, importa (`.json`, `.txt`, `.cho`) y exporta canciones.
+- **Biblioteca**: busca, crea, importa (`.json`, `.txt`, `.cho`) y exporta canciones y cancioneros.
+- **Cancioneros**: agrupa canciones en listas ordenadas (un concierto, un repertorio…).
+  Una misma canción puede estar en varios y cada cancionero decide qué secciones se ven
+  (botón de capas en el visor), sin tocar la canción ni los demás cancioneros. Dentro de
+  un cancionero el visor tiene botones de anterior/siguiente.
 - **Visor**: secciones plegables, transposición por semitonos, cambio entre notación
   americana (C D E) y latina (Do Re Mi), tamaño de letra, modo día/noche. La pantalla
   no se apaga mientras se muestra una canción.
