@@ -1,6 +1,6 @@
 // Sincronización con la nube: fusión de bibliotecas y motor de sincronización.
 //
-// La copia remota es un único fichero JSON con canciones, cancioneros y borrados.
+// La copia remota es un único fichero JSON con canciones, cancioneros, bolos y borrados.
 // En vez de preguntar «¿te quedas con la local o con la de la nube?», se fusiona:
 // cada canción y cada cancionero se queda con su versión más reciente (`updatedAt`),
 // y los borrados se recuerdan (`deleted: { id: cuándo }`) para que no resuciten.
@@ -14,8 +14,13 @@ const TOMBSTONE_DAYS = 180;
 
 const stamp = (x) => Number(x?.updatedAt) || 0;
 
+/** Colecciones de la biblioteca. Cada elemento tiene `id` y `updatedAt`. */
+export const COLLECTIONS = ['songs', 'books', 'gigs'];
+
 export function libraryOf(state) {
-  return { songs: state.songs || [], books: state.books || [], deleted: state.deleted || {} };
+  const lib = { deleted: state.deleted || {} };
+  for (const c of COLLECTIONS) lib[c] = state[c] || [];
+  return lib;
 }
 
 export function serializeLibrary(lib) {
@@ -25,11 +30,9 @@ export function serializeLibrary(lib) {
 export function parseLibrary(text) {
   const data = typeof text === 'string' ? JSON.parse(text) : text;
   if (!data || typeof data !== 'object') throw new Error('La copia de la nube no es válida.');
-  return {
-    songs: Array.isArray(data.songs) ? data.songs : [],
-    books: Array.isArray(data.books) ? data.books : [],
-    deleted: data.deleted && typeof data.deleted === 'object' ? data.deleted : {},
-  };
+  const lib = { deleted: data.deleted && typeof data.deleted === 'object' ? data.deleted : {} };
+  for (const c of COLLECTIONS) lib[c] = Array.isArray(data[c]) ? data[c] : [];
+  return lib;
 }
 
 /** Fusiona dos bibliotecas. En empate gana `local`. */
@@ -48,13 +51,14 @@ export function mergeLibraries(local, remote, now = Date.now()) {
     }
     return [...byId.values()].filter((it) => !(deleted[it.id] >= stamp(it)));
   };
-  return { songs: merge(local.songs, remote.songs), books: merge(local.books, remote.books), deleted };
+  const out = { deleted };
+  for (const c of COLLECTIONS) out[c] = merge(local[c], remote[c]);
+  return out;
 }
 
 const canonical = (lib) =>
   JSON.stringify({
-    songs: [...lib.songs].sort((a, b) => (a.id < b.id ? -1 : 1)),
-    books: [...lib.books].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    ...Object.fromEntries(COLLECTIONS.map((c) => [c, [...(lib[c] || [])].sort((a, b) => (a.id < b.id ? -1 : 1))])),
     deleted: Object.fromEntries(Object.entries(lib.deleted).sort()),
   });
 export const sameLibrary = (a, b) => canonical(a) === canonical(b);

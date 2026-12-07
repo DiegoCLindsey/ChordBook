@@ -3,7 +3,8 @@ import { parse, serialize, convertLineType, groupSections } from './chordpro.js'
 import { load, persist, uid } from './store.js';
 import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
-import { libraryOf } from './sync.js';
+import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
+import { createZip, readZip, isZip } from './zip.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -65,8 +66,7 @@ function applyLibrary(lib) {
       return Object.assign(cur, it);
     });
   };
-  state.songs = reuse(state.songs, lib.songs);
-  state.books = reuse(state.books, lib.books);
+  for (const c of COLLECTIONS) state[c] = reuse(state[c] || [], lib[c] || []);
   state.deleted = lib.deleted;
   persistLocal();
   refreshView?.();
@@ -372,26 +372,65 @@ function songBooksDialog(song, onClose) {
 // ---------- Confirmaciones y borrados ----------
 
 /**
- * Diálogo de confirmación para acciones peligrosas. Devuelve una promesa con true/false.
- * El botón de cancelar es el que tiene el foco: un toque o Intro por error no borra nada.
+ * Diálogo con varias opciones. choices: [{ label, value, kind: 'danger' | 'primary' }].
+ * El foco empieza en la primera opción (normalmente «Cancelar»): un toque o Intro por
+ * error no hace nada peligroso. Tocar fuera o Escape devuelve null.
  */
-function confirmDialog({ title, message, confirmLabel = 'Eliminar', danger = true }) {
+function choiceDialog({ title, message = '', choices }) {
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'confirm';
     dlg.innerHTML = `
       <h2>${esc(title)}</h2>
-      <div class="confirm-msg">${message}</div>
-      <div class="confirm-actions">
-        <button class="btn" data-r="0" autofocus>Cancelar</button>
-        <button class="btn ${danger ? 'danger-fill' : 'primary'}" data-r="1">${esc(confirmLabel)}</button>
+      ${message ? `<div class="confirm-msg">${message}</div>` : ''}
+      <div class="confirm-actions${choices.length > 2 ? ' stacked' : ''}">
+        ${choices.map((c, i) => `<button class="btn${c.kind === 'danger' ? ' danger-fill' : c.kind === 'primary' ? ' primary' : ''}" data-r="${i}"${i === 0 ? ' autofocus' : ''}>${esc(c.label)}</button>`).join('')}
       </div>`;
     document.body.append(dlg);
-    let result = false;
+    let result = null;
     dlg.addEventListener('click', (e) => {
       const b = e.target.closest('[data-r]');
-      if (b) { result = b.dataset.r === '1'; dlg.close(); }
+      if (b) { result = choices[Number(b.dataset.r)].value; dlg.close(); }
       else if (e.target === dlg) dlg.close(); // tocar fuera = cancelar
+    });
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
+    dlg.showModal();
+  });
+}
+
+/** Confirmación de una acción peligrosa. Devuelve una promesa con true/false. */
+const confirmDialog = ({ title, message, confirmLabel = 'Eliminar', danger = true }) =>
+  choiceDialog({
+    title, message,
+    choices: [{ label: 'Cancelar', value: false }, { label: confirmLabel, value: true, kind: danger ? 'danger' : 'primary' }],
+  }).then((v) => v === true);
+
+/**
+ * Formulario pequeño en un diálogo. fields: [{ name, label, type, value, required, placeholder }].
+ * Devuelve los valores ({ name: texto }) o null si se cancela.
+ */
+function formDialog({ title, fields, submitLabel = 'Guardar' }) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm form-dlg';
+    dlg.innerHTML = `
+      <form method="dialog">
+        <h2>${esc(title)}</h2>
+        ${fields.map((f, i) => `<label class="field"><span>${esc(f.label)}</span>
+          <input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${i === 0 ? ' autofocus' : ''} autocomplete="off"></label>`).join('')}
+        <div class="confirm-actions">
+          <button class="btn" type="button" data-r="cancel">Cancelar</button>
+          <button class="btn primary" type="submit">${esc(submitLabel)}</button>
+        </div>
+      </form>`;
+    document.body.append(dlg);
+    const form = dlg.querySelector('form');
+    let result = null;
+    form.addEventListener('submit', () => {
+      result = Object.fromEntries(fields.map((f) => [f.name, form.elements[f.name].value.trim()]));
+    });
+    dlg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close();
     });
     dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
     dlg.showModal();
@@ -404,12 +443,19 @@ const syncNote = () =>
     : '';
 
 /** Pide confirmación y elimina la canción (y la quita de los cancioneros). Devuelve si se borró. */
+const names = (list) => list.map((x) => `«${esc(x.name)}»`).join(', ');
+
 async function deleteSong(song) {
   const inBooks = state.books.filter((b) => b.entries.some((e) => e.songId === song.id));
+  const inGigs = state.gigs.filter((g) => g.items.some((it) => it.type === 'song' && it.songId === song.id));
+  const where = [
+    inBooks.length && `${plural(inBooks.length, 'cancionero', 'cancioneros')} (${names(inBooks)})`,
+    inGigs.length && `${plural(inGigs.length, 'bolo', 'bolos')} (${names(inGigs)})`,
+  ].filter(Boolean);
   const ok = await confirmDialog({
     title: `¿Eliminar «${song.title}»?`,
     message: `<p>Se borrará la canción con su letra y sus acordes.</p>
-      ${inBooks.length ? `<p>Está en ${plural(inBooks.length, 'cancionero', 'cancioneros')} (${inBooks.map((b) => `«${esc(b.name)}»`).join(', ')}) y se quitará de ${inBooks.length === 1 ? 'él' : 'ellos'}.</p>` : ''}
+      ${where.length ? `<p>Está en ${where.join(' y en ')} y se quitará de ahí.</p>` : ''}
       ${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
     confirmLabel: 'Eliminar canción',
   });
@@ -417,7 +463,8 @@ async function deleteSong(song) {
   state.songs = state.songs.filter((s) => s.id !== song.id);
   markDeleted(song.id);
   inBooks.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== song.id)));
-  save(...inBooks);
+  inGigs.forEach((g) => (g.items = g.items.filter((it) => !(it.type === 'song' && it.songId === song.id))));
+  save(...inBooks, ...inGigs);
   toast(`«${song.title}» eliminada`);
   return true;
 }
@@ -425,9 +472,11 @@ async function deleteSong(song) {
 /** Pide confirmación y elimina el cancionero (las canciones se quedan). Devuelve si se borró. */
 async function deleteBook(book) {
   const n = bookSongs(book).length;
+  const inGigs = state.gigs.filter((g) => g.items.some((it) => it.type === 'book' && it.bookId === book.id));
   const ok = await confirmDialog({
     title: `¿Eliminar el cancionero «${book.name}»?`,
     message: `<p>Se perderán su orden${n ? ` de ${plural(n, 'canción', 'canciones')}` : ''}, las secciones ocultas y los tonos propios de este cancionero.</p>
+      ${inGigs.length ? `<p>Está en ${plural(inGigs.length, 'bolo', 'bolos')} (${names(inGigs)}) y se quitará de ${inGigs.length === 1 ? 'él' : 'ellos'}.</p>` : ''}
       <p>Las canciones <strong>no</strong> se borran: siguen en tu biblioteca.</p>
       ${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
     confirmLabel: 'Eliminar cancionero',
@@ -435,16 +484,35 @@ async function deleteBook(book) {
   if (!ok) return false;
   state.books = state.books.filter((x) => x !== book);
   markDeleted(book.id);
-  save();
+  inGigs.forEach((g) => (g.items = g.items.filter((it) => !(it.type === 'book' && it.bookId === book.id))));
+  save(...inGigs);
   toast(`Cancionero «${book.name}» eliminado`);
   return true;
 }
 
-// ---------- Portada: canciones y cancioneros ----------
+/** Pide confirmación y elimina el bolo (sus canciones y cancioneros se quedan). */
+async function deleteGig(gig) {
+  const ok = await confirmDialog({
+    title: `¿Eliminar el bolo «${gig.name}»?`,
+    message: `<p>Se perderán su repertorio y los tonos y secciones propios de sus canciones sueltas.</p>
+      <p>Las canciones y los cancioneros <strong>no</strong> se borran.</p>
+      ${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
+    confirmLabel: 'Eliminar bolo',
+  });
+  if (!ok) return false;
+  state.gigs = state.gigs.filter((x) => x !== gig);
+  markDeleted(gig.id);
+  save();
+  toast(`Bolo «${gig.name}» eliminado`);
+  return true;
+}
+
+// ---------- Portada: canciones, cancioneros y bolos ----------
 
 function showHome(tab) {
   document.title = 'ChordBook';
   const books = tab === 'books';
+  const gigs = tab === 'gigs';
   app.innerHTML = `
     <header class="bar">
       <div class="brand">${ICON.note}<span>ChordBook</span></div>
@@ -456,26 +524,29 @@ function showHome(tab) {
         <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
         <div class="menu-pop">
           <a href="#/sync">Copia en la nube</a>
-          <button data-act="import">Importar canciones…</button>
-          <button data-act="export">Exportar biblioteca</button>
+          <button data-act="import">Importar…</button>
+          <button data-act="export">Exportar copia (.zip)</button>
         </div>
       </details>
     </header>
     <main class="library">
       <nav class="tabs home-tabs">
-        <a href="#/" role="tab" aria-selected="${!books}">${ICON.note}<span>Canciones</span></a>
+        <a href="#/" role="tab" aria-selected="${!books && !gigs}">${ICON.note}<span>Canciones</span></a>
         <a href="#/books" role="tab" aria-selected="${books}">${ICON.book}<span>Cancioneros</span></a>
+        <a href="#/gigs" role="tab" aria-selected="${gigs}">${ICON.mic}<span>Bolos</span></a>
       </nav>
       <div class="list-tools">
-        <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : 'Buscar por título o artista'}" autocomplete="off"></label>
+        <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : gigs ? 'Buscar bolo o lugar' : 'Buscar por título o artista'}" autocomplete="off"></label>
         <button class="btn manage-btn" data-act="manage" aria-pressed="false">Gestionar</button>
       </div>
       <ul class="songs" id="list"></ul>
     </main>
     ${books
       ? `<button class="fab" data-act="newbook">${ICON.plus}<span>Nuevo cancionero</span></button>`
-      : `<a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>`}
-    <input type="file" id="file" accept=".json,.txt,.cho,.crd,.chopro,.chordpro,.pro,text/plain,application/json" multiple hidden>`;
+      : gigs
+        ? `<button class="fab" data-act="newgig">${ICON.plus}<span>Nuevo bolo</span></button>`
+        : `<a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>`}
+    <input type="file" id="file" accept=".zip,.json,.txt,.cho,.crd,.chopro,.chordpro,.pro,text/plain,application/json,application/zip" multiple hidden>`;
 
   const q = $('#q');
   const list = $('#list');
@@ -491,6 +562,13 @@ function showHome(tab) {
   const draw = () => {
     const needle = norm(q.value.trim());
     list.classList.toggle('managing', managing);
+    if (gigs) {
+      const items = sortGigs(state.gigs.filter((g) => !needle || norm(`${g.name} ${g.place || ''}`).includes(needle)));
+      list.innerHTML = items.length
+        ? items.map((g) => withDelete(gigItem(g), g.id, g.name)).join('')
+        : `<li class="empty">${state.gigs.length ? 'No hay resultados.' : 'Aún no tienes bolos.<br>Prepara el repertorio de cada actuación con cancioneros y canciones sueltas.'}</li>`;
+      return;
+    }
     if (books) {
       const items = state.books
         .filter((b) => !needle || norm(b.name).includes(needle))
@@ -518,9 +596,10 @@ function showHome(tab) {
     const act = b.dataset.act;
     if (act === 'theme') toggleTheme();
     else if (act === 'notation') { toggleNotation(); draw(); }
-    else if (act === 'export') { menu.open = false; exportLibrary(); }
+    else if (act === 'export') { menu.open = false; exportBackup(); }
     else if (act === 'import') { menu.open = false; file.click(); }
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
+    else if (act === 'newgig') createGig();
     else if (act === 'manage') {
       managing = !managing;
       b.setAttribute('aria-pressed', String(managing));
@@ -528,14 +607,16 @@ function showHome(tab) {
       draw();
     } else if (act === 'del') {
       const id = b.closest('.manage-row').dataset.id;
-      const item = books ? findBook(id) : findSong(id);
-      if (item) (books ? deleteBook(item) : deleteSong(item)).then((ok) => ok && draw());
+      const [find, del] = gigs ? [findGig, deleteGig] : books ? [findBook, deleteBook] : [findSong, deleteSong];
+      const item = find(id);
+      if (item) del(item).then((ok) => ok && draw());
     }
   };
   file.onchange = async () => {
-    await importFiles([...file.files]);
+    const picked = [...file.files];
     file.value = '';
-    draw();
+    await importFiles(picked);
+    if (list.isConnected) draw();
   };
 }
 
@@ -660,90 +741,488 @@ function showBook(id) {
   };
 }
 
-function exportLibrary() {
-  const blob = new Blob([JSON.stringify({ app: 'chordbook', version: 2, songs: state.songs, books: state.books }, null, 2)], { type: 'application/json' });
+// ---------- Bolos ----------
+
+const findGig = (id) => state.gigs.find((g) => g.id === id);
+const gigHref = (gig) => `#/gig/${encodeURIComponent(gig.id)}`;
+const todayStr = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
+const isPast = (gig) => !!gig.date && gig.date < todayStr();
+
+function gigDate(gig, opts = { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) {
+  if (!gig.date) return '';
+  const d = new Date(`${gig.date}T12:00:00`);
+  return Number.isNaN(+d) ? gig.date : d.toLocaleDateString('es-ES', opts);
+}
+
+/** Próximos primero (el más cercano arriba), luego los que no tienen fecha y al final los pasados. */
+function sortGigs(list) {
+  const today = todayStr();
+  const rank = (g) => (!g.date ? 1 : g.date >= today ? 0 : 2);
+  return [...list].sort((a, b) => rank(a) - rank(b)
+    || (rank(a) === 0 ? a.date.localeCompare(b.date) : rank(a) === 2 ? b.date.localeCompare(a.date) : 0)
+    || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+}
+
+/**
+ * Repertorio de un bolo: sus canciones en orden, con los cancioneros desplegados.
+ * Cada paso dice de dónde salen el tono y las secciones (`owner`): el cancionero o el propio bolo.
+ */
+function gigSetlist(gig) {
+  const out = [];
+  gig.items.forEach((it, item) => {
+    if (it.type === 'book') {
+      const book = findBook(it.bookId);
+      if (!book) return;
+      for (const entry of book.entries) {
+        const song = findSong(entry.songId);
+        if (song) out.push({ song, entry, owner: book, item });
+      }
+    } else {
+      const song = findSong(it.songId);
+      if (song) out.push({ song, entry: it, owner: gig, item });
+    }
+  });
+  return out;
+}
+
+function gigItem(g) {
+  const n = gigSetlist(g).length;
+  const day = g.date ? `<span class="gig-day"><b>${esc(gigDate(g, { day: 'numeric' }))}</b><small>${esc(gigDate(g, { month: 'short' }).replace('.', ''))}</small></span>` : `<span class="book-icon">${ICON.mic}</span>`;
+  const when = g.date ? `${gigDate(g, { weekday: 'short' }).replace('.', '')} ${g.date.slice(0, 4)}` : '';
+  const sub = [when, g.place, plural(n, 'canción', 'canciones')].filter(Boolean);
+  return `<li><a class="item${isPast(g) ? ' past' : ''}" href="${gigHref(g)}">
+    ${day}
+    <div class="song-meta"><div class="song-title">${esc(g.name)}</div><div class="song-artist">${sub.map(esc).join(' · ')}</div></div>
+    <span class="chev-r">${ICON.next}</span></a></li>`;
+}
+
+const gigFields = (g = {}) => [
+  { name: 'name', label: 'Nombre', value: g.name, required: true, placeholder: 'Fiestas de San Juan' },
+  { name: 'date', label: 'Fecha', type: 'date', value: g.date },
+  { name: 'place', label: 'Lugar', value: g.place, placeholder: 'Opcional' },
+];
+
+async function createGig() {
+  const v = await formDialog({ title: 'Nuevo bolo', fields: gigFields(), submitLabel: 'Crear' });
+  if (!v?.name) return;
+  const gig = { id: uid(), name: v.name, date: v.date, place: v.place, items: [], createdAt: Date.now() };
+  state.gigs.push(gig);
+  save(gig);
+  go(gigHref(gig));
+}
+
+function showGig(id) {
+  const gig = findGig(id);
+  if (!gig) return go('#/gigs');
+  let sorting = false;
+  document.title = `${gig.name} · ChordBook`;
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="#/gigs" aria-label="Volver a bolos">${ICON.back}</a>
+      <div class="bar-title"><div class="t" id="gname"></div><div class="s" id="ginfo"></div></div>
+      <button class="icon-btn" data-act="sort" aria-pressed="false" aria-label="Ordenar y quitar del bolo">${ICON.sort}</button>
+      <details class="menu">
+        <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
+        <div class="menu-pop">
+          <button data-act="editgig">Nombre, fecha y lugar</button>
+          <button data-act="delgig" class="danger-text">Eliminar bolo</button>
+        </div>
+      </details>
+    </header>
+    <main class="library">
+      <p class="hint book-hint">Los cancioneros suenan con sus tonos y secciones. Las canciones sueltas pueden tener tono y secciones propios en este bolo (abre una y pulsa ${ICON.layers}).</p>
+      <a class="btn primary play-btn" id="play" hidden>${ICON.play}<span>Empezar</span></a>
+      <ol class="songs entries gig-items" id="list"></ol>
+    </main>
+    <button class="fab" data-act="add">${ICON.plus}<span>Añadir</span></button>`;
+
+  const list = $('#list');
+  const menu = $('details.menu');
+  const actions = (i) => `<span class="entry-actions">
+      <button class="icon-btn sm" data-act="up" aria-label="Subir"${i === 0 ? ' disabled' : ''}>${ICON.up}</button>
+      <button class="icon-btn sm" data-act="down" aria-label="Bajar"${i === gig.items.length - 1 ? ' disabled' : ''}>${ICON.down}</button>
+      <button class="icon-btn sm" data-act="remove" aria-label="Quitar del bolo">${ICON.close}</button>
+    </span>`;
+
+  const draw = () => {
+    const setlist = gigSetlist(gig);
+    $('#gname').textContent = gig.name;
+    $('#ginfo').textContent = [gigDate(gig), gig.place, plural(setlist.length, 'canción', 'canciones')].filter(Boolean).join(' · ');
+    const play = $('#play');
+    play.hidden = !setlist.length;
+    play.href = `${gigHref(gig)}/play/1`;
+    list.classList.toggle('sorting', sorting);
+    let n = 0;
+    const songRow = (step, extra = '') => {
+      n++;
+      return songItem(step.song, `${gigHref(gig)}/play/${n}`, extra, effectiveOffset(step.song, step.entry))
+        .replace('<li>', `<li class="entry"><span class="num">${n}</span>`);
+    };
+    list.innerHTML = gig.items.length
+      ? gig.items.map((it, i) => {
+          if (it.type === 'book') {
+            const book = findBook(it.bookId);
+            const steps = book ? setlist.filter((st) => st.item === i) : [];
+            const head = book
+              ? `<a class="item" href="#/book/${encodeURIComponent(book.id)}"><span class="book-icon">${ICON.book}</span>
+                  <div class="song-meta"><div class="song-title">${esc(book.name)}</div><div class="song-artist">Cancionero · ${plural(steps.length, 'canción', 'canciones')}</div></div></a>`
+              : '<div class="item missing"><div class="song-meta"><div class="song-title">Cancionero no disponible</div><div class="song-artist">Se borró o aún no ha llegado de la nube</div></div></div>';
+            return `<li class="gig-block" data-i="${i}"><div class="entry">${head}${actions(i)}</div>
+              ${steps.length ? `<ol class="songs entries">${steps.map((st) => songRow(st)).join('')}</ol>` : ''}</li>`;
+          }
+          const step = setlist.find((st) => st.item === i);
+          if (!step) return `<li class="gig-block" data-i="${i}"><div class="entry"><div class="item missing"><div class="song-meta"><div class="song-title">Canción no disponible</div></div></div>${actions(i)}</div></li>`;
+          const hidden = bookHiddenCount(it);
+          let extra = hidden ? `<span class="badge">${plural(hidden, 'sección oculta', 'secciones ocultas')}</span>` : '';
+          if (hasOwnTone(it)) extra += '<span class="badge">tono propio</span>';
+          return songRow(step, extra).replace('<li class="entry">', `<li class="gig-block" data-i="${i}"><div class="entry">`).replace(/<\/li>$/, `${actions(i)}</div></li>`);
+        }).join('')
+      : '<li class="empty">Este bolo está vacío.<br>Pulsa «Añadir» para meter cancioneros o canciones sueltas.</li>';
+  };
+  draw();
+  refreshView = draw;
+
+  const addBooks = () => checklistDialog({
+    title: `Cancioneros de «${gig.name}»`,
+    empty: 'Aún no tienes cancioneros.',
+    items: [...state.books]
+      .sort((a, c) => a.name.localeCompare(c.name, 'es', { sensitivity: 'base' }))
+      .map((b) => ({ id: b.id, label: b.name, sub: plural(bookSongs(b).length, 'canción', 'canciones'), checked: gig.items.some((x) => x.type === 'book' && x.bookId === b.id) })),
+    onToggle: (bid, checked) => {
+      if (checked) gig.items.push({ type: 'book', bookId: bid });
+      else gig.items = gig.items.filter((x) => !(x.type === 'book' && x.bookId === bid));
+      save(gig);
+    },
+    onClose: () => list.isConnected && draw(),
+  });
+  const addSongs = () => checklistDialog({
+    title: `Canciones sueltas de «${gig.name}»`,
+    empty: 'Aún no tienes canciones.',
+    items: [...state.songs]
+      .sort((a, c) => a.title.localeCompare(c.title, 'es', { sensitivity: 'base' }))
+      .map((s) => ({ id: s.id, label: s.title, sub: s.artist, checked: gig.items.some((x) => x.type === 'song' && x.songId === s.id) })),
+    onToggle: (sid, checked) => {
+      if (checked) gig.items.push({ type: 'song', songId: sid, sections: {} });
+      else gig.items = gig.items.filter((x) => !(x.type === 'song' && x.songId === sid));
+      save(gig);
+    },
+    onClose: () => list.isConnected && draw(),
+  });
+
+  app.onclick = async (e) => {
+    if (menu.open && !e.target.closest('.menu')) menu.open = false;
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const i = Number(b.closest('.gig-block')?.dataset.i);
+    switch (b.dataset.act) {
+      case 'sort':
+        sorting = !sorting;
+        b.setAttribute('aria-pressed', String(sorting));
+        draw();
+        break;
+      case 'up':
+      case 'down': {
+        const j = b.dataset.act === 'up' ? i - 1 : i + 1;
+        [gig.items[i], gig.items[j]] = [gig.items[j], gig.items[i]];
+        save(gig);
+        draw();
+        break;
+      }
+      case 'remove':
+        gig.items.splice(i, 1);
+        save(gig);
+        draw();
+        break;
+      case 'editgig': {
+        menu.open = false;
+        const v = await formDialog({ title: 'Datos del bolo', fields: gigFields(gig) });
+        if (v?.name && list.isConnected) {
+          Object.assign(gig, { name: v.name, date: v.date, place: v.place });
+          save(gig);
+          document.title = `${gig.name} · ChordBook`;
+          draw();
+        }
+        break;
+      }
+      case 'delgig':
+        menu.open = false;
+        deleteGig(gig).then((ok) => ok && go('#/gigs'));
+        break;
+      case 'add': {
+        const what = await choiceDialog({
+          title: `Añadir a «${gig.name}»`,
+          choices: [
+            { label: 'Cancelar', value: null },
+            { label: 'Canciones sueltas', value: 'songs' },
+            { label: 'Cancioneros', value: 'books', kind: 'primary' },
+          ],
+        });
+        if (!list.isConnected) break;
+        if (what === 'books') addBooks();
+        else if (what === 'songs') addSongs();
+        break;
+      }
+    }
+  };
+}
+
+// ---------- Copia de seguridad (.zip) e importación ----------
+
+function download(blob, name) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `chordbook-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = name;
   document.body.append(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+/** Nombre de fichero seguro en cualquier sistema, sin repetir dentro de la misma carpeta. */
+function fileNamer() {
+  const used = new Set();
+  return (base, ext) => {
+    const clean = String(base).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'sin título';
+    let name = `${clean}${ext}`;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${clean} (${n})${ext}`;
+    used.add(name.toLowerCase());
+    return name;
+  };
+}
+
+const songChordPro = (s) =>
+  [`{title: ${s.title}}`, s.artist && `{artist: ${s.artist}}`].filter(Boolean).join('\n') + '\n'
+  + serialize(s.lines, makeCtx(s.lines, 0, 'american', false)) + '\n';
+
+function setlistText(title, info, groups) {
+  let n = 0;
+  const out = [title, ...info.filter(Boolean), ''];
+  for (const g of groups) {
+    if (g.heading) out.push('', g.heading);
+    for (const s of g.songs) out.push(`${String(++n).padStart(2)}. ${s.title}${s.artist ? ` — ${s.artist}` : ''}`);
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
+}
+
+/**
+ * Copia completa en un .zip: chordbook.json (lo que se importa) y, para leer o usar en
+ * otras apps, cada canción en ChordPro y el repertorio de cada cancionero y bolo en texto.
+ */
+async function exportBackup() {
+  const day = todayStr();
+  const lib = { app: 'chordbook', version: 3, exportedAt: Date.now(), songs: state.songs, books: state.books, gigs: state.gigs };
+  const files = [{ name: 'chordbook.json', data: JSON.stringify(lib, null, 1) }];
+  const songName = fileNamer();
+  for (const s of [...state.songs].sort((a, b) => a.title.localeCompare(b.title, 'es'))) {
+    files.push({ name: `canciones/${songName(s.artist ? `${s.title} - ${s.artist}` : s.title, '.cho')}`, data: songChordPro(s) });
+  }
+  const bookName = fileNamer();
+  for (const b of state.books) {
+    const songs = bookSongs(b).map((e) => findSong(e.songId));
+    files.push({ name: `cancioneros/${bookName(b.name, '.txt')}`, data: setlistText(b.name, [], [{ songs }]) });
+  }
+  const gigName = fileNamer();
+  for (const g of sortGigs(state.gigs)) {
+    const setlist = gigSetlist(g);
+    const groups = [];
+    for (const st of setlist) {
+      const heading = st.owner === g ? '' : `[${st.owner.name}]`;
+      const last = groups[groups.length - 1];
+      if (last && last.item === st.item) last.songs.push(st.song);
+      else groups.push({ item: st.item, heading, songs: [st.song] });
+    }
+    files.push({ name: `bolos/${gigName([g.date, g.name].filter(Boolean).join(' '), '.txt')}`, data: setlistText(g.name, [gigDate(g), g.place], groups) });
+  }
+  files.push({ name: 'LEEME.txt', data: `Copia de ChordBook del ${day}.\n\nPara recuperarla: ChordBook → menú ⋮ → Importar… y elige este .zip.\nchordbook.json tiene todo (canciones, cancioneros, bolos y sus ajustes).\nLas carpetas son para leerlas o llevarlas a otras apps: canciones en ChordPro\ny repertorios en texto.\n` });
+  try {
+    download(await createZip(files), `chordbook-${day}.zip`);
+    toast(`Copia exportada: ${plural(state.songs.length, 'canción', 'canciones')}`);
+  } catch (e) {
+    toast(`No se pudo crear la copia: ${e.message || e}`);
+  }
+}
+
 const LINE_TYPES = new Set(['chords', 'lyrics', 'section', 'blank']);
+const validId = (id) => (typeof id === 'string' && id ? id : uid());
+const stampOf = (x, now) => Number(x.updatedAt) || now;
+const sectionsOf = (x) => (x.sections && typeof x.sections === 'object' ? { ...x.sections } : {});
+const toneOf = (x) => (Number.isFinite(x.transpose) ? { transpose: x.transpose } : {});
+
 function sanitizeSong(s) {
   const now = Date.now();
   return {
-    id: typeof s.id === 'string' && s.id ? s.id : uid(),
+    id: validId(s.id),
     title: String(s.title || 'Sin título'),
     artist: String(s.artist || ''),
     lines: s.lines.filter((l) => l && LINE_TYPES.has(l.type) && (l.type !== 'chords' || Array.isArray(l.items))),
     viewTranspose: Number(s.viewTranspose) || 0,
     createdAt: Number(s.createdAt) || now,
-    updatedAt: Number(s.updatedAt) || now,
+    updatedAt: stampOf(s, now),
   };
 }
 
 function sanitizeBook(b) {
+  const now = Date.now();
   return {
-    id: typeof b.id === 'string' && b.id ? b.id : uid(),
+    id: validId(b.id),
     name: String(b.name || 'Cancionero'),
     entries: (Array.isArray(b.entries) ? b.entries : [])
       .filter((e) => e && typeof e.songId === 'string')
-      .map((e) => ({
-        songId: e.songId,
-        sections: e.sections && typeof e.sections === 'object' ? { ...e.sections } : {},
-        ...(Number.isFinite(e.transpose) ? { transpose: e.transpose } : {}),
-      })),
-    createdAt: Number(b.createdAt) || Date.now(),
+      .map((e) => ({ songId: e.songId, sections: sectionsOf(e), ...toneOf(e) })),
+    createdAt: Number(b.createdAt) || now,
+    updatedAt: stampOf(b, now),
   };
 }
 
-async function importFiles(files) {
-  let count = 0;
-  let bookCount = 0;
-  for (const f of files) {
-    const txt = await f.text();
-    let data = null;
-    if (/\.json$/i.test(f.name) || /^\s*[[{]\s*"/.test(txt)) {
-      try { data = JSON.parse(txt); } catch { /* no es JSON: se trata como texto */ }
+function sanitizeGig(g) {
+  const now = Date.now();
+  return {
+    id: validId(g.id),
+    name: String(g.name || 'Bolo'),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(g.date) ? g.date : '',
+    place: String(g.place || ''),
+    items: (Array.isArray(g.items) ? g.items : []).flatMap((it) => {
+      if (it?.type === 'book' && typeof it.bookId === 'string') return [{ type: 'book', bookId: it.bookId }];
+      if (it?.type === 'song' && typeof it.songId === 'string') return [{ type: 'song', songId: it.songId, sections: sectionsOf(it), ...toneOf(it) }];
+      return [];
+    }),
+    createdAt: Number(g.createdAt) || now,
+    updatedAt: stampOf(g, now),
+  };
+}
+
+const SANITIZE = { songs: sanitizeSong, books: sanitizeBook, gigs: sanitizeGig };
+const COUNT_WORDS = { songs: ['canción', 'canciones'], books: ['cancionero', 'cancioneros'], gigs: ['bolo', 'bolos'] };
+const countText = (counts) =>
+  COLLECTIONS.filter((c) => counts[c]).map((c) => plural(counts[c], ...COUNT_WORDS[c])).join(', ') || 'nada';
+
+/**
+ * Restaura una copia completa (chordbook.json). Se elige entre:
+ *  - Combinar: añade lo que falta y actualiza lo que sea más reciente en la copia. No borra.
+ *  - Reemplazar: la biblioteca pasa a ser la de la copia (con una segunda confirmación).
+ */
+async function restoreBackup(data, fileName) {
+  const raw = parseLibrary(data);
+  const lib = {};
+  for (const c of COLLECTIONS) lib[c] = raw[c].filter((x) => x && typeof x === 'object' && (c !== 'songs' || Array.isArray(x.lines))).map(SANITIZE[c]);
+  const counts = Object.fromEntries(COLLECTIONS.map((c) => [c, lib[c].length]));
+  const when = Number(data.exportedAt || data.savedAt);
+  const choice = await choiceDialog({
+    title: 'Importar copia',
+    message: `<p><strong>${esc(fileName)}</strong>${when ? ` (del ${esc(new Date(when).toLocaleDateString('es-ES'))})` : ''}: ${countText(counts)}.</p>
+      <p><strong>Combinar</strong>: añade lo que no tengas y actualiza lo que esté más reciente en la copia. No se borra nada.</p>
+      <p><strong>Reemplazar todo</strong>: tu biblioteca queda exactamente como en la copia y se borra lo demás.</p>`,
+    choices: [
+      { label: 'Cancelar', value: null },
+      { label: 'Reemplazar todo', value: 'replace', kind: 'danger' },
+      { label: 'Combinar', value: 'merge', kind: 'primary' },
+    ],
+  });
+  if (!choice) return null;
+  const now = Date.now();
+  const result = { added: 0, updated: 0, removed: 0 };
+  if (choice === 'replace') {
+    const keep = new Set(COLLECTIONS.flatMap((c) => lib[c].map((x) => x.id)));
+    const gone = Object.fromEntries(COLLECTIONS.map((c) => [c, state[c].filter((x) => !keep.has(x.id)).length]));
+    if (Object.values(gone).some(Boolean)) {
+      const ok = await confirmDialog({
+        title: '¿Reemplazar tu biblioteca?',
+        message: `<p>Se borrará lo que no está en la copia: <strong>${countText(gone)}</strong>.</p>${syncNote()}<p><strong>No se puede deshacer.</strong> Si dudas, exporta antes una copia de lo que tienes ahora.</p>`,
+        confirmLabel: 'Reemplazar',
+      });
+      if (!ok) return null;
     }
-    if (data) {
-      const list = Array.isArray(data) ? data : data.songs;
-      for (const s of Array.isArray(list) ? list : []) {
+    for (const c of COLLECTIONS) {
+      for (const x of state[c]) if (!keep.has(x.id)) { markDeleted(x.id); result.removed++; }
+      // Con la fecha de ahora: lo restaurado prevalece al sincronizar con la nube.
+      state[c] = lib[c].map((x) => ({ ...x, updatedAt: now }));
+      result.added += lib[c].length;
+    }
+    for (const id of keep) delete state.deleted[id];
+  } else {
+    for (const c of COLLECTIONS) {
+      for (const x of lib[c]) {
+        const i = state[c].findIndex((y) => y.id === x.id);
+        if (i < 0) {
+          state[c].push({ ...x, updatedAt: now }); // nuevo, o borrado antes: vuelve
+          delete state.deleted[x.id];
+          result.added++;
+        } else if (x.updatedAt > (Number(state[c][i].updatedAt) || 0)) {
+          state[c][i] = x;
+          result.updated++;
+        }
+      }
+    }
+  }
+  save();
+  return result;
+}
+
+/** Importa .zip (copia completa o canciones sueltas), .json y canciones en texto o ChordPro. */
+async function importFiles(files) {
+  const entries = [];
+  for (const f of files) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (isZip(bytes)) {
+      try {
+        const inner = await readZip(bytes);
+        const main = inner.find((x) => /(^|\/)chordbook\.json$/i.test(x.name));
+        if (main) {
+          const r = await restoreBackup(JSON.parse(main.text()), f.name);
+          if (r) toast(choiceSummary(r));
+          continue;
+        }
+        for (const x of inner) if (/\.(cho|crd|chopro|chordpro|pro|txt|json)$/i.test(x.name) && !/(^|\/)LEEME\.txt$/i.test(x.name)) entries.push({ name: x.name.split('/').pop(), text: x.text() });
+      } catch (e) {
+        toast(`${f.name}: ${e.message || e}`);
+      }
+    } else entries.push({ name: f.name, text: new TextDecoder().decode(bytes) });
+  }
+  if (!entries.length) return;
+
+  let count = 0;
+  for (const { name, text } of entries) {
+    let data = null;
+    if (/\.json$/i.test(name) || /^\s*[[{]\s*"/.test(text)) {
+      try { data = JSON.parse(text); } catch { /* no es JSON: se trata como texto */ }
+    }
+    if (data && !Array.isArray(data) && Array.isArray(data.songs)) {
+      // Una biblioteca completa exportada (versiones anteriores exportaban .json).
+      const r = await restoreBackup(data, name);
+      if (r) toast(choiceSummary(r));
+    } else if (data) {
+      for (const s of Array.isArray(data) ? data : [data]) {
         if (!s || !Array.isArray(s.lines)) continue;
         const song = sanitizeSong(s);
         song.updatedAt = Date.now(); // lo importado a propósito prevalece sobre borrados anteriores
         const i = state.songs.findIndex((x) => x.id === song.id);
         if (i >= 0) state.songs[i] = song;
         else state.songs.push(song);
+        delete state.deleted[song.id];
         count++;
       }
-      for (const b of Array.isArray(data.books) ? data.books : []) {
-        if (!b) continue;
-        const book = sanitizeBook(b);
-        book.updatedAt = Date.now();
-        const i = state.books.findIndex((x) => x.id === book.id);
-        if (i >= 0) state.books[i] = book;
-        else state.books.push(book);
-        bookCount++;
-      }
     } else {
-      const p = parse(txt);
+      const p = parse(text);
       const now = Date.now();
       state.songs.push({
-        id: uid(), title: p.meta.title || f.name.replace(/\.[^.]+$/, ''), artist: p.meta.artist || '',
+        id: uid(), title: p.meta.title || name.replace(/\.[^.]+$/, ''), artist: p.meta.artist || '',
         lines: p.lines, viewTranspose: 0, createdAt: now, updatedAt: now,
       });
       count++;
     }
   }
-  save();
+  if (count) {
+    save();
+    toast(plural(count, 'canción importada', 'canciones importadas'));
+  } else if (!entries.some((e) => /^\s*\{/.test(e.text))) toast('No se encontró ninguna canción');
+}
+
+function choiceSummary(r) {
   const parts = [];
-  if (count) parts.push(plural(count, 'canción importada', 'canciones importadas'));
-  if (bookCount) parts.push(plural(bookCount, 'cancionero importado', 'cancioneros importados'));
-  toast(parts.length ? parts.join(' y ') : 'No se encontró ninguna canción');
+  if (r.added) parts.push(`${r.added} ${r.added === 1 ? 'elemento añadido' : 'elementos añadidos'}`);
+  if (r.updated) parts.push(`${r.updated} ${r.updated === 1 ? 'actualizado' : 'actualizados'}`);
+  if (r.removed) parts.push(`${r.removed} ${r.removed === 1 ? 'borrado' : 'borrados'}`);
+  return parts.length ? `Copia importada: ${parts.join(', ')}` : 'Ya tenías todo lo de la copia';
 }
 
 // ---------- Visor ----------
@@ -751,48 +1230,74 @@ async function importFiles(files) {
 const songHref = (sid, bid) =>
   bid ? `#/book/${encodeURIComponent(bid)}/song/${encodeURIComponent(sid)}` : `#/song/${encodeURIComponent(sid)}`;
 
-/** Muestra una canción. Con bookId, dentro de un cancionero: sus secciones ocultas y navegación. */
-function showViewer(id, bookId) {
-  const song = findSong(id);
-  const book = bookId ? findBook(bookId) : null;
-  const pos = book ? book.entries.findIndex((e) => e.songId === id) : -1;
-  if (!song || (bookId && pos < 0)) return go(bookId && book ? `#/book/${encodeURIComponent(bookId)}` : '#/');
-  const entry = book ? book.entries[pos] : null;
+/**
+ * Recorrido que se sigue en el visor: un cancionero o el repertorio de un bolo.
+ * steps: [{ song, entry, owner }]; owner es donde se guardan el tono y las secciones.
+ */
+function bookSeq(book) {
+  return {
+    kind: 'book', container: book, back: `#/book/${encodeURIComponent(book.id)}`,
+    steps: book.entries.map((entry) => ({ song: findSong(entry.songId), entry, owner: book })).filter((st) => st.song),
+    href: (i, st) => songHref(st.song.id, book.id),
+    edit: (st) => `/${encodeURIComponent(book.id)}`,
+  };
+}
+function gigSeq(gig) {
+  return {
+    kind: 'gig', container: gig, back: gigHref(gig),
+    steps: gigSetlist(gig),
+    href: (i) => `${gigHref(gig)}/play/${i + 1}`,
+    edit: (st, i) => `/gig/${encodeURIComponent(gig.id)}/${i + 1}`,
+  };
+}
+const ownerLabel = (owner) => (state.gigs.includes(owner) ? `el bolo «${owner.name}»` : `el cancionero «${owner.name}»`);
+
+/**
+ * Muestra una canción. Con seq (cancionero o bolo) y su posición, usa el tono y las
+ * secciones de ese recorrido y permite pasar a la anterior o la siguiente.
+ */
+function showViewer(id, seq = null, pos = -1) {
+  const step = seq?.steps[pos];
+  const song = seq ? step?.song : findSong(id);
+  if (!song) return go(seq ? seq.back : '#/');
+  const { entry = null, owner = null } = step || {};
   if (entry) entry.sections ||= {};
   const collapsed = new Set();
   let editingSections = false;
 
-  const backHref = book ? `#/book/${encodeURIComponent(book.id)}` : '#/';
-  const editHref = `#/edit/${encodeURIComponent(song.id)}${book ? `/${encodeURIComponent(book.id)}` : ''}`;
-  const sub = book ? `${esc(book.name)} · ${pos + 1}/${book.entries.length}` : esc(song.artist || '');
+  const backHref = seq ? seq.back : '#/';
+  const editHref = `#/edit/${encodeURIComponent(song.id)}${seq ? seq.edit(step, pos) : ''}`;
+  const where = seq?.kind === 'gig' && owner !== seq.container ? ` · ${owner.name}` : '';
+  const sub = seq ? `${esc(seq.container.name)} · ${pos + 1}/${seq.steps.length}${esc(where)}` : esc(song.artist || '');
   const neighbour = (d) => {
-    const e = book?.entries[pos + d];
-    const s = e && findSong(e.songId);
-    return s ? { s, href: songHref(s.id, book.id) } : null;
+    const st = seq?.steps[pos + d];
+    return st ? { s: st.song, owner: st.owner, href: seq.href(pos + d, st) } : null;
   };
   const prev = neighbour(-1);
   const next = neighbour(1);
+  const nextFrom = next && seq.kind === 'gig' && next.owner !== owner && next.owner !== seq.container ? ` · ${next.owner.name}` : '';
 
   document.title = `${song.title} · ChordBook`;
   app.innerHTML = `
     <header class="bar">
-      <a class="icon-btn" href="${backHref}" aria-label="${book ? 'Volver al cancionero' : 'Volver a la biblioteca'}">${ICON.back}</a>
+      <a class="icon-btn" href="${backHref}" aria-label="${seq ? `Volver a ${esc(ownerLabel(seq.container))}` : 'Volver a la biblioteca'}">${ICON.back}</a>
       <div class="bar-title"><div class="t">${esc(song.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
-      ${book
-        ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en este cancionero" title="Secciones de este cancionero">${ICON.layers}</button>`
+      ${seq
+        ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en ${esc(ownerLabel(owner))}" title="Secciones de ${esc(ownerLabel(owner))}">${ICON.layers}</button>`
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
+      ${themeBtn()}
       <a class="icon-btn" href="${editHref}" aria-label="Editar canción">${ICON.edit}</a>
     </header>
     <div class="sections-bar" id="secbar" hidden>
-      <span>Toca ${ICON.eye} para ocultar o mostrar secciones solo en «${esc(book?.name)}».</span>
+      <span>Toca ${ICON.eye} para ocultar o mostrar secciones solo en ${esc(owner ? ownerLabel(owner) : '')}${seq?.kind === 'gig' && owner !== seq.container ? ' (también fuera de este bolo)' : ''}.</span>
       <button class="btn sm" data-act="sections">Hecho</button>
     </div>
     <main class="sheet" id="sheet"></main>
-    <footer class="controls">
+    <footer class="controls${prev || next ? ' has-nav' : ''}">
       ${prev ? `<a class="icon-btn nav-btn" href="${prev.href}" aria-label="Anterior: ${esc(prev.s.title)}">${ICON.back}</a>` : ''}
       <div class="stepper" role="group" aria-label="Transposición">
         <button class="icon-btn" data-act="tdown" aria-label="Bajar un semitono">${ICON.minus}</button>
-        <button class="stepper-val" data-act="treset" title="Volver al tono original${book ? ' (en este cancionero)' : ''}"><span id="tkey"></span><small id="toff"></small></button>
+        <button class="stepper-val" data-act="treset" title="Volver al tono original${owner ? ` (en ${esc(ownerLabel(owner))})` : ''}"><span id="tkey"></span><small id="toff"></small></button>
         <button class="icon-btn" data-act="tup" aria-label="Subir un semitono">${ICON.plus}</button>
       </div>
       ${notationBtn()}
@@ -801,7 +1306,6 @@ function showViewer(id, bookId) {
         <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
         <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
       </div>
-      ${themeBtn()}
       ${next ? `<a class="icon-btn nav-btn" href="${next.href}" aria-label="Siguiente: ${esc(next.s.title)}">${ICON.next}</a>` : ''}
     </footer>`;
 
@@ -812,7 +1316,7 @@ function showViewer(id, bookId) {
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections })
       + (next && !editingSections
-        ? `<a class="next-card" href="${next.href}"><small>Siguiente</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
+        ? `<a class="next-card" href="${next.href}"><small>Siguiente${esc(nextFrom)}</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
         : '');
     $('#tkey').textContent = ctx.hasKey ? keyLabel(ctx) : 'Tono';
     $('#toff').textContent = off > 0 ? `+${off}` : off < 0 ? `−${-off}` : 'original';
@@ -826,11 +1330,11 @@ function showViewer(id, bookId) {
     if (Math.abs(v) >= 12) v = 0;
     setOffset(v);
   };
-  // En un cancionero el tono se guarda en el cancionero; fuera, en la canción.
+  // En un cancionero o bolo el tono se guarda en él; fuera, en la canción.
   const setOffset = (v) => {
     if (entry) entry.transpose = v;
     else song.viewTranspose = v;
-    save(entry ? book : song);
+    save(entry ? owner : song);
     draw();
   };
   const font = (d) => {
@@ -865,7 +1369,7 @@ function showViewer(id, bookId) {
         // Solo se guarda la diferencia con la canción: si coincide, se quita la excepción.
         if (hide === g.hidden) delete entry.sections[g.key];
         else entry.sections[g.key] = hide;
-        save(book);
+        save(owner);
         draw();
         break;
       }
@@ -891,15 +1395,15 @@ function guessTitle(lines) {
   return l ? l.text.trim().slice(0, 40) : 'Sin título';
 }
 
-function showEditor(id, bookId) {
+/** from: { back: adónde volver, exit: adónde ir si se borra } (viene de un cancionero o bolo). */
+function showEditor(id, from = null) {
   const existing = id ? findSong(id) : null;
   if (id && !existing) return go('#/');
   const draft = existing
     ? structuredClone(existing)
     : { id: null, title: '', artist: '', lines: [], viewTranspose: 0 };
   const snapshot = JSON.stringify([draft.title, draft.artist, draft.lines]);
-  const book = bookId ? findBook(bookId) : null;
-  const backTo = existing ? songHref(existing.id, book?.id) : '#/';
+  const backTo = from?.back || (existing ? songHref(existing.id) : '#/');
   let textDirty = false;
   let lastRows = '';
   let liveTimer = 0;
@@ -1083,11 +1587,11 @@ function showEditor(id, bookId) {
         if (k >= 0) state.songs[k] = draft;
         else state.songs.push(draft); // nueva, o borrada en otro dispositivo mientras se editaba
         save(draft);
-        go(songHref(draft.id, book?.id));
+        go(from?.back || songHref(draft.id));
         break;
       }
       case 'delete':
-        deleteSong(existing).then((ok) => ok && go(book ? `#/book/${encodeURIComponent(book.id)}` : '#/'));
+        deleteSong(existing).then((ok) => ok && go(from?.exit || '#/'));
         break;
       case 'tup':
       case 'tdown':
@@ -1255,14 +1759,28 @@ function route() {
   refreshView = null;
   viewCleanup?.();
   viewCleanup = null;
-  const [view, id, sub, sid] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  const [view, id, sub, sid, extra] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  const book = view === 'book' || view === 'edit' ? findBook(view === 'book' ? id : sub) : null;
   if (view === 'song' && id) showViewer(id);
-  else if (view === 'book' && id && sub === 'song' && sid) showViewer(sid, id);
-  else if (view === 'book' && id) showBook(id);
-  else if (view === 'edit' && id) showEditor(id, sub);
+  else if (view === 'book' && id && sub === 'song' && sid) {
+    if (!book) return go('#/books');
+    const seq = bookSeq(book);
+    showViewer(sid, seq, seq.steps.findIndex((st) => st.song.id === sid));
+  } else if (view === 'book' && id) showBook(id);
+  else if (view === 'gig' && id && sub === 'play') {
+    const gig = findGig(id);
+    if (!gig) return go('#/gigs');
+    showViewer(null, gigSeq(gig), Number(sid) - 1);
+  } else if (view === 'gig' && id) showGig(id);
+  else if (view === 'edit' && id && sub === 'gig') {
+    const gig = findGig(sid);
+    showEditor(id, gig ? { back: `${gigHref(gig)}/play/${extra}`, exit: gigHref(gig) } : null);
+  } else if (view === 'edit' && id) {
+    showEditor(id, book ? { back: songHref(id, book.id), exit: `#/book/${encodeURIComponent(book.id)}` } : null);
+  }
   else if (view === 'new') showEditor(null);
   else if (view === 'sync') showSync();
-  else showHome(view === 'books' ? 'books' : 'songs');
+  else showHome(view === 'books' || view === 'gigs' ? view : 'songs');
   window.scrollTo(0, 0);
 }
 
