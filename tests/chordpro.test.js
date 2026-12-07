@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseChord, makeCtx, chordText, transposeLines } from '../js/music.js';
+import { parse, serialize, convertLineType, isChordLine } from '../js/chordpro.js';
+
+// `src` guarda cómo se escribió cada acorde; no forma parte del formato estándar.
+const strip = (lines) =>
+  JSON.parse(JSON.stringify(lines, (k, v) => (k === 'src' ? undefined : v)));
+
+const am = makeCtx([], 0, 'american');
+const name = (s, ctx = am) => chordText(parseChord(s), ctx);
+
+test('reconoce acordes en notación americana y latina', () => {
+  assert.deepEqual(parseChord('Am7'), { root: 9, suffix: 'm7', bass: null });
+  assert.deepEqual(parseChord('Lam7'), { root: 9, suffix: 'm7', bass: null });
+  assert.deepEqual(parseChord('SOL#m'), { root: 8, suffix: 'm', bass: null });
+  assert.deepEqual(parseChord('Sib/Re'), { root: 10, suffix: '', bass: 2 });
+  assert.deepEqual(parseChord('C-7'), { root: 0, suffix: 'm7', bass: null });
+  assert.equal(parseChord('Cmaj7').suffix, 'maj7');
+  assert.equal(parseChord('C6/9').suffix, '6/9');
+  for (const w of ['Hola', 'la', 'mi', 'Add', 'Go', 'Y']) assert.equal(parseChord(w), null, w);
+});
+
+test('normaliza sostenidos y bemoles a la ortografía estándar', () => {
+  assert.equal(name('Db'), 'C#');
+  assert.equal(name('A#'), 'Bb');
+  assert.equal(name('E#'), 'F');
+  assert.equal(name('Cb'), 'B');
+  assert.equal(name('Fbb'), 'Eb');
+  // En Mi mayor se escribe con sostenidos.
+  const lines = parse('E Ab Eb').lines;
+  const ctx = makeCtx(lines, 0, 'american');
+  assert.equal(serialize(lines, ctx), '[E]  [G#]   [D#]'); // se conservan las columnas
+  // En Fa mayor, con bemoles.
+  const f = parse('F A# Fa').lines;
+  assert.equal(serialize(f, makeCtx(f, 0, 'latin')), '[Fa]  [Sib]   [Fa]');
+});
+
+test('detecta acordes sobre letra y los convierte al formato estándar', () => {
+  const { lines } = parse('G       D\nHola mundo cruel');
+  assert.deepEqual(lines.map((l) => l.type), ['chords', 'lyrics']);
+  assert.equal(serialize(lines, am), '[G]Hola mun[D]do cruel');
+});
+
+test('distingue letra de acordes en notación latina', () => {
+  assert.ok(isChordLine('Do   Sol   Lam   Fa'));
+  assert.ok(!isChordLine('La vida es bella'));
+  assert.ok(!isChordLine('si la ves'));
+});
+
+test('reconoce secciones', () => {
+  const { lines } = parse('[Estribillo]\nAm\nla la\n\nVerso 2:\nC\nhey\nIntro: G D');
+  assert.deepEqual(
+    lines.map((l) => l.type + (l.label ? ':' + l.label : '')),
+    ['section:Estribillo', 'chords', 'lyrics', 'blank', 'section:Verso 2', 'chords', 'lyrics', 'section:Intro', 'chords'],
+  );
+});
+
+test('lee directivas ChordPro y metadatos', () => {
+  const { lines, meta } = parse('{title: Canción}\n{artist: Yo}\n{soc}\n[C]Hola\n{eoc}\n{c: Puente}');
+  assert.equal(meta.title, 'Canción');
+  assert.equal(meta.artist, 'Yo');
+  assert.deepEqual(lines.map((l) => l.label || l.type), ['Estribillo', 'chords', 'lyrics', 'Puente']);
+});
+
+test('el formato estándar conserva el modelo: ocultas, secciones y tipos forzados', () => {
+  const src = 'Coro:\n   Am     G\n   Si la ves\nDo Re Mi\n\nC D\nadiós';
+  let { lines } = parse(src);
+  lines[0].hidden = true; // sección oculta
+  lines[1].hidden = true; // acordes ocultos de la pareja
+  lines[3] = convertLineType(lines[3], 'lyrics', am); // "Do Re Mi" era letra
+  const text = serialize(lines, am);
+  assert.deepEqual(strip(parse(text).lines), strip(lines));
+  assert.match(text, /\{lyric: Do Re Mi\}/);
+  // Y es estable al volver a serializar.
+  assert.equal(serialize(parse(text).lines, am), text);
+});
+
+test('cambiar letra a acordes y viceversa', () => {
+  const lyr = { type: 'lyrics', hidden: false, text: 'Do  Sol' };
+  const ch = convertLineType(lyr, 'chords', am);
+  assert.equal(ch.items.length, 2);
+  assert.equal(convertLineType(ch, 'lyrics', am).text, 'Do  Sol');
+});
+
+test('transpone acordes y bajos', () => {
+  const { lines } = parse('[G]uno [D/F#]dos [Em]tres');
+  const up = transposeLines(lines, 2);
+  assert.equal(serialize(up, makeCtx(up, 0, 'american')), '[A]uno [E/G#]dos [F#m]tres');
+  assert.equal(serialize(lines, makeCtx(lines, -2, 'latin')), '[Fa]uno [Do/Mi]dos [Rem]tres');
+});

@@ -1,0 +1,265 @@
+// Conversión entre texto (plano o ChordPro) y el modelo de líneas de la canción.
+//
+// Modelo: una lista de líneas, cada una con `hidden` y un `type`:
+//   { type: 'chords',  items: [{ at, chord } | { at, text }] }  // `at` = columna sobre la letra
+//   { type: 'lyrics',  text }
+//   { type: 'section', label }
+//   { type: 'blank' }
+// Una línea de acordes seguida de una de letra forman pareja (los acordes van sobre esa letra).
+//
+// Formato estándar (ChordPro): los acordes van entre corchetes dentro de la letra,
+// `[G]Hola mun[D]do`. Extensiones propias, compatibles con lectores ChordPro:
+//   {start_of_section: Nombre}           inicio de sección
+//   {start_of_hidden} … {end_of_hidden}  líneas ocultas
+//   {lyric: texto}                       fuerza que una línea sea letra
+
+import { parseChord, itemText } from './music.js';
+
+const TAB = '    ';
+
+const SECTION_WORD =
+  '(?:intro(?:ducci[oó]n)?|verso|estrofa|estribillo|coro|pre-?coro|pre-?estribillo|precoro|puente|' +
+  'interludio|instrumental|solo|outro|final|coda|riff|refr[aá]n|chorus|pre-?chorus|verse|bridge|interlude|ending|tag)';
+const SECTION_RE = new RegExp(
+  `^${SECTION_WORD}(?:\\s*(?:\\d+|[ivx]+|x\\s?\\d+|\\(\\s*x?\\s?\\d+\\s*\\)|#\\d+))*$`,
+  'i',
+);
+const NEUTRAL_RE = /^(?:\|+|\|:|:\||\/+|-+|–|—|\.+|%|x\s?\d+|\d+\s?x|\(x?\d+\)|n\.?c\.?|\*+)$/i;
+const DIRECTIVE_RE = /^\{\s*([A-Za-z_]+)\s*(?::\s*(.*?)|\s+(.*?))?\s*\}$/;
+const BRACKET_RE = /\[[^\]]*\]/;
+
+const DEFAULT_LABELS = {
+  chorus: 'Estribillo', verse: 'Verso', bridge: 'Puente', tab: 'Tablatura', grid: 'Rejilla',
+};
+const SHORT_SECTIONS = { soc: 'chorus', sov: 'verse', sob: 'bridge', sot: 'tab', sog: 'grid' };
+const COMMENT_DIRECTIVES = new Set(['c', 'comment', 'ci', 'comment_italic', 'cb', 'comment_box', 'highlight']);
+
+/** Si la línea es un encabezado de sección en texto plano, devuelve su nombre. */
+export function sectionHeading(line) {
+  const t = line.trim();
+  if (!t) return null;
+  const br = /^\[([^\]]+)\]:?$/.exec(t);
+  if (br) {
+    const inner = br[1].trim();
+    return parseChord(inner) ? null : inner;
+  }
+  const s = t.replace(/:$/, '').replace(/^\((.*)\)$/, '$1').trim();
+  return SECTION_RE.test(s) ? s : null;
+}
+
+/** Separa una línea en elementos con su columna; cuenta acordes y palabras que no lo son. */
+export function tokenizeChordLine(line) {
+  const items = [];
+  let chords = 0;
+  let other = 0;
+  const re = /\|+|[^\s|]+/g;
+  let m;
+  while ((m = re.exec(line))) {
+    const tok = m[0];
+    const paren = /^\((.+)\)$/.exec(tok);
+    const chord = parseChord(tok) || (paren && parseChord(paren[1]));
+    if (chord) { items.push({ at: m.index, chord, src: tok }); chords++; }
+    else {
+      items.push({ at: m.index, text: tok });
+      if (!NEUTRAL_RE.test(tok)) other++;
+    }
+  }
+  return { items, chords, other };
+}
+
+export function isChordLine(line) {
+  const r = tokenizeChordLine(line);
+  return r.chords > 0 && r.other === 0;
+}
+
+function parseInline(raw) {
+  let text = '';
+  let last = 0;
+  const items = [];
+  const re = /\[([^\]]*)\]/g;
+  let m;
+  while ((m = re.exec(raw))) {
+    text += raw.slice(last, m.index);
+    last = re.lastIndex;
+    const name = m[1].trim();
+    if (!name) continue;
+    const chord = parseChord(name);
+    items.push(chord ? { at: text.length, chord, src: name } : { at: text.length, text: name });
+  }
+  text += raw.slice(last);
+  return { items, text };
+}
+
+const leading = (s) => s.length - s.trimStart().length;
+
+function tidy(lines) {
+  const out = [];
+  for (const l of lines) {
+    if (l.type === 'blank' && (!out.length || out[out.length - 1].type === 'blank')) continue;
+    out.push(l);
+  }
+  while (out.length && out[out.length - 1].type === 'blank') out.pop();
+
+  // Quita la sangría común de cada pareja acordes/letra sin romper la alineación.
+  for (let i = 0; i < out.length; i++) {
+    const l = out[i];
+    if (l.type === 'chords') {
+      const n = out[i + 1] && out[i + 1].type === 'lyrics' ? out[i + 1] : null;
+      let indent = Math.min(...l.items.map((it) => it.at));
+      if (n) indent = Math.min(indent, leading(n.text));
+      if (indent > 0 && Number.isFinite(indent)) {
+        l.items = l.items.map((it) => ({ ...it, at: it.at - indent }));
+        if (n) n.text = n.text.slice(indent);
+      }
+      if (n) { n.text = n.text.trimEnd(); i++; }
+    } else if (l.type === 'lyrics') {
+      l.text = l.text.trim();
+    }
+  }
+  return out;
+}
+
+/** Texto plano o ChordPro → { lines, meta: { title?, artist? } }. Detecta el tipo de cada línea. */
+export function parse(input) {
+  const meta = {};
+  const lines = [];
+  let hidden = false;
+  const push = (l) => lines.push({ ...l, hidden });
+  const section = (label) => push({ type: 'section', label: label.trim() || 'Sección' });
+
+  for (let raw of String(input).replace(/\r\n?/g, '\n').split('\n')) {
+    raw = raw.replace(/\t/g, TAB).trimEnd();
+    const t = raw.trim();
+    if (!t) { push({ type: 'blank' }); continue; }
+
+    const dir = DIRECTIVE_RE.exec(t);
+    if (dir) {
+      const name = dir[1].toLowerCase();
+      let value = (dir[2] ?? dir[3] ?? '').trim();
+      const attr = /label\s*=\s*"([^"]*)"/.exec(value);
+      if (attr) value = attr[1];
+      const env = SHORT_SECTIONS[name] || (name.startsWith('start_of_') ? name.slice(9) : null);
+      if (name === 'title' || name === 't') meta.title = value;
+      else if (['artist', 'subtitle', 'st', 'su'].includes(name)) meta.artist ??= value;
+      else if (name === 'start_of_hidden') hidden = true;
+      else if (name === 'end_of_hidden') hidden = false;
+      else if (name === 'lyric') push({ type: 'lyrics', text: value });
+      else if (COMMENT_DIRECTIVES.has(name)) { if (value) section(value); }
+      else if (env && env !== 'hidden') {
+        const label = value || DEFAULT_LABELS[env] || env.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+        section(label);
+      }
+      continue; // Otras directivas (key, tempo, end_of_*…) se ignoran.
+    }
+    if (t.startsWith('#')) continue; // Comentario ChordPro.
+
+    const heading = sectionHeading(t);
+    if (heading) { section(heading); continue; }
+
+    if (BRACKET_RE.test(raw)) {
+      const { items, text } = parseInline(raw);
+      if (items.length) push({ type: 'chords', items });
+      if (text.trim()) push({ type: 'lyrics', text: text.trimEnd() });
+      continue;
+    }
+
+    // "Intro: G D Em C" → sección + línea de acordes
+    const lab = /^(\s*)([^:]{1,30}):(\s+)(.+)$/.exec(raw);
+    if (lab && SECTION_RE.test(lab[2].trim()) && isChordLine(lab[4])) {
+      section(lab[2].trim());
+      push({ type: 'chords', items: tokenizeChordLine(lab[4]).items });
+      continue;
+    }
+
+    const tk = tokenizeChordLine(raw);
+    if (tk.chords > 0 && tk.other === 0) push({ type: 'chords', items: tk.items });
+    else push({ type: 'lyrics', text: raw });
+  }
+  return { lines: tidy(lines), meta };
+}
+
+function needsLyricEscape(text) {
+  return !!sectionHeading(text) || isChordLine(text) || /^\s*[{#]/.test(text) || BRACKET_RE.test(text);
+}
+
+function inline(items, text, ctx) {
+  text = text.replace(/\[/g, '(').replace(/\]/g, ')');
+  const sorted = [...items].sort((a, b) => a.at - b.at);
+  const lastAt = sorted.length ? sorted[sorted.length - 1].at : 0;
+  if (text.length < lastAt) text = text.padEnd(lastAt);
+  let out = '';
+  let last = 0;
+  for (const it of sorted) {
+    out += text.slice(last, it.at) + '[' + itemText(it, ctx) + ']';
+    last = it.at;
+  }
+  return (out + text.slice(last)).trimEnd();
+}
+
+/** Modelo → texto en formato estándar (ChordPro). */
+export function serialize(lines, ctx) {
+  const out = [];
+  let hidden = false;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (!!l.hidden !== hidden) {
+      hidden = !!l.hidden;
+      out.push(hidden ? '{start_of_hidden}' : '{end_of_hidden}');
+    }
+    if (l.type === 'blank') out.push('');
+    else if (l.type === 'section') out.push(`{start_of_section: ${l.label}}`);
+    else if (l.type === 'lyrics') out.push(needsLyricEscape(l.text) ? `{lyric: ${l.text}}` : l.text);
+    else if (l.type === 'chords') {
+      const n = lines[i + 1];
+      if (n && n.type === 'lyrics' && !!n.hidden === hidden && n.text.trim()) {
+        out.push(inline(l.items, n.text, ctx));
+        i++;
+      } else {
+        out.push(inline(l.items, '', ctx));
+      }
+    }
+  }
+  if (hidden) out.push('{end_of_hidden}');
+  return out.join('\n');
+}
+
+/** Acordes colocados en sus columnas, como texto plano. Con `original`, tal como se escribieron. */
+export function chordsToText(items, ctx, original = false) {
+  let s = '';
+  for (const it of [...items].sort((a, b) => a.at - b.at)) {
+    const col = s.length ? Math.max(it.at, s.length + 1) : it.at;
+    s = s.padEnd(col) + (original && it.src ? it.src : itemText(it, ctx));
+  }
+  return s;
+}
+
+function lineText(l, ctx) {
+  if (l.type === 'chords') return chordsToText(l.items, ctx, true);
+  if (l.type === 'lyrics') return l.text;
+  if (l.type === 'section') return l.label;
+  return '';
+}
+
+/** Cambia el tipo de una línea cuando la detección automática se ha equivocado. */
+export function convertLineType(l, type, ctx) {
+  if (l.type === type) return l;
+  const text = lineText(l, ctx);
+  const hidden = !!l.hidden;
+  if (type === 'lyrics') return { type, hidden, text };
+  if (type === 'section') {
+    const label = text.trim().replace(/^\[(.*)\]$/, '$1').replace(/:$/, '').trim();
+    return { type, hidden, label: label || 'Sección' };
+  }
+  if (type === 'chords') return { type, hidden, items: tokenizeChordLine(text).items };
+  return { type: 'blank', hidden };
+}
+
+/** Agrupa las líneas por secciones: [{ label|null, hidden, lines }]. */
+export function groupSections(lines) {
+  const groups = [{ label: null, hidden: false, lines: [] }];
+  for (const l of lines) {
+    if (l.type === 'section') groups.push({ label: l.label, hidden: !!l.hidden, lines: [] });
+    else groups[groups.length - 1].lines.push(l);
+  }
+  return groups.filter((g, i) => i > 0 || g.lines.length);
+}

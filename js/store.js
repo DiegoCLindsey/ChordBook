@@ -1,0 +1,26 @@
+// Persistencia en el navegador (localStorage).
+
+const KEY = 'chordbook.v1';
+const DEFAULT_SETTINGS = { notation: 'american', theme: 'auto', fontSize: 20 };
+
+export function load() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(KEY)); } catch { /* datos corruptos: empezamos de cero */ }
+  if (!data || typeof data !== 'object') data = {};
+  return {
+    songs: Array.isArray(data.songs) ? data.songs : null,
+    settings: { ...DEFAULT_SETTINGS, ...data.settings },
+  };
+}
+
+export function persist(state) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const uid = () =>
+  globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
