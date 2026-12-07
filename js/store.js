@@ -9,6 +9,8 @@ export function load() {
   if (!data || typeof data !== 'object') data = {};
   return {
     songs: Array.isArray(data.songs) ? data.songs : null,
+    // Cancioneros: { id, name, entries: [{ songId, sections: { [claveSección]: oculta } }], createdAt }
+    books: Array.isArray(data.books) ? data.books : [],
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
   };
 }

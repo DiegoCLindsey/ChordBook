@@ -249,3 +249,74 @@ textarea {
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; font-weight: 700;
 }
 .danger-zone { margin-top: 2.5rem; text-align: center; }
+
+/* ---- Cancioneros ---- */
+.home-tabs { margin-bottom: 0.75rem; }
+.home-tabs a {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.4rem;
+  height: 42px; border-radius: 9px; font-weight: 650; color: var(--muted);
+}
+.home-tabs a svg { width: 18px; height: 18px; }
+.home-tabs a[aria-selected='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.book-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--surface-2); color: var(--accent); }
+.chev-r { color: var(--muted); display: inline-flex; }
+.badge {
+  display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.45rem; border-radius: 999px;
+  background: var(--surface-2); color: var(--muted); font-size: 0.75rem; font-weight: 600; white-space: nowrap;
+}
+.song-artist:has(.badge) { white-space: normal; }
+.hint svg, .sections-bar svg { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
+.book-hint { margin: 0 0 0.75rem; }
+.entries .entry { display: flex; align-items: center; gap: 0.4rem; }
+.entries .item { flex: 1; min-width: 0; }
+.num { min-width: 1.6rem; text-align: right; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+.entry-actions { display: none; }
+.entries.sorting .entry-actions { display: flex; }
+.entries.sorting .item { pointer-events: none; opacity: 0.85; }
+.icon-btn:disabled { opacity: 0.3; cursor: default; }
+.danger-text { color: var(--danger); }
+.btn.sm { height: 36px; padding: 0 0.8rem; font-size: 0.9rem; }
+
+.sections-bar {
+  position: sticky; top: 56px; z-index: 9;
+  display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 1rem;
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg)); border-bottom: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+.sections-bar span { flex: 1; }
+.sections-bar[hidden] { display: none; }
+.bar [aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); }
+.sec-head { display: flex; align-items: center; gap: 0.25rem; }
+.sec-head .sec-h { flex: 1; }
+.sec-vis { color: var(--text); }
+.sec-off .sec-h { text-decoration: line-through; }
+.sec-off .sec-body { opacity: 0.35; }
+.sec-badge { margin-left: auto; font-size: 0.85em; text-transform: none; letter-spacing: 0; font-weight: 600; }
+
+.nav-btn { background: var(--surface-2); }
+.next-card {
+  display: flex; align-items: center; gap: 0.5rem; margin-top: 2rem; padding: 0.9rem 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; font-size: 1rem;
+}
+.next-card small { color: var(--muted); }
+.next-card span { flex: 1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+dialog.picker {
+  width: min(560px, 100vw); max-width: 100vw; max-height: min(85vh, 720px); margin: auto auto 0;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  border: 0; border-radius: 20px 20px 0 0; background: var(--bg); color: var(--text);
+  display: flex; flex-direction: column; gap: 0.75rem;
+}
+dialog.picker:not([open]) { display: none; }
+dialog.picker::backdrop { background: rgb(0 0 0 / 0.45); }
+@media (min-width: 600px) { dialog.picker { margin: auto; border-radius: 20px; } }
+.picker-head { display: flex; align-items: center; gap: 0.75rem; }
+.picker-head h2 { flex: 1; margin: 0; font-size: 1.1rem; }
+.picker-list { overflow-y: auto; display: grid; gap: 0.4rem; align-content: start; }
+.pick {
+  display: flex; align-items: center; gap: 0.8rem; min-height: 56px; padding: 0.6rem 0.9rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; cursor: pointer;
+}
+.pick input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.pick .song-title, .pick .song-artist { display: block; }
+.picker-foot { display: flex; justify-content: center; }

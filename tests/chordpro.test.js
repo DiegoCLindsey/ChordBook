@@ -89,3 +89,9 @@ test('transpone acordes y bajos', () => {
   assert.equal(serialize(up, makeCtx(up, 0, 'american')), '[A]uno [E/G#]dos [F#m]tres');
   assert.equal(serialize(lines, makeCtx(lines, -2, 'latin')), '[Fa]uno [Do/Mi]dos [Rem]tres');
 });
+
+test('las secciones tienen una clave estable para los cancioneros', async () => {
+  const { groupSections } = await import('../js/chordpro.js');
+  const { lines } = parse('[C]intro\n[Estribillo]\nla\nVerso:\nle\nestribillo\nlo');
+  assert.deepEqual(groupSections(lines).map((g) => g.key), [null, 'estribillo#1', 'verso#1', 'estribillo#2']);
+});

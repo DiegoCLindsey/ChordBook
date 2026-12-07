@@ -254,12 +254,20 @@ export function convertLineType(l, type, ctx) {
   return { type: 'blank', hidden };
 }
 
-/** Agrupa las líneas por secciones: [{ label|null, hidden, lines }]. */
+/**
+ * Agrupa las líneas por secciones: [{ label|null, key|null, hidden, lines }].
+ * `key` identifica la sección aunque se edite la canción: nombre + número de aparición
+ * ("estribillo#2" es el segundo estribillo). Los cancioneros la usan para ocultar secciones.
+ */
 export function groupSections(lines) {
-  const groups = [{ label: null, hidden: false, lines: [] }];
+  const groups = [{ label: null, key: null, hidden: false, lines: [] }];
+  const seen = {};
   for (const l of lines) {
-    if (l.type === 'section') groups.push({ label: l.label, hidden: !!l.hidden, lines: [] });
-    else groups[groups.length - 1].lines.push(l);
+    if (l.type === 'section') {
+      const base = l.label.trim().toLowerCase();
+      seen[base] = (seen[base] || 0) + 1;
+      groups.push({ label: l.label, key: `${base}#${seen[base]}`, hidden: !!l.hidden, lines: [] });
+    } else groups[groups.length - 1].lines.push(l);
   }
   return groups.filter((g, i) => i > 0 || g.lines.length);
 }

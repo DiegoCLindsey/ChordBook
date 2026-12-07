@@ -171,25 +171,131 @@ function renderLines(lines, ctx) {
   return out;
 }
 
-function renderSheet(lines, ctx, collapsed) {
+/** ¿Está oculta la sección? Lo que diga el cancionero manda sobre lo que diga la canción. */
+const sectionHidden = (g, overrides) => (overrides && g.key in overrides ? !!overrides[g.key] : g.hidden);
+
+/**
+ * view.overrides: secciones ocultas/visibles en el cancionero actual.
+ * view.editing: muestra todas las secciones con un botón para ocultarlas en el cancionero.
+ */
+function renderSheet(lines, ctx, collapsed, view = {}) {
   const html = groupSections(lines)
     .map((g, gi) => {
-      if (g.hidden) return '';
+      const hidden = sectionHidden(g, view.overrides);
+      if (hidden && !view.editing) return '';
       const body = renderLines(g.lines, ctx);
       if (g.label == null) return `<div class="sec-body">${body}</div>`;
       const c = collapsed.has(gi);
-      return `<section class="sec${c ? ' collapsed' : ''}" data-sec="${gi}">
-        <button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span></button>
+      const vis = view.editing
+        ? `<button class="icon-btn sm sec-vis" data-act="secvis" data-key="${esc(g.key)}" aria-pressed="${hidden}"
+             aria-label="${hidden ? 'Mostrar' : 'Ocultar'} «${esc(g.label)}» en este cancionero">${hidden ? ICON.eyeOff : ICON.eye}</button>`
+        : '';
+      return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}" data-sec="${gi}">
+        <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${hidden ? '<span class="sec-badge">oculta</span>' : ''}</button>${vis}</div>
         <div class="sec-body">${body}</div></section>`;
     })
     .join('');
   return html.trim() ? html : '<p class="empty">Esta canción todavía no tiene contenido.<br>Pulsa el lápiz para editarla.</p>';
 }
 
-// ---------- Biblioteca ----------
+// ---------- Diálogo de selección múltiple ----------
 
-function showLibrary() {
+/**
+ * Lista con casillas en un diálogo modal. Cada cambio se aplica al momento con onToggle.
+ * extra: { label, action } añade un botón al pie (por ejemplo, «Nuevo cancionero»).
+ */
+function checklistDialog({ title, items, onToggle, onClose, extra, empty }) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'picker';
+  const listHtml = (filter = '') => {
+    const n = norm(filter.trim());
+    const shown = items.filter((it) => !n || norm(`${it.label} ${it.sub || ''}`).includes(n));
+    if (!shown.length) return `<p class="empty">${items.length ? 'No hay resultados.' : esc(empty || 'No hay nada que elegir.')}</p>`;
+    return shown.map((it) => `<label class="pick">
+        <input type="checkbox" value="${esc(it.id)}"${it.checked ? ' checked' : ''}>
+        <span class="song-meta"><span class="song-title">${esc(it.label)}</span>${it.sub ? `<span class="song-artist">${esc(it.sub)}</span>` : ''}</span>
+      </label>`).join('');
+  };
+  dlg.innerHTML = `
+    <div class="picker-head">
+      <h2>${esc(title)}</h2>
+      <button class="btn primary" data-act="done">Hecho</button>
+    </div>
+    ${items.length > 6 ? `<label class="search">${ICON.search}<input type="search" placeholder="Buscar" autocomplete="off"></label>` : ''}
+    <div class="picker-list">${listHtml()}</div>
+    ${extra ? `<div class="picker-foot"><button class="btn" data-act="extra">${ICON.plus}<span>${esc(extra.label)}</span></button></div>` : ''}`;
+  document.body.append(dlg);
+  const list = dlg.querySelector('.picker-list');
+  dlg.querySelector('input[type=search]')?.addEventListener('input', (e) => (list.innerHTML = listHtml(e.target.value)));
+  list.addEventListener('change', (e) => {
+    const it = items.find((x) => x.id === e.target.value);
+    it.checked = e.target.checked;
+    onToggle(it.id, it.checked);
+  });
+  dlg.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'done' || e.target === dlg) dlg.close();
+    else if (act === 'extra') { dlg.close(); extra.action(); }
+  });
+  dlg.addEventListener('close', () => { dlg.remove(); onClose?.(); });
+  dlg.showModal();
+}
+
+// ---------- Cancioneros: utilidades ----------
+
+const findBook = (id) => state.books.find((b) => b.id === id);
+const bookSongs = (book) => book.entries.filter((e) => findSong(e.songId));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function createBook(then) {
+  const name = prompt('Nombre del cancionero', '')?.trim();
+  if (!name) return;
+  const book = { id: uid(), name, entries: [], createdAt: Date.now() };
+  state.books.push(book);
+  save();
+  then?.(book);
+  return book;
+}
+
+/** Cuántas secciones quedan ocultas en este cancionero por decisión propia (no de la canción). */
+function bookHiddenCount(entry) {
+  const song = findSong(entry.songId);
+  if (!song || !entry.sections) return 0;
+  return groupSections(song.lines).filter((g) => g.key && sectionHidden(g, entry.sections) && !g.hidden).length;
+}
+
+/** Diálogo para meter o sacar una canción de los cancioneros. */
+function songBooksDialog(song, onClose) {
+  checklistDialog({
+    title: 'Añadir a cancioneros',
+    empty: 'Aún no tienes cancioneros.',
+    items: state.books.map((b) => ({
+      id: b.id, label: b.name, sub: plural(bookSongs(b).length, 'canción', 'canciones'),
+      checked: b.entries.some((e) => e.songId === song.id),
+    })),
+    onToggle: (id, checked) => {
+      const b = findBook(id);
+      if (checked) b.entries.push({ songId: song.id, sections: {} });
+      else b.entries = b.entries.filter((e) => e.songId !== song.id);
+      save();
+    },
+    extra: {
+      label: 'Nuevo cancionero',
+      action: () => createBook((b) => {
+        b.entries.push({ songId: song.id, sections: {} });
+        save();
+        toast(`Añadida a «${b.name}»`);
+      }),
+    },
+    onClose,
+  });
+}
+
+// ---------- Portada: canciones y cancioneros ----------
+
+function showHome(tab) {
   document.title = 'ChordBook';
+  const books = tab === 'books';
   app.innerHTML = `
     <header class="bar">
       <div class="brand">${ICON.note}<span>ChordBook</span></div>
@@ -205,24 +311,39 @@ function showLibrary() {
       </details>
     </header>
     <main class="library">
-      <label class="search">${ICON.search}<input type="search" id="q" placeholder="Buscar por título o artista" autocomplete="off"></label>
-      <ul class="songs" id="songs"></ul>
+      <nav class="tabs home-tabs">
+        <a href="#/" role="tab" aria-selected="${!books}">${ICON.note}<span>Canciones</span></a>
+        <a href="#/books" role="tab" aria-selected="${books}">${ICON.book}<span>Cancioneros</span></a>
+      </nav>
+      <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : 'Buscar por título o artista'}" autocomplete="off"></label>
+      <ul class="songs" id="list"></ul>
     </main>
-    <a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>
+    ${books
+      ? `<button class="fab" data-act="newbook">${ICON.plus}<span>Nuevo cancionero</span></button>`
+      : `<a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>`}
     <input type="file" id="file" accept=".json,.txt,.cho,.crd,.chopro,.chordpro,.pro,text/plain,application/json" multiple hidden>`;
 
   const q = $('#q');
-  const list = $('#songs');
+  const list = $('#list');
   const file = $('#file');
   const menu = $('details.menu');
 
   const draw = () => {
     const needle = norm(q.value.trim());
+    if (books) {
+      const items = state.books
+        .filter((b) => !needle || norm(b.name).includes(needle))
+        .sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+      list.innerHTML = items.length
+        ? items.map(bookItem).join('')
+        : `<li class="empty">${state.books.length ? 'No hay resultados.' : 'Aún no tienes cancioneros.<br>Agrupa tus canciones para cada concierto o repertorio.'}</li>`;
+      return;
+    }
     const songs = state.songs
       .filter((s) => !needle || norm(`${s.title} ${s.artist || ''}`).includes(needle))
       .sort((a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }));
     list.innerHTML = songs.length
-      ? songs.map(songItem).join('')
+      ? songs.map((s) => songItem(s, `#/song/${encodeURIComponent(s.id)}`)).join('')
       : `<li class="empty">${state.songs.length ? 'No hay resultados.' : 'Tu libro está vacío.<br>Pulsa «Nueva canción» para empezar.'}</li>`;
   };
   q.oninput = draw;
@@ -237,6 +358,7 @@ function showLibrary() {
     else if (act === 'notation') { toggleNotation(); draw(); }
     else if (act === 'export') { menu.open = false; exportLibrary(); }
     else if (act === 'import') { menu.open = false; file.click(); }
+    else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
   };
   file.onchange = async () => {
     await importFiles([...file.files]);
@@ -245,16 +367,131 @@ function showLibrary() {
   };
 }
 
-function songItem(s) {
+function songItem(s, href, extra = '') {
   const ctx = makeCtx(s.lines, s.viewTranspose || 0, state.settings.notation, true);
   const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
-  return `<li><a href="#/song/${encodeURIComponent(s.id)}">
-    <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist ? `<div class="song-artist">${esc(s.artist)}</div>` : ''}</div>
+  return `<li><a class="item" href="${href}">
+    <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist || extra ? `<div class="song-artist">${esc(s.artist || '')}${extra}</div>` : ''}</div>
     ${key}</a></li>`;
 }
 
+function bookItem(b) {
+  const n = bookSongs(b).length;
+  return `<li><a class="item" href="#/book/${encodeURIComponent(b.id)}">
+    <span class="book-icon">${ICON.book}</span>
+    <div class="song-meta"><div class="song-title">${esc(b.name)}</div><div class="song-artist">${plural(n, 'canción', 'canciones')}</div></div>
+    <span class="chev-r">${ICON.next}</span></a></li>`;
+}
+
+// ---------- Un cancionero ----------
+
+function showBook(id) {
+  const book = findBook(id);
+  if (!book) return go('#/books');
+  let sorting = false;
+  document.title = `${book.name} · ChordBook`;
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="#/books" aria-label="Volver a cancioneros">${ICON.back}</a>
+      <div class="bar-title"><div class="t" id="bname"></div><div class="s" id="bcount"></div></div>
+      <button class="icon-btn" data-act="sort" aria-pressed="false" aria-label="Ordenar y quitar canciones">${ICON.sort}</button>
+      <details class="menu">
+        <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
+        <div class="menu-pop">
+          <button data-act="rename">Renombrar cancionero</button>
+          <button data-act="delbook" class="danger-text">Eliminar cancionero</button>
+        </div>
+      </details>
+    </header>
+    <main class="library">
+      <p class="hint book-hint">Abre una canción y pulsa ${ICON.layers} para elegir qué secciones se ven en este cancionero. No afecta a la canción ni a otros cancioneros.</p>
+      <ol class="songs entries" id="list"></ol>
+    </main>
+    <button class="fab" data-act="add">${ICON.plus}<span>Añadir canciones</span></button>`;
+
+  const list = $('#list');
+  const menu = $('details.menu');
+  const draw = () => {
+    book.entries = book.entries.filter((e) => findSong(e.songId));
+    $('#bname').textContent = book.name;
+    $('#bcount').textContent = plural(book.entries.length, 'canción', 'canciones');
+    list.classList.toggle('sorting', sorting);
+    list.innerHTML = book.entries.length
+      ? book.entries.map((e, i) => {
+          const s = findSong(e.songId);
+          const hidden = bookHiddenCount(e);
+          const extra = hidden ? `<span class="badge">${plural(hidden, 'sección oculta', 'secciones ocultas')}</span>` : '';
+          return songItem(s, `#/book/${encodeURIComponent(book.id)}/song/${encodeURIComponent(s.id)}`, extra)
+            .replace('<li>', `<li class="entry" data-i="${i}"><span class="num">${i + 1}</span>`)
+            .replace('</li>', `<span class="entry-actions">
+                <button class="icon-btn sm" data-act="up" aria-label="Subir"${i === 0 ? ' disabled' : ''}>${ICON.up}</button>
+                <button class="icon-btn sm" data-act="down" aria-label="Bajar"${i === book.entries.length - 1 ? ' disabled' : ''}>${ICON.down}</button>
+                <button class="icon-btn sm" data-act="remove" aria-label="Quitar del cancionero">${ICON.close}</button>
+              </span></li>`);
+        }).join('')
+      : '<li class="empty">Este cancionero está vacío.<br>Pulsa «Añadir canciones».</li>';
+  };
+  draw();
+
+  app.onclick = (e) => {
+    if (menu.open && !e.target.closest('.menu')) menu.open = false;
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const i = Number(b.closest('.entry')?.dataset.i);
+    switch (b.dataset.act) {
+      case 'sort':
+        sorting = !sorting;
+        b.setAttribute('aria-pressed', String(sorting));
+        draw();
+        break;
+      case 'up':
+      case 'down': {
+        const j = b.dataset.act === 'up' ? i - 1 : i + 1;
+        [book.entries[i], book.entries[j]] = [book.entries[j], book.entries[i]];
+        save();
+        draw();
+        break;
+      }
+      case 'remove':
+        book.entries.splice(i, 1);
+        save();
+        draw();
+        break;
+      case 'rename': {
+        menu.open = false;
+        const name = prompt('Nombre del cancionero', book.name)?.trim();
+        if (name) { book.name = name; save(); draw(); }
+        break;
+      }
+      case 'delbook':
+        menu.open = false;
+        if (confirm(`¿Eliminar el cancionero «${book.name}»? Las canciones no se borran.`)) {
+          state.books = state.books.filter((x) => x !== book);
+          save();
+          go('#/books');
+        }
+        break;
+      case 'add':
+        checklistDialog({
+          title: `Canciones de «${book.name}»`,
+          empty: 'Aún no tienes canciones.',
+          items: [...state.songs]
+            .sort((a, c) => a.title.localeCompare(c.title, 'es', { sensitivity: 'base' }))
+            .map((s) => ({ id: s.id, label: s.title, sub: s.artist, checked: book.entries.some((x) => x.songId === s.id) })),
+          onToggle: (sid, checked) => {
+            if (checked) book.entries.push({ songId: sid, sections: {} });
+            else book.entries = book.entries.filter((x) => x.songId !== sid);
+            save();
+          },
+          onClose: draw,
+        });
+        break;
+    }
+  };
+}
+
 function exportLibrary() {
-  const blob = new Blob([JSON.stringify({ app: 'chordbook', version: 1, songs: state.songs }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'chordbook', version: 2, songs: state.songs, books: state.books }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `chordbook-${new Date().toISOString().slice(0, 10)}.json`;
@@ -278,8 +515,20 @@ function sanitizeSong(s) {
   };
 }
 
+function sanitizeBook(b) {
+  return {
+    id: typeof b.id === 'string' && b.id ? b.id : uid(),
+    name: String(b.name || 'Cancionero'),
+    entries: (Array.isArray(b.entries) ? b.entries : [])
+      .filter((e) => e && typeof e.songId === 'string')
+      .map((e) => ({ songId: e.songId, sections: e.sections && typeof e.sections === 'object' ? { ...e.sections } : {} })),
+    createdAt: Number(b.createdAt) || Date.now(),
+  };
+}
+
 async function importFiles(files) {
   let count = 0;
+  let bookCount = 0;
   for (const f of files) {
     const txt = await f.text();
     let data = null;
@@ -296,6 +545,14 @@ async function importFiles(files) {
         else state.songs.push(song);
         count++;
       }
+      for (const b of Array.isArray(data.books) ? data.books : []) {
+        if (!b) continue;
+        const book = sanitizeBook(b);
+        const i = state.books.findIndex((x) => x.id === book.id);
+        if (i >= 0) state.books[i] = book;
+        else state.books.push(book);
+        bookCount++;
+      }
     } else {
       const p = parse(txt);
       const now = Date.now();
@@ -307,24 +564,56 @@ async function importFiles(files) {
     }
   }
   save();
-  toast(count ? `${count} ${count === 1 ? 'canción importada' : 'canciones importadas'}` : 'No se encontró ninguna canción');
+  const parts = [];
+  if (count) parts.push(plural(count, 'canción importada', 'canciones importadas'));
+  if (bookCount) parts.push(plural(bookCount, 'cancionero importado', 'cancioneros importados'));
+  toast(parts.length ? parts.join(' y ') : 'No se encontró ninguna canción');
 }
 
 // ---------- Visor ----------
 
-function showViewer(id) {
+const songHref = (sid, bid) =>
+  bid ? `#/book/${encodeURIComponent(bid)}/song/${encodeURIComponent(sid)}` : `#/song/${encodeURIComponent(sid)}`;
+
+/** Muestra una canción. Con bookId, dentro de un cancionero: sus secciones ocultas y navegación. */
+function showViewer(id, bookId) {
   const song = findSong(id);
-  if (!song) return go('#/');
+  const book = bookId ? findBook(bookId) : null;
+  const pos = book ? book.entries.findIndex((e) => e.songId === id) : -1;
+  if (!song || (bookId && pos < 0)) return go(bookId && book ? `#/book/${encodeURIComponent(bookId)}` : '#/');
+  const entry = book ? book.entries[pos] : null;
+  if (entry) entry.sections ||= {};
   const collapsed = new Set();
+  let editingSections = false;
+
+  const backHref = book ? `#/book/${encodeURIComponent(book.id)}` : '#/';
+  const editHref = `#/edit/${encodeURIComponent(song.id)}${book ? `/${encodeURIComponent(book.id)}` : ''}`;
+  const sub = book ? `${esc(book.name)} · ${pos + 1}/${book.entries.length}` : esc(song.artist || '');
+  const neighbour = (d) => {
+    const e = book?.entries[pos + d];
+    const s = e && findSong(e.songId);
+    return s ? { s, href: songHref(s.id, book.id) } : null;
+  };
+  const prev = neighbour(-1);
+  const next = neighbour(1);
+
   document.title = `${song.title} · ChordBook`;
   app.innerHTML = `
     <header class="bar">
-      <a class="icon-btn" href="#/" aria-label="Volver a la biblioteca">${ICON.back}</a>
-      <div class="bar-title"><div class="t">${esc(song.title)}</div>${song.artist ? `<div class="s">${esc(song.artist)}</div>` : ''}</div>
-      <a class="icon-btn" href="#/edit/${encodeURIComponent(song.id)}" aria-label="Editar canción">${ICON.edit}</a>
+      <a class="icon-btn" href="${backHref}" aria-label="${book ? 'Volver al cancionero' : 'Volver a la biblioteca'}">${ICON.back}</a>
+      <div class="bar-title"><div class="t">${esc(song.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
+      ${book
+        ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en este cancionero" title="Secciones de este cancionero">${ICON.layers}</button>`
+        : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
+      <a class="icon-btn" href="${editHref}" aria-label="Editar canción">${ICON.edit}</a>
     </header>
+    <div class="sections-bar" id="secbar" hidden>
+      <span>Toca ${ICON.eye} para ocultar o mostrar secciones solo en «${esc(book?.name)}».</span>
+      <button class="btn sm" data-act="sections">Hecho</button>
+    </div>
     <main class="sheet" id="sheet"></main>
     <footer class="controls">
+      ${prev ? `<a class="icon-btn nav-btn" href="${prev.href}" aria-label="Anterior: ${esc(prev.s.title)}">${ICON.back}</a>` : ''}
       <div class="stepper" role="group" aria-label="Transposición">
         <button class="icon-btn" data-act="tdown" aria-label="Bajar un semitono">${ICON.minus}</button>
         <button class="stepper-val" data-act="treset" title="Volver al tono original"><span id="tkey"></span><small id="toff"></small></button>
@@ -336,6 +625,7 @@ function showViewer(id) {
         <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
       </div>
       ${themeBtn()}
+      ${next ? `<a class="icon-btn nav-btn" href="${next.href}" aria-label="Siguiente: ${esc(next.s.title)}">${ICON.next}</a>` : ''}
     </footer>`;
 
   const sheet = $('#sheet');
@@ -343,7 +633,10 @@ function showViewer(id) {
     const off = song.viewTranspose || 0;
     const ctx = makeCtx(song.lines, off, state.settings.notation, true);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
-    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed);
+    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections })
+      + (next && !editingSections
+        ? `<a class="next-card" href="${next.href}"><small>Siguiente</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
+        : '');
     $('#tkey').textContent = ctx.hasKey ? keyLabel(ctx) : 'Tono';
     $('#toff').textContent = off > 0 ? `+${off}` : off < 0 ? `−${-off}` : 'original';
   };
@@ -375,6 +668,25 @@ function showViewer(id) {
         b.setAttribute('aria-expanded', String(!isCollapsed));
         break;
       }
+      case 'sections': {
+        editingSections = !editingSections;
+        $('#secbar').hidden = !editingSections;
+        app.querySelector('.bar [data-act=sections]').setAttribute('aria-pressed', String(editingSections));
+        draw();
+        break;
+      }
+      case 'secvis': {
+        const g = groupSections(song.lines).find((x) => x.key === b.dataset.key);
+        if (!g) break;
+        const hide = !sectionHidden(g, entry.sections);
+        // Solo se guarda la diferencia con la canción: si coincide, se quita la excepción.
+        if (hide === g.hidden) delete entry.sections[g.key];
+        else entry.sections[g.key] = hide;
+        save();
+        draw();
+        break;
+      }
+      case 'books': songBooksDialog(song); break;
       case 'tup': transpose(1); break;
       case 'tdown': transpose(-1); break;
       case 'treset': song.viewTranspose = 0; save(); draw(); break;
@@ -395,14 +707,15 @@ function guessTitle(lines) {
   return l ? l.text.trim().slice(0, 40) : 'Sin título';
 }
 
-function showEditor(id) {
+function showEditor(id, bookId) {
   const existing = id ? findSong(id) : null;
   if (id && !existing) return go('#/');
   const draft = existing
     ? structuredClone(existing)
     : { id: null, title: '', artist: '', lines: [], viewTranspose: 0 };
   const snapshot = JSON.stringify([draft.title, draft.artist, draft.lines]);
-  const backTo = existing ? `#/song/${encodeURIComponent(existing.id)}` : '#/';
+  const book = bookId ? findBook(bookId) : null;
+  const backTo = existing ? songHref(existing.id, book?.id) : '#/';
   let textDirty = false;
   let lastRows = '';
   let liveTimer = 0;
@@ -578,14 +891,15 @@ function showEditor(id) {
           state.songs[state.songs.findIndex((s) => s.id === draft.id)] = draft;
         }
         save();
-        go(`#/song/${encodeURIComponent(draft.id)}`);
+        go(songHref(draft.id, book?.id));
         break;
       }
       case 'delete':
         if (confirm(`¿Eliminar «${existing.title}»? No se puede deshacer.`)) {
           state.songs = state.songs.filter((s) => s.id !== existing.id);
+          state.books.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== existing.id)));
           save();
-          go('#/');
+          go(book ? `#/book/${encodeURIComponent(book.id)}` : '#/');
         }
         break;
       case 'tup':
@@ -616,11 +930,13 @@ function showEditor(id) {
 function route() {
   releaseWake();
   app.onclick = app.onchange = null;
-  const [view, id] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
+  const [view, id, sub, sid] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   if (view === 'song' && id) showViewer(id);
-  else if (view === 'edit' && id) showEditor(id);
+  else if (view === 'book' && id && sub === 'song' && sid) showViewer(sid, id);
+  else if (view === 'book' && id) showBook(id);
+  else if (view === 'edit' && id) showEditor(id, sub);
   else if (view === 'new') showEditor(null);
-  else showLibrary();
+  else showHome(view === 'books' ? 'books' : 'songs');
   window.scrollTo(0, 0);
 }
 
