@@ -17,7 +17,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   cancioneros enteros y canciones sueltas, en el orden que quieras. «Empezar» lo recorre
   todo seguido con anterior/siguiente. Las canciones de un cancionero suenan con el tono y
   las secciones de ese cancionero; las sueltas pueden tener tono y secciones propios en el
-  bolo. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
+  bolo. **Modo continuo**: todo el bolo como una sola hoja larga, cada canción con su
+  número, tono y cancionero (tocar la cabecera la abre sola). Tiene **teleprompter**:
+  ▶ para que avance solo, − / + para la velocidad (se recuerda en el dispositivo) y tocar
+  la letra o la barra espaciadora pausa y sigue; se para solo al final. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
   pasados.
 - **Visor**: secciones plegables, transposición por semitonos, cambio entre notación
   americana (C D E) y latina (Do Re Mi), tamaño de letra, modo día/noche. La pantalla

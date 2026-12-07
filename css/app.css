@@ -428,7 +428,9 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
 .gig-day b { font-size: 1.1rem; }
 .gig-day small { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; margin-top: 2px; }
 .songs a.past { opacity: 0.6; }
-.play-btn { width: 100%; justify-content: center; margin: 0.25rem 0 0.5rem; }
+.play-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin: 0.25rem 0 0.5rem; }
+.play-row[hidden] { display: none; }
+.play-btn { width: 100%; justify-content: center; }
 .play-btn svg { width: 18px; height: 18px; }
 .gig-items { gap: 0.6rem; }
 .gig-block { list-style: none; }
@@ -470,4 +472,28 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
 @media (max-width: 370px) {
   .brand span { display: none; }
   .bar .pill { padding: 0 0.6rem; }
+}
+
+/* ---- Bolo en modo continuo ---- */
+.cont-song + .cont-song { margin-top: 2rem; padding-top: 1.25rem; border-top: 2px dashed var(--border); }
+.cont-head {
+  display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; margin-bottom: 0.4rem;
+  border-radius: 14px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow);
+  font-size: max(15px, 0.8em);
+}
+.cont-head .num {
+  display: grid; place-items: center; min-width: 2em; height: 2em; padding: 0 0.3em; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 800; text-align: center;
+}
+.cont-head .song-meta { display: grid; }
+.cont-head .song-title { font-weight: 750; }
+.cont-head .badge { margin-left: 0.4rem; }
+.cont-head .song-artist:empty { display: none; }
+.cont-end { text-align: center; color: var(--muted); margin: 3rem 0 0; font-weight: 650; }
+.stepper.prompt .play { color: var(--accent); }
+.stepper.prompt .play[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-radius: 12px; }
+.stepper.prompt .stepper-val { min-width: 3.4rem; }
+@media (max-width: 440px) {
+  .prompt-controls .stepper.prompt .stepper-val { min-width: 2.9rem; }
+  .prompt-controls .stepper-val small { font-size: 0.58rem; }
 }
