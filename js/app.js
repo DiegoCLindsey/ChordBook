@@ -1029,6 +1029,7 @@ cloud.onStatus((s) => {
 });
 
 const PROVIDER_INFO = {
+  firebase: 'Inicia sesión con la misma cuenta de Google que en FinanceApp. Sin configurar nada y sin caducar.',
   dropbox: 'Se guarda en una carpeta propia de la app. La conexión no caduca.',
   gdrive: 'Se guarda como ChordBook.json en tu Drive. Google pide reconectar cada cierto tiempo.',
 };
@@ -1045,6 +1046,7 @@ function showSync() {
     <main class="library sync-page" id="syncmain"></main>`;
   const main = $('#syncmain');
   let busy = false;
+  let firebaseChecked = providers.firebase.configured;
 
   const draw = () => {
     const s = cloud.status;
@@ -1067,12 +1069,17 @@ function showSync() {
     } else {
       html = `<p class="hint">Guarda tus canciones y cancioneros en tu propia nube y tenlos iguales en el móvil y la tablet.
           Los cambios se suben solos y, si editas en dos dispositivos, se combinan sin perder nada.</p>
-        ${['dropbox', 'gdrive'].map((id) => {
+        ${['firebase', 'dropbox', 'gdrive'].map((id) => {
           const pr = providers[id];
+          const checking = id === 'firebase' && !firebaseChecked;
+          const note = checking ? 'Comprobando…'
+            : pr.configured ? PROVIDER_INFO[id]
+            : id === 'firebase' ? 'No disponible: no se encontró la configuración de FinanceApp.'
+            : 'No disponible todavía: falta registrar la app (ver README).';
           return `<button class="provider" data-act="connect" data-id="${id}"${pr.configured && !busy ? '' : ' disabled'}>
               <span class="book-icon">${ICON.cloud}</span>
               <span class="song-meta"><span class="song-title">Conectar ${esc(pr.name)}</span>
-              <span class="song-artist">${pr.configured ? PROVIDER_INFO[id] : 'No disponible todavía: falta registrar la app (ver README).'}</span></span>
+              <span class="song-artist">${note}</span></span>
             </button>`;
         }).join('')}`;
     }
@@ -1080,6 +1087,10 @@ function showSync() {
   };
   draw();
   const off = cloud.onStatus(draw);
+  // Firebase se prepara antes del toque (config de FinanceApp + SDK) para que el popup no se bloquee.
+  if (!firebaseChecked) {
+    providers.firebase.prepare().catch(() => false).finally(() => { firebaseChecked = true; if (main.isConnected) draw(); });
+  }
   viewCleanup = off;
 
   const run = async (fn, ok) => {
@@ -1102,7 +1113,7 @@ function showSync() {
     switch (b.dataset.act) {
       case 'connect': {
         const id = b.dataset.id;
-        run(() => cloud.connect(id), id === 'gdrive' ? 'Conectado a Google Drive' : null);
+        run(() => cloud.connect(id), id === 'dropbox' ? null : `Conectado a ${providers[id].name}`);
         break;
       }
       case 'reconnect': run(() => cloud.reconnect(), 'Reconectado'); break;

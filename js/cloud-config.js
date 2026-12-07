@@ -7,4 +7,7 @@ export const CLOUD_CONFIG = {
   dropboxAppKey: '',
   // Google Cloud → APIs y servicios → Credenciales → ID de cliente OAuth (aplicación web)
   googleClientId: '',
+  // Opcional: config web de Firebase. Si se deja vacía se usa la que publica FinanceApp
+  // en este mismo dominio (/financeapp/firebase/firebase-config.js).
+  firebase: null,
 };

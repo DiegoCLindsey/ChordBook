@@ -3,11 +3,13 @@
 import { CLOUD_CONFIG } from './cloud-config.js';
 import { dropboxProvider } from './cloud/dropbox.js';
 import { gdriveProvider, loadGoogle } from './cloud/gdrive.js';
+import { firebaseProvider } from './cloud/firebase.js';
 import { SyncEngine } from './sync.js';
 
 const LS_META = 'chordbook.sync'; // { provider, rev, dirty, lastSync }
 
 export const providers = {
+  firebase: firebaseProvider(),
   dropbox: dropboxProvider(CLOUD_CONFIG.dropboxAppKey),
   gdrive: gdriveProvider(CLOUD_CONFIG.googleClientId),
 };
@@ -80,6 +82,8 @@ export function createCloud({ read, apply, firstSyncFilter }) {
         }
       }
       if (meta.provider === 'gdrive' && current()?.isConnected()) loadGoogle().catch(() => {});
+      // Firebase necesita cargar su SDK y recuperar la sesión antes de saber si está conectado.
+      if (meta.provider === 'firebase') await providers.firebase.prepare().catch(() => false);
       start();
     },
 

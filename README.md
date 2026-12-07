@@ -24,19 +24,27 @@ mayor; `A#` → `Bb` en Fa mayor). Cada una de las 12 notas tiene su propio colo
 
 ## Copia en la nube
 
-Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Dropbox** o
-**Google Drive** y la biblioteca (canciones y cancioneros) se sube sola tras cada cambio,
+Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Google (cuenta de
+FinanceApp)**, **Dropbox** o **Google Drive** y la biblioteca (canciones y cancioneros) se sube sola tras cada cambio,
 al abrir la app y cada minuto mientras está abierta. Si se edita en dos dispositivos, se
 fusiona canción a canción y cancionero a cancionero (gana la edición más reciente) y los
 borrados no resucitan. El tema, la notación y el tamaño de letra son de cada dispositivo.
 
+- **Google (cuenta de FinanceApp)**: reutiliza el proyecto de Firebase de FinanceApp, sin
+  configurar nada. ChordBook está en el mismo dominio (`diegoclindsey.github.io`), que ya
+  está autorizado en ese proyecto, y lee la configuración pública que publica el despliegue
+  de FinanceApp (`/financeapp/firebase/firebase-config.js`). Guarda en
+  `users/{uid}/data/chordbook` (troceado en `chordbook_part_N` si pasa de ~300 KB), que las
+  reglas de Firestore de FinanceApp ya permiten a las cuentas de su lista blanca. Las
+  subidas son transacciones con comprobación de revisión. La sesión no caduca.
+  Si FinanceApp deja de publicarse ahí, se puede fijar la config en `CLOUD_CONFIG.firebase`.
 - **Dropbox**: OAuth con PKCE y *refresh token*; la conexión no caduca. Solo ve la
   carpeta de la app (`Aplicaciones/<nombre de la app>/chordbook.json`).
 - **Google Drive**: permiso `drive.file` (solo el `ChordBook.json` que crea la app).
   Google da acceso por 1 hora a apps sin servidor; después hay que pulsar «Reconectar».
   Mientras tanto los cambios se guardan en el dispositivo.
 
-Para activarlos hay que registrar la app en cada servicio una vez y poner su identificador
+Para activar Dropbox o Drive hay que registrar la app en cada servicio una vez y poner su identificador
 público en `js/cloud-config.js` (no son secretos).
 
 ### Dropbox
@@ -48,6 +56,10 @@ público en `js/cloud-config.js` (no son secretos).
      (y `http://localhost:8123/` para probar en local).
    - *Allow public clients (Implicit Grant & PKCE)*: *Allow*.
 4. Copia el *App key* en `dropboxAppKey`.
+
+Se puede reutilizar la app de Dropbox que ya tengas para FinanceApp: añade la *Redirect URI*,
+permite PKCE y usa su *App key*. La copia quedará en la carpeta de esa app, junto a la de
+FinanceApp (`chordbook.json`; no se pisan).
 
 ### Google Drive
 
