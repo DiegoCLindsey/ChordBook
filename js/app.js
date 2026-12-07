@@ -1,5 +1,5 @@
 import { makeCtx, chordParts, hue, transposeLines, keyLabel } from './music.js';
-import { parse, serialize, convertLineType, groupSections } from './chordpro.js';
+import { parse, serialize, convertLineType, groupSections, cleanText } from './chordpro.js';
 import { load, persist, uid } from './store.js';
 import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
@@ -79,6 +79,24 @@ const cloud = createCloud({
   firstSyncFilter: (local, remote) =>
     remote.songs.length ? { ...local, songs: local.songs.filter((s) => !(s.demo && s.updatedAt === s.createdAt)) } : local,
 });
+
+// Canciones guardadas antes de limpiar los caracteres invisibles al pegar: con ellos los
+// acordes no se reconocían. Se vuelven a analizar una vez; la próxima sincronización las sube.
+{
+  const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF\u00AD\u00A0]/;
+  const fixed = [];
+  for (const song of state.songs) {
+    if (!INVISIBLE.test(JSON.stringify(song.lines))) continue;
+    const ctx = makeCtx(song.lines, 0, 'american', false);
+    song.lines = parse(cleanText(serialize(song.lines, ctx))).lines;
+    song.updatedAt = Date.now();
+    fixed.push(song.title);
+  }
+  if (fixed.length) {
+    persistLocal();
+    setTimeout(() => toast(fixed.length === 1 ? `Acordes recuperados en «${fixed[0]}»` : `Acordes recuperados en ${fixed.length} canciones`), 500);
+  }
+}
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);

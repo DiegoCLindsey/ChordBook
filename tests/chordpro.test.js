@@ -107,3 +107,14 @@ test('sostenidos o bemoles forzados', () => {
   const nat = parse('[C]a [E]b [B]c').lines;
   assert.equal(serialize(nat, makeCtx(nat, 0, 'american', false, 'flat')), '[C]a [E]b [B]c');
 });
+
+test('ignora caracteres invisibles y espacios especiales al pegar', () => {
+  const Z = '​';
+  const text = [`${Z}D                    D7`, `${Z}Cuando me hiciste llamar`, `${Z}            C    A7`, `${Z}no sospechaba`,
+    `${Z}`, `﻿       F#m`, `${Z}las 7 y 27 o no?`].join('\r\n');
+  const { lines } = parse(text);
+  assert.deepEqual(lines.map((l) => l.type), ['chords', 'lyrics', 'chords', 'lyrics', 'blank', 'chords', 'lyrics']);
+  assert.deepEqual(lines[2].items.map((i) => i.at), [12, 17]);
+  assert.equal(lines[5].items[0].at, 7, 'el espacio no separable cuenta como espacio');
+  assert.equal(lines[1].text, 'Cuando me hiciste llamar');
+});
