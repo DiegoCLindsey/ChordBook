@@ -1,7 +1,7 @@
 // Persistencia en el navegador (localStorage).
 
 const KEY = 'chordbook.v1';
-const DEFAULT_SETTINGS = { notation: 'american', theme: 'auto', fontSize: 20 };
+const DEFAULT_SETTINGS = { notation: 'american', accidentals: 'auto', theme: 'auto', fontSize: 20 };
 
 export function load() {
   let data = null;

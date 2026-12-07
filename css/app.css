@@ -90,6 +90,8 @@ svg.filled { fill: currentColor; stroke: none; }
   border: 1px solid var(--border); background: var(--surface);
   font-weight: 650; font-size: 0.85rem; white-space: nowrap; cursor: pointer;
 }
+.pill.acc-btn { min-width: 44px; padding: 0 0.6rem; font-size: 1.05rem; letter-spacing: 0.02em; }
+.pill.acc-btn[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 .btn {
   display: inline-flex; align-items: center; gap: 0.4rem;
   height: 44px; padding: 0 1.1rem; border-radius: 12px;
@@ -213,6 +215,14 @@ button.stepper-val { cursor: pointer; }
   .controls .icon-btn { min-width: 38px; padding: 0 0.3rem; }
   .controls .stepper-val { min-width: 3rem; }
   .controls .pill { padding: 0 0.55rem; font-size: 0.8rem; }
+  .controls .pill.acc-btn { min-width: 38px; padding: 0 0.4rem; font-size: 1rem; }
+}
+@media (max-width: 350px) {
+  .controls { gap: 0.15rem; }
+  .controls .icon-btn { min-width: 32px; padding: 0 0.2rem; }
+  .controls .stepper-val { min-width: 2.6rem; }
+  .controls .pill { padding: 0 0.4rem; }
+  .controls .pill.acc-btn { min-width: 32px; padding: 0 0.25rem; }
 }
 
 /* ---- Editor ---- */
@@ -224,6 +234,12 @@ button.stepper-val { cursor: pointer; }
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 1rem;
 }
 .ed-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.75rem 0; }
+@media (max-width: 350px) {
+  .ed-tools { gap: 0.3rem; }
+  .ed-tools .pill { padding: 0 0.55rem; }
+  .ed-tools .icon-btn { min-width: 36px; padding: 0 0.3rem; }
+  .ed-tools .stepper-val { min-width: 3rem; }
+}
 .tabs { display: flex; gap: 0.25rem; padding: 0.25rem; background: var(--surface-2); border-radius: 12px; }
 .tabs button { flex: 1; height: 40px; border: 0; border-radius: 9px; background: none; font-weight: 650; cursor: pointer; color: var(--muted); }
 .tabs button[aria-selected='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }

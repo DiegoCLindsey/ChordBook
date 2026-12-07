@@ -95,3 +95,15 @@ test('las secciones tienen una clave estable para los cancioneros', async () => 
   const { lines } = parse('[C]intro\n[Estribillo]\nla\nVerso:\nle\nestribillo\nlo');
   assert.deepEqual(groupSections(lines).map((g) => g.key), [null, 'estribillo#1', 'verso#1', 'estribillo#2']);
 });
+
+test('sostenidos o bemoles forzados', () => {
+  const { lines } = parse('[Bb]uno [F#m]dos [Eb/G]tres');
+  const sharp = makeCtx(lines, 0, 'american', false, 'sharp');
+  const flat = makeCtx(lines, 0, 'american', false, 'flat');
+  assert.equal(serialize(lines, sharp), '[A#]uno [F#m]dos [D#/G]tres');
+  assert.equal(serialize(lines, flat), '[Bb]uno [Gbm]dos [Eb/G]tres');
+  assert.equal(serialize(lines, makeCtx(lines, 0, 'latin', false, 'sharp')), '[La#]uno [Fa#m]dos [Re#/Sol]tres');
+  // Las notas naturales no cambian nunca
+  const nat = parse('[C]a [E]b [B]c').lines;
+  assert.equal(serialize(nat, makeCtx(nat, 0, 'american', false, 'flat')), '[C]a [E]b [B]c');
+});
