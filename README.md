@@ -23,6 +23,19 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   pasos del 10 % (se recuerda en el dispositivo) y tocar la letra o la barra espaciadora
   pausa y sigue; se para solo al final. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
   pasados.
+- **Pasillos** (opcionales): en el menú ⋮ de un cancionero o bolo, «Sugerir pasillos». Al final
+  de cada canción aparece cómo enlazarla con la siguiente: las dos tonalidades, el último y el
+  primer acorde, y hasta tres propuestas (directo, dominante, ii–V, acorde pivote, subida de
+  tono/semitono o corte), ya en el tono en que suenan. También en el modo continuo.
+- **Tonalidad**: se calcula puntuando todos los acordes contra las 24 tonalidades (con más peso
+  el primero y el último). Si no acierta, en el editor se toca el tono y se elige a mano;
+  «Automática» vuelve a la calculada. Decide sostenidos/bemoles y los pasillos.
+- **Afinador**: menú ⋮ → «Afinador» (también en el bolo y en el modo continuo, sin salir del
+  repertorio). Usa el micrófono: guitarra (estándar, Drop D, medio tono abajo, Open G,
+  DADGAD), bajo de 4 y 5 cuerdas, ukelele o cromático. Marca la cuerda, los cents y si hay que
+  apretar o aflojar; se puede fijar una cuerda, cambiar el La de referencia (430–450 Hz) y oír
+  el tono de cada cuerda. En las cuerdas graves del bajo el micro del móvil va justo: si duda,
+  toca el armónico del traste 12.
 - **Duración**: cada canción puede llevar su duración (`3:45` en el editor). Si no se
   pone, se estima por la letra (unos 1,5 s por verso más medio segundo por palabra, y un
   compás por acorde en las partes instrumentales) y se muestra con «≈». Los cancioneros y
