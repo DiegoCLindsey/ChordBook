@@ -4,7 +4,7 @@ import { load, persist, uid } from './store.js';
 import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
 import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
-import { createZip, readZip, isZip } from './zip.js';
+import { readZip, isZip } from './zip.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 
 const app = document.getElementById('app');
@@ -567,7 +567,7 @@ function showHome(tab) {
         <div class="menu-pop">
           <a href="#/sync">Copia en la nube</a>
           <button data-act="import">Importar…</button>
-          <button data-act="export">Exportar copia (.zip)</button>
+          <button data-act="export">Exportar copia (.json)</button>
           <button data-act="install" hidden>Instalar app</button>
         </div>
       </details>
@@ -1023,7 +1023,7 @@ function showGig(id) {
   };
 }
 
-// ---------- Copia de seguridad (.zip) e importación ----------
+// ---------- Copia de seguridad (.json) e importación ----------
 
 function download(blob, name) {
   const a = document.createElement('a');
@@ -1035,68 +1035,11 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/** Nombre de fichero seguro en cualquier sistema, sin repetir dentro de la misma carpeta. */
-function fileNamer() {
-  const used = new Set();
-  return (base, ext) => {
-    const clean = String(base).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'sin título';
-    let name = `${clean}${ext}`;
-    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${clean} (${n})${ext}`;
-    used.add(name.toLowerCase());
-    return name;
-  };
-}
-
-const songChordPro = (s) =>
-  [`{title: ${s.title}}`, s.artist && `{artist: ${s.artist}}`, s.duration > 0 && `{duration: ${formatDuration(s.duration)}}`].filter(Boolean).join('\n') + '\n'
-  + serialize(s.lines, makeCtx(s.lines, 0, 'american', false)) + '\n';
-
-function setlistText(title, info, groups) {
-  let n = 0;
-  const out = [title, ...info.filter(Boolean), ''];
-  for (const g of groups) {
-    if (g.heading) out.push('', g.heading);
-    for (const s of g.songs) out.push(`${String(++n).padStart(2)}. ${s.title}${s.artist ? ` — ${s.artist}` : ''}`);
-  }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
-}
-
-/**
- * Copia completa en un .zip: chordbook.json (lo que se importa) y, para leer o usar en
- * otras apps, cada canción en ChordPro y el repertorio de cada cancionero y bolo en texto.
- */
-async function exportBackup() {
-  const day = todayStr();
+/** Copia completa en un .json: canciones, cancioneros, bolos y sus ajustes (lo que «Importar…» recupera). */
+function exportBackup() {
   const lib = { app: 'chordbook', version: 3, exportedAt: Date.now(), songs: state.songs, books: state.books, gigs: state.gigs };
-  const files = [{ name: 'chordbook.json', data: JSON.stringify(lib, null, 1) }];
-  const songName = fileNamer();
-  for (const s of [...state.songs].sort((a, b) => a.title.localeCompare(b.title, 'es'))) {
-    files.push({ name: `canciones/${songName(s.artist ? `${s.title} - ${s.artist}` : s.title, '.cho')}`, data: songChordPro(s) });
-  }
-  const bookName = fileNamer();
-  for (const b of state.books) {
-    const songs = bookSongs(b).map((e) => findSong(e.songId));
-    files.push({ name: `cancioneros/${bookName(b.name, '.txt')}`, data: setlistText(b.name, [], [{ songs }]) });
-  }
-  const gigName = fileNamer();
-  for (const g of sortGigs(state.gigs)) {
-    const setlist = gigSetlist(g);
-    const groups = [];
-    for (const st of setlist) {
-      const heading = st.owner === g ? '' : `[${st.owner.name}]`;
-      const last = groups[groups.length - 1];
-      if (last && last.item === st.item) last.songs.push(st.song);
-      else groups.push({ item: st.item, heading, songs: [st.song] });
-    }
-    files.push({ name: `bolos/${gigName([g.date, g.name].filter(Boolean).join(' '), '.txt')}`, data: setlistText(g.name, [gigDate(g), g.place], groups) });
-  }
-  files.push({ name: 'LEEME.txt', data: `Copia de ChordBook del ${day}.\n\nPara recuperarla: ChordBook → menú ⋮ → Importar… y elige este .zip.\nchordbook.json tiene todo (canciones, cancioneros, bolos y sus ajustes).\nLas carpetas son para leerlas o llevarlas a otras apps: canciones en ChordPro\ny repertorios en texto.\n` });
-  try {
-    download(await createZip(files), `chordbook-${day}.zip`);
-    toast(`Copia exportada: ${plural(state.songs.length, 'canción', 'canciones')}`);
-  } catch (e) {
-    toast(`No se pudo crear la copia: ${e.message || e}`);
-  }
+  download(new Blob([JSON.stringify(lib, null, 1)], { type: 'application/json' }), `chordbook-${todayStr()}.json`);
+  toast(`Copia exportada: ${plural(state.songs.length, 'canción', 'canciones')}`);
 }
 
 const LINE_TYPES = new Set(['chords', 'lyrics', 'section', 'blank']);
@@ -1216,7 +1159,7 @@ async function restoreBackup(data, fileName) {
   return result;
 }
 
-/** Importa .zip (copia completa o canciones sueltas), .json y canciones en texto o ChordPro. */
+/** Importa la copia .json, canciones en texto o ChordPro y .zip (copias antiguas o canciones sueltas). */
 async function importFiles(files) {
   const entries = [];
   for (const f of files) {
