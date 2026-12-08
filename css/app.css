@@ -270,7 +270,7 @@ textarea {
   resize: vertical; white-space: pre; overflow-wrap: normal; overflow-x: auto; tab-size: 4;
 }
 @media (min-width: 900px) {
-  .tabs { display: none; }
+  .editor .tabs { display: none; }
   .panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem; align-items: start; }
   .panes .pane { display: block !important; }
   .pane-title { display: block; }
