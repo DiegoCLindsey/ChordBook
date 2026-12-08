@@ -19,9 +19,14 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   las secciones de ese cancionero; las sueltas pueden tener tono y secciones propios en el
   bolo. **Modo continuo**: todo el bolo como una sola hoja larga, cada canción con su
   número, tono y cancionero (tocar la cabecera la abre sola). Tiene **teleprompter**:
-  ▶ para que avance solo, − / + para la velocidad (se recuerda en el dispositivo) y tocar
-  la letra o la barra espaciadora pausa y sigue; se para solo al final. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
+  ▶ para que avance solo y cada canción pase en lo que dura; − / + ajustan el ritmo en
+  pasos del 10 % (se recuerda en el dispositivo) y tocar la letra o la barra espaciadora
+  pausa y sigue; se para solo al final. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
   pasados.
+- **Duración**: cada canción puede llevar su duración (`3:45` en el editor). Si no se
+  pone, se estima por la letra (unos 1,5 s por verso más medio segundo por palabra, y un
+  compás por acorde en las partes instrumentales) y se muestra con «≈». Los cancioneros y
+  bolos muestran el total; si ocultan secciones, la duración se ajusta en proporción.
 - **Visor**: secciones plegables, transposición por semitonos, cambio entre notación
   americana (C D E) y latina (Do Re Mi), tamaño de letra, modo día/noche. La pantalla
   no se apaga mientras se muestra una canción.
@@ -111,7 +116,7 @@ FinanceApp (`chordbook.json`; no se pisan).
 
 ## Formato
 
-Se guarda como ChordPro (`[G]Hola mun[D]do`), con tres extensiones:
+Se guarda como ChordPro (`[G]Hola mun[D]do`; la duración, con `{duration: 3:45}`), con tres extensiones:
 
 ```
 {start_of_section: Estribillo}   inicio de sección
