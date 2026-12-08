@@ -497,3 +497,13 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
   .prompt-controls .stepper.prompt .stepper-val { min-width: 2.9rem; }
   .prompt-controls .stepper-val small { font-size: 0.58rem; }
 }
+
+/* ---- Aviso de versión nueva ---- */
+.update-bar {
+  position: fixed; z-index: 50; left: 50%; transform: translateX(-50%);
+  top: calc(0.6rem + env(safe-area-inset-top)); width: max-content; max-width: calc(100vw - 1.5rem);
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.45rem 0.45rem 1rem;
+  border-radius: 16px; background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2); font-size: 0.9rem; font-weight: 600;
+}
+.update-bar span { flex: 1; min-width: 0; }

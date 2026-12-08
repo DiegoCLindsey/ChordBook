@@ -1,0 +1,69 @@
+// Service worker de ChordBook: guarda la app en el dispositivo para que abra sin conexión
+// (un bolo con mala cobertura, modo avión…). Los datos ya viven en el navegador.
+//
+// VERSION es un resumen del contenido de FILES: si cambia cualquier archivo de la app,
+// cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
+// `npm run sw` y una prueba falla si se olvida.
+
+const VERSION = '2f411edade00';
+const FILES = [
+  './',
+  'index.html',
+  'manifest.webmanifest',
+  'icon.svg',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/maskable-192.png',
+  'icons/maskable-512.png',
+  'icons/apple-touch-icon.png',
+  'css/app.css',
+  'js/app.js',
+  'js/chordpro.js',
+  'js/cloud-config.js',
+  'js/cloud.js',
+  'js/cloud/dropbox.js',
+  'js/cloud/firebase.js',
+  'js/cloud/gdrive.js',
+  'js/icons.js',
+  'js/music.js',
+  'js/pwa.js',
+  'js/store.js',
+  'js/sync.js',
+  'js/zip.js',
+];
+
+const CACHE = `chordbook-${VERSION}`;
+const scope = new URL(self.registration.scope);
+const shell = new URL('./', scope).href;
+
+self.addEventListener('install', (e) => {
+  // cache: 'reload' salta la caché HTTP: se guarda exactamente lo publicado ahora.
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(new URL(f, scope), { cache: 'reload' })))));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('chordbook-') && k !== CACHE) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+// La página pide activar la versión nueva cuando el usuario pulsa «Actualizar».
+self.addEventListener('message', (e) => {
+  if (e.data === 'skipWaiting') self.skipWaiting();
+  else if (e.data === 'version') e.source?.postMessage({ version: VERSION });
+});
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  // Solo lo de la app; la nube (Google, Dropbox, Firebase) y otras webs van directas a la red.
+  if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  if (req.mode === 'navigate') {
+    // Cualquier página de la app (también la vuelta de Dropbox con ?code=…) es index.html.
+    e.respondWith(caches.match(shell).then((r) => r || fetch(req)));
+    return;
+  }
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req)));
+});

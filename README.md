@@ -47,6 +47,17 @@ cambia entre «según la tonalidad», «siempre sostenidos» (`Eb` → `D#`) y �
 (`F#` → `Gb`); es un ajuste del dispositivo, como la notación. Cada una de las 12 notas tiene su propio color y los
 acordes se muestran como chips de ese color (en `D/F#` el bajo lleva el suyo).
 
+## App instalable (PWA)
+
+ChordBook se puede instalar como una app y funciona **sin conexión**: un *service worker*
+guarda en el dispositivo todos los archivos de la app (los datos ya viven en el navegador).
+- **Android / Chrome / Edge**: menú ⋮ → «Instalar app» (o el aviso del navegador).
+- **iPhone / iPad**: en Safari, Compartir → «Añadir a pantalla de inicio» (el menú ⋮ lo
+  explica).
+
+Cuando se publica una versión nueva, la app lo avisa arriba con «Actualizar»; no se recarga
+sola para no cortar una canción. Si se cierra el aviso, se aplica al volver a abrirla.
+
 ## Copia en la nube
 
 Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Google (cuenta de
@@ -109,6 +120,11 @@ Se guarda como ChordPro (`[G]Hola mun[D]do`), con tres extensiones:
 ```
 
 ## Desarrollo
+
+**Después de cambiar cualquier archivo de la app, ejecuta `npm run sw`**: recalcula la
+versión del *service worker* (un resumen del contenido de los archivos) para que los
+dispositivos se actualicen. Si se olvida, `npm test` falla. Si se añade un archivo nuevo,
+hay que añadirlo también a la lista `FILES` de `sw.js` (la prueba lo comprueba).
 
 Sírvela con cualquier servidor estático (usa módulos ES y no funciona abriendo el archivo
 directamente), por ejemplo `python3 -m http.server`. Para las pruebas: `npm test` (Node 20+ y `python3`): analizador, fusión, motor de sincronización y .zip.

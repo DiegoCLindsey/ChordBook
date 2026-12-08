@@ -5,6 +5,7 @@ import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
 import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { createZip, readZip, isZip } from './zip.js';
+import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -544,6 +545,7 @@ function showHome(tab) {
           <a href="#/sync">Copia en la nube</a>
           <button data-act="import">Importar…</button>
           <button data-act="export">Exportar copia (.zip)</button>
+          <button data-act="install" hidden>Instalar app</button>
         </div>
       </details>
     </header>
@@ -606,6 +608,7 @@ function showHome(tab) {
   q.oninput = draw;
   draw();
   refreshView = draw;
+  syncInstallItem();
 
   app.onclick = (e) => {
     if (menu.open && !e.target.closest('.menu')) menu.open = false;
@@ -615,6 +618,7 @@ function showHome(tab) {
     if (act === 'theme') toggleTheme();
     else if (act === 'notation') { toggleNotation(); draw(); }
     else if (act === 'export') { menu.open = false; exportBackup(); }
+    else if (act === 'install') { menu.open = false; offerInstall(); }
     else if (act === 'import') { menu.open = false; file.click(); }
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
     else if (act === 'newgig') createGig();
@@ -1936,6 +1940,45 @@ function showSync() {
   };
 }
 
+// ---------- App instalable ----------
+
+/** Muestra «Instalar app» en el menú de la portada solo cuando se puede instalar. */
+function syncInstallItem() {
+  const b = document.querySelector('[data-act=install]');
+  if (b) b.hidden = !installOption();
+}
+onInstallChange(syncInstallItem);
+
+async function offerInstall() {
+  const opt = installOption();
+  if (opt === 'prompt') {
+    await install();
+  } else if (opt === 'ios') {
+    await choiceDialog({
+      title: 'Instalar en el iPhone o iPad',
+      message: `<p>En Safari, pulsa <strong>Compartir</strong> (el cuadrado con la flecha hacia arriba) y elige <strong>«Añadir a pantalla de inicio»</strong>.</p>
+        <p>ChordBook se abrirá como una app, a pantalla completa y sin conexión.</p>`,
+      choices: [{ label: 'Entendido', value: true, kind: 'primary' }],
+    });
+  }
+}
+
+function showUpdateBar(apply) {
+  if (document.querySelector('.update-bar')) return;
+  const bar = document.createElement('div');
+  bar.className = 'update-bar';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = `<span>Hay una versión nueva de ChordBook</span>
+    <button class="btn sm primary" data-u="apply">Actualizar</button>
+    <button class="icon-btn sm" data-u="later" aria-label="Más tarde">${ICON.close}</button>`;
+  bar.addEventListener('click', (e) => {
+    const u = e.target.closest('[data-u]')?.dataset.u;
+    if (u === 'apply') { bar.querySelector('[data-u=apply]').disabled = true; apply(); }
+    if (u) bar.remove(); // «más tarde»: se aplicará al volver a abrir la app
+  });
+  document.body.append(bar);
+}
+
 // ---------- Rutas ----------
 
 function route() {
@@ -2006,3 +2049,4 @@ try {
   setTimeout(() => toast(e.message || String(e)), 0);
 }
 route();
+initPwa({ toast, updateReady: showUpdateBar });
