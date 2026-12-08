@@ -598,3 +598,15 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .tuner-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.6rem; margin-top: auto; }
 .tuner-msg { margin: 0; padding: 0.75rem 1rem; border-radius: 12px; background: var(--surface-2); text-align: center; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Pantallas anchas: cabecera y botón flotante alineados con el contenido ---------- */
+#app { --page-w: 760px; }
+#app:has(.sheet) { --page-w: 920px; }
+#app:has(.editor) { --page-w: 1280px; }
+@media (min-width: 900px) {
+  .bar {
+    padding-left: max(calc(0.5rem + env(safe-area-inset-left)), calc((100% - var(--page-w)) / 2 + 0.25rem));
+    padding-right: max(calc(0.5rem + env(safe-area-inset-right)), calc((100% - var(--page-w)) / 2 + 0.25rem));
+  }
+  .fab { right: max(calc(1rem + env(safe-area-inset-right)), calc((100vw - var(--page-w)) / 2 + 1rem)); }
+}
