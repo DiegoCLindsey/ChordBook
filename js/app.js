@@ -1,10 +1,11 @@
 import { makeCtx, chordParts, hue, transposeLines, keyLabel } from './music.js';
-import { parse, serialize, convertLineType, groupSections, cleanText } from './chordpro.js';
+import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration } from './chordpro.js';
 import { load, persist, uid } from './store.js';
 import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
 import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
-import { createZip, readZip, isZip } from './zip.js';
+import { readZip, isZip } from './zip.js';
+import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -262,6 +263,29 @@ function renderLines(lines, ctx) {
 
 /** ¿Está oculta la sección? Lo que diga el cancionero manda sobre lo que diga la canción. */
 const sectionHidden = (g, overrides) => (overrides && g.key in overrides ? !!overrides[g.key] : g.hidden);
+
+/** Líneas que se ven con estas secciones (las de un cancionero o bolo, o las de la canción). */
+const visibleLines = (lines, overrides) =>
+  groupSections(lines).filter((g) => !sectionHidden(g, overrides)).flatMap((g) => g.lines.filter((l) => !l.hidden));
+
+/**
+ * Duración de una canción tal como se ve: { sec, est }. Si tiene duración puesta se usa esa
+ * (ajustada en proporción si el cancionero o bolo oculta secciones); si no, se estima por la letra.
+ */
+function songDuration(song, overrides) {
+  const shown = estimateDuration(visibleLines(song.lines, overrides));
+  if (!(song.duration > 0)) return { sec: shown, est: true };
+  if (!overrides || !Object.keys(overrides).length) return { sec: song.duration, est: false };
+  const full = estimateDuration(visibleLines(song.lines));
+  if (!full || shown === full) return { sec: song.duration, est: false };
+  return { sec: Math.round((song.duration * shown) / full / 5) * 5, est: true };
+}
+const durText = (d) => (d.sec ? `${d.est ? '≈ ' : ''}${formatDuration(d.sec)}` : '');
+/** Suma de duraciones: "≈ 48 min" (con ≈ si alguna es estimada). */
+function totalText(durs) {
+  const sec = durs.reduce((n, d) => n + d.sec, 0);
+  return sec ? `${durs.some((d) => d.est) ? '≈ ' : ''}${formatLong(sec)}` : '';
+}
 
 /**
  * view.overrides: secciones ocultas/visibles en el cancionero actual.
@@ -543,7 +567,8 @@ function showHome(tab) {
         <div class="menu-pop">
           <a href="#/sync">Copia en la nube</a>
           <button data-act="import">Importar…</button>
-          <button data-act="export">Exportar copia (.zip)</button>
+          <button data-act="export">Exportar copia (.json)</button>
+          <button data-act="install" hidden>Instalar app</button>
         </div>
       </details>
     </header>
@@ -606,6 +631,7 @@ function showHome(tab) {
   q.oninput = draw;
   draw();
   refreshView = draw;
+  syncInstallItem();
 
   app.onclick = (e) => {
     if (menu.open && !e.target.closest('.menu')) menu.open = false;
@@ -615,6 +641,7 @@ function showHome(tab) {
     if (act === 'theme') toggleTheme();
     else if (act === 'notation') { toggleNotation(); draw(); }
     else if (act === 'export') { menu.open = false; exportBackup(); }
+    else if (act === 'install') { menu.open = false; offerInstall(); }
     else if (act === 'import') { menu.open = false; file.click(); }
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
     else if (act === 'newgig') createGig();
@@ -638,11 +665,13 @@ function showHome(tab) {
   };
 }
 
-function songItem(s, href, extra = '', offset = s.viewTranspose || 0) {
+function songItem(s, href, extra = '', offset = s.viewTranspose || 0, overrides = undefined) {
   const ctx = ctxFor(s.lines, offset, true);
   const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
+  const d = durText(songDuration(s, overrides));
+  const dur = d ? `<span class="dur">${d}</span>${s.artist ? ' · ' : ''}` : '';
   return `<li><a class="item" href="${href}">
-    <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist || extra ? `<div class="song-artist">${esc(s.artist || '')}${extra}</div>` : ''}</div>
+    <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist || extra || dur ? `<div class="song-artist">${dur}${esc(s.artist || '')}${extra}</div>` : ''}</div>
     ${key}</a></li>`;
 }
 
@@ -685,7 +714,8 @@ function showBook(id) {
   const draw = () => {
     book.entries = book.entries.filter((e) => findSong(e.songId));
     $('#bname').textContent = book.name;
-    $('#bcount').textContent = plural(book.entries.length, 'canción', 'canciones');
+    const total = totalText(book.entries.map((e) => songDuration(findSong(e.songId), e.sections)));
+    $('#bcount').textContent = [plural(book.entries.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
     list.classList.toggle('sorting', sorting);
     list.innerHTML = book.entries.length
       ? book.entries.map((e, i) => {
@@ -693,7 +723,7 @@ function showBook(id) {
           const hidden = bookHiddenCount(e);
           let extra = hidden ? `<span class="badge">${plural(hidden, 'sección oculta', 'secciones ocultas')}</span>` : '';
           if (hasOwnTone(e)) extra += '<span class="badge">tono propio</span>';
-          return songItem(s, `#/book/${encodeURIComponent(book.id)}/song/${encodeURIComponent(s.id)}`, extra, effectiveOffset(s, e))
+          return songItem(s, `#/book/${encodeURIComponent(book.id)}/song/${encodeURIComponent(s.id)}`, extra, effectiveOffset(s, e), e.sections)
             .replace('<li>', `<li class="entry" data-i="${i}"><span class="num">${i + 1}</span>`)
             .replace('</li>', `<span class="entry-actions">
                 <button class="icon-btn sm" data-act="up" aria-label="Subir"${i === 0 ? ' disabled' : ''}>${ICON.up}</button>
@@ -805,10 +835,11 @@ function gigSetlist(gig) {
 }
 
 function gigItem(g) {
-  const n = gigSetlist(g).length;
+  const setlist = gigSetlist(g);
+  const n = setlist.length;
   const day = g.date ? `<span class="gig-day"><b>${esc(gigDate(g, { day: 'numeric' }))}</b><small>${esc(gigDate(g, { month: 'short' }).replace('.', ''))}</small></span>` : `<span class="book-icon">${ICON.mic}</span>`;
   const when = g.date ? `${gigDate(g, { weekday: 'short' }).replace('.', '')} ${g.date.slice(0, 4)}` : '';
-  const sub = [when, g.place, plural(n, 'canción', 'canciones')].filter(Boolean);
+  const sub = [when, g.place, plural(n, 'canción', 'canciones'), totalText(setlist.map((st) => songDuration(st.song, st.entry?.sections)))].filter(Boolean);
   return `<li><a class="item${isPast(g) ? ' past' : ''}" href="${gigHref(g)}">
     ${day}
     <div class="song-meta"><div class="song-title">${esc(g.name)}</div><div class="song-artist">${sub.map(esc).join(' · ')}</div></div>
@@ -869,7 +900,8 @@ function showGig(id) {
   const draw = () => {
     const setlist = gigSetlist(gig);
     $('#gname').textContent = gig.name;
-    $('#ginfo').textContent = [gigDate(gig), gig.place, plural(setlist.length, 'canción', 'canciones')].filter(Boolean).join(' · ');
+    const total = totalText(setlist.map((st) => songDuration(st.song, st.entry?.sections)));
+    $('#ginfo').textContent = [gigDate(gig), gig.place, plural(setlist.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
     $('#playrow').hidden = !setlist.length;
     $('#play').href = `${gigHref(gig)}/play/1`;
     $('#cont').href = `${gigHref(gig)}/all`;
@@ -877,7 +909,7 @@ function showGig(id) {
     let n = 0;
     const songRow = (step, extra = '') => {
       n++;
-      return songItem(step.song, `${gigHref(gig)}/play/${n}`, extra, effectiveOffset(step.song, step.entry))
+      return songItem(step.song, `${gigHref(gig)}/play/${n}`, extra, effectiveOffset(step.song, step.entry), step.entry?.sections)
         .replace('<li>', `<li class="entry"><span class="num">${n}</span>`);
     };
     list.innerHTML = gig.items.length
@@ -991,7 +1023,7 @@ function showGig(id) {
   };
 }
 
-// ---------- Copia de seguridad (.zip) e importación ----------
+// ---------- Copia de seguridad (.json) e importación ----------
 
 function download(blob, name) {
   const a = document.createElement('a');
@@ -1003,68 +1035,11 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/** Nombre de fichero seguro en cualquier sistema, sin repetir dentro de la misma carpeta. */
-function fileNamer() {
-  const used = new Set();
-  return (base, ext) => {
-    const clean = String(base).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'sin título';
-    let name = `${clean}${ext}`;
-    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${clean} (${n})${ext}`;
-    used.add(name.toLowerCase());
-    return name;
-  };
-}
-
-const songChordPro = (s) =>
-  [`{title: ${s.title}}`, s.artist && `{artist: ${s.artist}}`].filter(Boolean).join('\n') + '\n'
-  + serialize(s.lines, makeCtx(s.lines, 0, 'american', false)) + '\n';
-
-function setlistText(title, info, groups) {
-  let n = 0;
-  const out = [title, ...info.filter(Boolean), ''];
-  for (const g of groups) {
-    if (g.heading) out.push('', g.heading);
-    for (const s of g.songs) out.push(`${String(++n).padStart(2)}. ${s.title}${s.artist ? ` — ${s.artist}` : ''}`);
-  }
-  return out.join('\n').replace(/\n{3,}/g, '\n\n') + '\n';
-}
-
-/**
- * Copia completa en un .zip: chordbook.json (lo que se importa) y, para leer o usar en
- * otras apps, cada canción en ChordPro y el repertorio de cada cancionero y bolo en texto.
- */
-async function exportBackup() {
-  const day = todayStr();
+/** Copia completa en un .json: canciones, cancioneros, bolos y sus ajustes (lo que «Importar…» recupera). */
+function exportBackup() {
   const lib = { app: 'chordbook', version: 3, exportedAt: Date.now(), songs: state.songs, books: state.books, gigs: state.gigs };
-  const files = [{ name: 'chordbook.json', data: JSON.stringify(lib, null, 1) }];
-  const songName = fileNamer();
-  for (const s of [...state.songs].sort((a, b) => a.title.localeCompare(b.title, 'es'))) {
-    files.push({ name: `canciones/${songName(s.artist ? `${s.title} - ${s.artist}` : s.title, '.cho')}`, data: songChordPro(s) });
-  }
-  const bookName = fileNamer();
-  for (const b of state.books) {
-    const songs = bookSongs(b).map((e) => findSong(e.songId));
-    files.push({ name: `cancioneros/${bookName(b.name, '.txt')}`, data: setlistText(b.name, [], [{ songs }]) });
-  }
-  const gigName = fileNamer();
-  for (const g of sortGigs(state.gigs)) {
-    const setlist = gigSetlist(g);
-    const groups = [];
-    for (const st of setlist) {
-      const heading = st.owner === g ? '' : `[${st.owner.name}]`;
-      const last = groups[groups.length - 1];
-      if (last && last.item === st.item) last.songs.push(st.song);
-      else groups.push({ item: st.item, heading, songs: [st.song] });
-    }
-    files.push({ name: `bolos/${gigName([g.date, g.name].filter(Boolean).join(' '), '.txt')}`, data: setlistText(g.name, [gigDate(g), g.place], groups) });
-  }
-  files.push({ name: 'LEEME.txt', data: `Copia de ChordBook del ${day}.\n\nPara recuperarla: ChordBook → menú ⋮ → Importar… y elige este .zip.\nchordbook.json tiene todo (canciones, cancioneros, bolos y sus ajustes).\nLas carpetas son para leerlas o llevarlas a otras apps: canciones en ChordPro\ny repertorios en texto.\n` });
-  try {
-    download(await createZip(files), `chordbook-${day}.zip`);
-    toast(`Copia exportada: ${plural(state.songs.length, 'canción', 'canciones')}`);
-  } catch (e) {
-    toast(`No se pudo crear la copia: ${e.message || e}`);
-  }
+  download(new Blob([JSON.stringify(lib, null, 1)], { type: 'application/json' }), `chordbook-${todayStr()}.json`);
+  toast(`Copia exportada: ${plural(state.songs.length, 'canción', 'canciones')}`);
 }
 
 const LINE_TYPES = new Set(['chords', 'lyrics', 'section', 'blank']);
@@ -1081,6 +1056,7 @@ function sanitizeSong(s) {
     artist: String(s.artist || ''),
     lines: s.lines.filter((l) => l && LINE_TYPES.has(l.type) && (l.type !== 'chords' || Array.isArray(l.items))),
     viewTranspose: Number(s.viewTranspose) || 0,
+    ...(Number(s.duration) > 0 ? { duration: Math.round(Number(s.duration)) } : {}),
     createdAt: Number(s.createdAt) || now,
     updatedAt: stampOf(s, now),
   };
@@ -1183,7 +1159,7 @@ async function restoreBackup(data, fileName) {
   return result;
 }
 
-/** Importa .zip (copia completa o canciones sueltas), .json y canciones en texto o ChordPro. */
+/** Importa la copia .json, canciones en texto o ChordPro y .zip (copias antiguas o canciones sueltas). */
 async function importFiles(files) {
   const entries = [];
   for (const f of files) {
@@ -1230,7 +1206,7 @@ async function importFiles(files) {
       const p = parse(text);
       const now = Date.now();
       state.songs.push({
-        id: uid(), title: p.meta.title || name.replace(/\.[^.]+$/, ''), artist: p.meta.artist || '',
+        id: uid(), title: p.meta.title || name.replace(/\.[^.]+$/, ''), artist: p.meta.artist || '', ...(p.meta.duration ? { duration: p.meta.duration } : {}),
         lines: p.lines, viewTranspose: 0, createdAt: now, updatedAt: now,
       });
       count++;
@@ -1413,15 +1389,16 @@ function showViewer(id, seq = null, pos = -1) {
 
 // ---------- Bolo en modo continuo y teleprompter ----------
 
-const PROMPT_MAX = 20;
-const promptSpeed = () => Math.min(PROMPT_MAX, Math.max(1, Number(state.settings.promptSpeed) || 5));
-// Píxeles por segundo: crece con el nivel y con el tamaño de letra (más letra, más rápido).
-const promptPxPerSec = () => promptSpeed() * 4.5 * (state.settings.fontSize / 20);
+// Ritmo del teleprompter en %: 100 = cada canción pasa en lo que dura (puesta o estimada).
+const PROMPT_MIN = 50;
+const PROMPT_MAX = 200;
+const promptPct = () => Math.min(PROMPT_MAX, Math.max(PROMPT_MIN, Number(state.settings.promptPct) || 100));
 
 /** Todo el repertorio del bolo como una sola hoja, con desplazamiento automático opcional. */
 function showContinuous(gig, startAt = 1) {
   const steps = gigSetlist(gig);
   if (!steps.length) return go(gigHref(gig));
+  const durs = steps.map((st) => songDuration(st.song, st.entry?.sections).sec || 60);
   const collapsed = steps.map(() => new Set());
   document.title = `${gig.name} · ChordBook`;
   app.innerHTML = `
@@ -1439,10 +1416,10 @@ function showContinuous(gig, startAt = 1) {
         <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
       </div>
       <div class="stepper prompt" role="group" aria-label="Teleprompter">
-        <button class="icon-btn" data-act="sdown" aria-label="Más despacio">${ICON.minus}</button>
+        <button class="icon-btn" data-act="sdown" aria-label="Más despacio (−10 %)">${ICON.minus}</button>
         <button class="icon-btn play" data-act="play" aria-pressed="false" aria-label="Desplazar automáticamente">${ICON.play}</button>
-        <span class="stepper-val"><span id="spd"></span><small>velocidad</small></span>
-        <button class="icon-btn" data-act="sup" aria-label="Más deprisa">${ICON.plus}</button>
+        <span class="stepper-val"><span id="spd"></span><small>ritmo</small></span>
+        <button class="icon-btn" data-act="sup" aria-label="Más deprisa (+10 %)">${ICON.plus}</button>
       </div>
     </footer>`;
 
@@ -1458,13 +1435,13 @@ function showContinuous(gig, startAt = 1) {
       return `<article class="cont-song" data-n="${i}" id="song-${i + 1}">
         <a class="cont-head" href="${gigHref(gig)}/play/${i + 1}" title="Abrir sola (tono y secciones)">
           <span class="num">${i + 1}</span>
-          <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${esc(st.song.artist || '')}${from}</span></span>
+          <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${[durText(songDuration(st.song, st.entry?.sections)), esc(st.song.artist || '')].filter(Boolean).join(' · ')}${from}</span></span>
           ${key}
         </a>
         ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections })}
       </article>`;
     }).join('') + '<p class="cont-end">Fin del bolo</p>';
-    $('#spd').textContent = promptSpeed();
+    $('#spd').textContent = `${promptPct()}%`;
     current();
   };
 
@@ -1476,7 +1453,41 @@ function showContinuous(gig, startAt = 1) {
     $('#cur').textContent = `${n + 1}/${steps.length} · ${steps[n].song.title}`;
   };
 
-  // Teleprompter: desplaza la ventana a velocidad constante; el dedo puede moverla mientras.
+  // Teleprompter: cada canción recorre su alto en lo que dura (ajustado por el ritmo);
+  // la que manda es la que está a la altura de lectura. El dedo puede mover la hoja mientras.
+  const readY = () => window.scrollY + innerHeight * 0.35;
+  // Punto de lectura: qué canción y por dónde va (fracción de su alto).
+  const reading = () => {
+    const y = readY();
+    const arts = sheet.querySelectorAll('.cont-song');
+    let i = 0;
+    arts.forEach((el, k) => { if (el.getBoundingClientRect().top + window.scrollY <= y) i = k; });
+    const el = arts[i];
+    if (!el) return null;
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    return { i, el, f: (y - top) / (el.offsetHeight || 1) };
+  };
+  // Tras cambiar el tamaño de la letra (o redibujar), vuelve al mismo punto de la misma canción.
+  const keepReading = (change) => {
+    const r = reading();
+    change();
+    if (r) {
+      const el = sheet.querySelectorAll('.cont-song')[r.i];
+      if (el) {
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo(0, top + r.f * el.offsetHeight - innerHeight * 0.35);
+      }
+    }
+    pos = window.scrollY;
+  };
+  const pxPerSec = () => {
+    const r = reading();
+    const el = r?.el;
+    const i = r?.i;
+    if (!el) return 30;
+    // Tras la última canción se sigue al mismo paso hasta el final.
+    return (el.offsetHeight / durs[i]) * (promptPct() / 100);
+  };
   let playing = false;
   let raf = 0;
   let last = 0;
@@ -1487,7 +1498,7 @@ function showContinuous(gig, startAt = 1) {
     const dt = Math.min(0.1, (t - last) / 1000);
     last = t;
     if (Math.abs(window.scrollY - pos) > 3) pos = window.scrollY; // se ha movido a mano
-    pos += promptPxPerSec() * dt;
+    pos += pxPerSec() * dt;
     window.scrollTo(0, pos);
     if (atEnd()) return setPlaying(false);
     raf = requestAnimationFrame(frame);
@@ -1507,18 +1518,18 @@ function showContinuous(gig, startAt = 1) {
     }
   };
   const speed = (d) => {
-    state.settings.promptSpeed = Math.min(PROMPT_MAX, Math.max(1, promptSpeed() + d));
+    state.settings.promptPct = Math.min(PROMPT_MAX, Math.max(PROMPT_MIN, promptPct() + d * 10));
     persistLocal();
-    $('#spd').textContent = promptSpeed();
+    $('#spd').textContent = `${promptPct()}%`;
   };
   const font = (d) => {
     state.settings.fontSize = Math.min(40, Math.max(12, state.settings.fontSize + d));
     persistLocal();
-    sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
+    keepReading(() => sheet.style.setProperty('--fs', `${state.settings.fontSize}px`));
   };
 
   draw();
-  refreshView = () => { const y = window.scrollY; draw(); window.scrollTo(0, y); };
+  refreshView = () => keepReading(draw);
   requestWake();
   const onScroll = () => current();
   const onKey = (e) => {
@@ -1588,7 +1599,8 @@ function showEditor(id, from = null) {
   const draft = existing
     ? structuredClone(existing)
     : { id: null, title: '', artist: '', lines: [], viewTranspose: 0 };
-  const snapshot = JSON.stringify([draft.title, draft.artist, draft.lines]);
+  const durStr = (sec) => (sec > 0 ? formatDuration(sec) : '');
+  const snapshot = JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines]);
   const backTo = from?.back || (existing ? songHref(existing.id) : '#/');
   let textDirty = false;
   let lastRows = '';
@@ -1605,6 +1617,7 @@ function showEditor(id, from = null) {
       <div class="fields">
         <input id="f-title" class="field" placeholder="Título" value="${esc(draft.title)}" autocomplete="off" aria-label="Título">
         <input id="f-artist" class="field" placeholder="Artista" value="${esc(draft.artist)}" autocomplete="off" aria-label="Artista">
+        <input id="f-dur" class="field dur-field" placeholder="Duración" value="${esc(durStr(draft.duration))}" autocomplete="off" inputmode="text" aria-label="Duración (minutos:segundos). Si se deja vacía se estima por la letra" title="Duración (m:ss). Vacía: se estima por la letra">
       </div>
       <div class="ed-tools">
         <div class="stepper" role="group" aria-label="Transponer la canción">
@@ -1642,15 +1655,22 @@ function showEditor(id, from = null) {
   const rows = $('#rows');
   const titleIn = $('#f-title');
   const artistIn = $('#f-artist');
+  const durIn = $('#f-dur');
+  // Sin duración puesta, el hueco muestra la estimada.
+  const updateDur = () => {
+    const est = estimateDuration(visibleLines(draft.lines));
+    durIn.placeholder = est ? `≈ ${formatDuration(est)}` : 'Duración';
+  };
   const panes = $('.panes');
 
   const ctx = (pretty) => ctxFor(draft.lines, 0, pretty);
   const writeText = () => { ta.value = serialize(draft.lines, ctx(false)); textDirty = false; };
-  const updateKey = () => { const c = ctx(true); $('#ekey').textContent = c.hasKey ? keyLabel(c) : '—'; };
+  const updateKey = () => { const c = ctx(true); $('#ekey').textContent = c.hasKey ? keyLabel(c) : '—'; updateDur(); };
   const refresh = () => { writeText(); renderRows(); updateKey(); };
   const applyMeta = (meta) => {
     if (meta.title && !titleIn.value.trim()) titleIn.value = meta.title;
     if (meta.artist && !artistIn.value.trim()) artistIn.value = meta.artist;
+    if (meta.duration && !durIn.value.trim()) durIn.value = formatDuration(meta.duration);
   };
   const syncFromText = () => {
     clearTimeout(liveTimer);
@@ -1706,7 +1726,8 @@ function showEditor(id, from = null) {
 
   const hasChanges = () => {
     syncFromText();
-    return JSON.stringify([titleIn.value, artistIn.value, draft.lines]) !== snapshot;
+    const d = parseDuration(durIn.value);
+    return JSON.stringify([titleIn.value, artistIn.value, d > 0 ? formatDuration(d) : durIn.value.trim(), draft.lines]) !== snapshot;
   };
 
   ta.addEventListener('input', () => {
@@ -1762,6 +1783,14 @@ function showEditor(id, from = null) {
         break;
       case 'save': {
         syncFromText();
+        const dur = parseDuration(durIn.value);
+        if (Number.isNaN(dur)) {
+          toast('No entiendo la duración: escríbela como 3:45');
+          durIn.focus();
+          break;
+        }
+        if (dur > 0) draft.duration = dur;
+        else delete draft.duration;
         draft.title = titleIn.value.trim() || guessTitle(draft.lines);
         draft.artist = artistIn.value.trim();
         delete draft.demo;
@@ -1936,6 +1965,45 @@ function showSync() {
   };
 }
 
+// ---------- App instalable ----------
+
+/** Muestra «Instalar app» en el menú de la portada solo cuando se puede instalar. */
+function syncInstallItem() {
+  const b = document.querySelector('[data-act=install]');
+  if (b) b.hidden = !installOption();
+}
+onInstallChange(syncInstallItem);
+
+async function offerInstall() {
+  const opt = installOption();
+  if (opt === 'prompt') {
+    await install();
+  } else if (opt === 'ios') {
+    await choiceDialog({
+      title: 'Instalar en el iPhone o iPad',
+      message: `<p>En Safari, pulsa <strong>Compartir</strong> (el cuadrado con la flecha hacia arriba) y elige <strong>«Añadir a pantalla de inicio»</strong>.</p>
+        <p>ChordBook se abrirá como una app, a pantalla completa y sin conexión.</p>`,
+      choices: [{ label: 'Entendido', value: true, kind: 'primary' }],
+    });
+  }
+}
+
+function showUpdateBar(apply) {
+  if (document.querySelector('.update-bar')) return;
+  const bar = document.createElement('div');
+  bar.className = 'update-bar';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = `<span>Hay una versión nueva de ChordBook</span>
+    <button class="btn sm primary" data-u="apply">Actualizar</button>
+    <button class="icon-btn sm" data-u="later" aria-label="Más tarde">${ICON.close}</button>`;
+  bar.addEventListener('click', (e) => {
+    const u = e.target.closest('[data-u]')?.dataset.u;
+    if (u === 'apply') { bar.querySelector('[data-u=apply]').disabled = true; apply(); }
+    if (u) bar.remove(); // «más tarde»: se aplicará al volver a abrir la app
+  });
+  document.body.append(bar);
+}
+
 // ---------- Rutas ----------
 
 function route() {
@@ -2006,3 +2074,4 @@ try {
   setTimeout(() => toast(e.message || String(e)), 0);
 }
 route();
+initPwa({ toast, updateReady: showUpdateBar });

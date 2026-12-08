@@ -237,8 +237,13 @@ button.stepper-val { cursor: pointer; }
 
 /* ---- Editor ---- */
 .editor { max-width: 1280px; margin: 0 auto; padding: 1rem 1rem calc(3rem + env(safe-area-inset-bottom)); }
-.fields { display: grid; gap: 0.5rem; }
-@media (min-width: 600px) { .fields { grid-template-columns: 2fr 1fr; } }
+.fields { display: grid; gap: 0.5rem; grid-template-columns: minmax(0, 1fr) 6.5rem; }
+.fields #f-title { grid-column: 1 / -1; }
+.dur-field { text-align: center; padding: 0 0.5rem; font-variant-numeric: tabular-nums; }
+@media (min-width: 600px) {
+  .fields { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 6.5rem; }
+  .fields #f-title { grid-column: auto; }
+}
 .field {
   width: 100%; height: 48px; padding: 0 1rem;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px; font-size: 1rem;
@@ -309,6 +314,7 @@ textarea {
   background: var(--surface-2); color: var(--muted); font-size: 0.75rem; font-weight: 600; white-space: nowrap;
 }
 .song-artist:has(.badge) { white-space: normal; }
+.dur { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hint svg, .sections-bar svg { width: 1.1em; height: 1.1em; vertical-align: -0.2em; }
 .book-hint { margin: 0 0 0.75rem; }
 .entries .entry { display: flex; align-items: center; gap: 0.4rem; }
@@ -497,3 +503,13 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
   .prompt-controls .stepper.prompt .stepper-val { min-width: 2.9rem; }
   .prompt-controls .stepper-val small { font-size: 0.58rem; }
 }
+
+/* ---- Aviso de versión nueva ---- */
+.update-bar {
+  position: fixed; z-index: 50; left: 50%; transform: translateX(-50%);
+  top: calc(0.6rem + env(safe-area-inset-top)); width: max-content; max-width: calc(100vw - 1.5rem);
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.45rem 0.45rem 1rem;
+  border-radius: 16px; background: var(--surface); border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.2); font-size: 0.9rem; font-weight: 600;
+}
+.update-bar span { flex: 1; min-width: 0; }

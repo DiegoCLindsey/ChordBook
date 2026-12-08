@@ -19,9 +19,14 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   las secciones de ese cancionero; las sueltas pueden tener tono y secciones propios en el
   bolo. **Modo continuo**: todo el bolo como una sola hoja larga, cada canción con su
   número, tono y cancionero (tocar la cabecera la abre sola). Tiene **teleprompter**:
-  ▶ para que avance solo, − / + para la velocidad (se recuerda en el dispositivo) y tocar
-  la letra o la barra espaciadora pausa y sigue; se para solo al final. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
+  ▶ para que avance solo y cada canción pase en lo que dura; − / + ajustan el ritmo en
+  pasos del 10 % (se recuerda en el dispositivo) y tocar la letra o la barra espaciadora
+  pausa y sigue; se para solo al final. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
   pasados.
+- **Duración**: cada canción puede llevar su duración (`3:45` en el editor). Si no se
+  pone, se estima por la letra (unos 1,5 s por verso más medio segundo por palabra, y un
+  compás por acorde en las partes instrumentales) y se muestra con «≈». Los cancioneros y
+  bolos muestran el total; si ocultan secciones, la duración se ajusta en proporción.
 - **Visor**: secciones plegables, transposición por semitonos, cambio entre notación
   americana (C D E) y latina (Do Re Mi), tamaño de letra, modo día/noche. La pantalla
   no se apaga mientras se muestra una canción.
@@ -29,12 +34,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
   estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
   secciones enteras sin borrarlas y se insertan secciones.
-- **Copia de seguridad**: menú ⋮ → «Exportar copia (.zip)». El .zip lleva `chordbook.json`
-  (todo: canciones, cancioneros, bolos y sus ajustes), cada canción en ChordPro
-  (`canciones/`) y el repertorio de cada cancionero y bolo en texto. «Importar…» acepta ese
-  .zip y deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más
-  reciente; no borra nada) o **reemplazar todo** (con una segunda confirmación que dice qué
-  se borrará). También importa un .zip con canciones `.cho`/`.txt` sueltas, `.json` y texto.
+- **Copia de seguridad**: menú ⋮ → «Exportar copia (.json)». Un único `chordbook-AAAA-MM-DD.json`
+  con todo: canciones, cancioneros, bolos y sus ajustes. «Importar…» acepta ese .json y
+  deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no
+  borra nada) o **reemplazar todo** (con una segunda confirmación que dice qué se borrará).
+  También importa canciones `.cho`/`.txt` sueltas y los .zip de copias anteriores.
 - **Eliminar**: botón «Gestionar» en la lista de canciones o de cancioneros (aparece una
   papelera por fila), «Eliminar» en el editor de la canción o en el menú del cancionero.
   Siempre se pide confirmación: al borrar una canción se avisa de en qué cancioneros está
@@ -46,6 +50,17 @@ mayor; `A#` → `Bb` en Fa mayor). El botón `♯♭` del visor y del editor
 cambia entre «según la tonalidad», «siempre sostenidos» (`Eb` → `D#`) y «siempre bemoles»
 (`F#` → `Gb`); es un ajuste del dispositivo, como la notación. Cada una de las 12 notas tiene su propio color y los
 acordes se muestran como chips de ese color (en `D/F#` el bajo lleva el suyo).
+
+## App instalable (PWA)
+
+ChordBook se puede instalar como una app y funciona **sin conexión**: un *service worker*
+guarda en el dispositivo todos los archivos de la app (los datos ya viven en el navegador).
+- **Android / Chrome / Edge**: menú ⋮ → «Instalar app» (o el aviso del navegador).
+- **iPhone / iPad**: en Safari, Compartir → «Añadir a pantalla de inicio» (el menú ⋮ lo
+  explica).
+
+Cuando se publica una versión nueva, la app lo avisa arriba con «Actualizar»; no se recarga
+sola para no cortar una canción. Si se cierra el aviso, se aplica al volver a abrirla.
 
 ## Copia en la nube
 
@@ -100,7 +115,7 @@ FinanceApp (`chordbook.json`; no se pisan).
 
 ## Formato
 
-Se guarda como ChordPro (`[G]Hola mun[D]do`), con tres extensiones:
+Se guarda como ChordPro (`[G]Hola mun[D]do`; la duración, con `{duration: 3:45}`), con tres extensiones:
 
 ```
 {start_of_section: Estribillo}   inicio de sección
@@ -109,6 +124,11 @@ Se guarda como ChordPro (`[G]Hola mun[D]do`), con tres extensiones:
 ```
 
 ## Desarrollo
+
+**Después de cambiar cualquier archivo de la app, ejecuta `npm run sw`**: recalcula la
+versión del *service worker* (un resumen del contenido de los archivos) para que los
+dispositivos se actualicen. Si se olvida, `npm test` falla. Si se añade un archivo nuevo,
+hay que añadirlo también a la lista `FILES` de `sw.js` (la prueba lo comprueba).
 
 Sírvela con cualquier servidor estático (usa módulos ES y no funciona abriendo el archivo
 directamente), por ejemplo `python3 -m http.server`. Para las pruebas: `npm test` (Node 20+ y `python3`): analizador, fusión, motor de sincronización y .zip.

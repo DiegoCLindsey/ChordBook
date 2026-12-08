@@ -154,6 +154,7 @@ export function parse(input) {
       const env = SHORT_SECTIONS[name] || (name.startsWith('start_of_') ? name.slice(9) : null);
       if (name === 'title' || name === 't') meta.title = value;
       else if (['artist', 'subtitle', 'st', 'su'].includes(name)) meta.artist ??= value;
+      else if (name === 'duration') { const d = parseDuration(value); if (d > 0) meta.duration = d; }
       else if (name === 'start_of_hidden') hidden = true;
       else if (name === 'end_of_hidden') hidden = false;
       else if (name === 'lyric') push({ type: 'lyrics', text: value });
@@ -283,4 +284,55 @@ export function groupSections(lines) {
     } else groups[groups.length - 1].lines.push(l);
   }
   return groups.filter((g, i) => i > 0 || g.lines.length);
+}
+
+// ---------- Duración ----------
+
+/** "3:45", "3'45", "3m45s", "225" (segundos si > 20, si no minutos), "4" → segundos. null si vacío, NaN si no se entiende. */
+export function parseDuration(input) {
+  const s = String(input ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  if (!s) return null;
+  let m = /^(\d{1,3})[:'.,m](\d{1,2})(?:s|")?$/.exec(s);
+  if (m) return Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+  m = /^(\d{1,4})(min|m|s|seg)?$/.exec(s);
+  if (!m) return NaN;
+  const n = Number(m[1]);
+  if (m[2] === 's' || m[2] === 'seg') return n;
+  if (m[2]) return n * 60;
+  return n > 20 ? n : n * 60;
+}
+
+/** Segundos → "3:05". */
+export function formatDuration(sec) {
+  const t = Math.max(0, Math.round(sec));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+/** Segundos → "48 min" o "1 h 05 min" (para totales). */
+export function formatLong(sec) {
+  const m = Math.round(sec / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+}
+
+const WORD_RE = /[\p{L}\p{N}]+(?:['’][\p{L}]+)?/gu;
+
+/**
+ * Duración aproximada en segundos a partir de las líneas (solo las que se le pasan):
+ * cada verso cantado ≈ 1,5 s + 0,5 s por palabra, y cada línea de acordes sin letra
+ * debajo (intro, puentes instrumentales…) ≈ 2,5 s por acorde, como un compás.
+ */
+export function estimateDuration(lines) {
+  let t = 0;
+  lines.forEach((l, i) => {
+    if (l.type === 'lyrics') {
+      const words = (l.text.match(WORD_RE) || []).length;
+      if (words) t += 1.5 + 0.5 * words;
+    } else if (l.type === 'chords') {
+      const next = lines[i + 1];
+      if (next?.type === 'lyrics' && next.text.trim()) return;
+      const chords = l.items.filter((it) => it.chord).length;
+      t += 2.5 * Math.max(chords, 1);
+    }
+  });
+  return t ? Math.max(30, Math.round(t / 5) * 5) : 0;
 }

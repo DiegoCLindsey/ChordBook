@@ -118,3 +118,27 @@ test('ignora caracteres invisibles y espacios especiales al pegar', () => {
   assert.equal(lines[5].items[0].at, 7, 'el espacio no separable cuenta como espacio');
   assert.equal(lines[1].text, 'Cuando me hiciste llamar');
 });
+
+test('duración: leer, escribir y estimar', async () => {
+  const { parseDuration, formatDuration, formatLong, estimateDuration, parse } = await import('../js/chordpro.js');
+  assert.equal(parseDuration('3:45'), 225);
+  assert.equal(parseDuration(" 3'05 "), 185);
+  assert.equal(parseDuration('4'), 240);
+  assert.equal(parseDuration('4 min'), 240);
+  assert.equal(parseDuration('200'), 200);
+  assert.equal(parseDuration('90s'), 90);
+  assert.equal(parseDuration(''), null);
+  assert.ok(Number.isNaN(parseDuration('3:75')));
+  assert.ok(Number.isNaN(parseDuration('pronto')));
+  assert.equal(formatDuration(185), '3:05');
+  assert.equal(formatLong(48 * 60), '48 min');
+  assert.equal(formatLong(65 * 60), '1 h 05 min');
+  assert.equal(parse('{title: X}\n{duration: 3:45}\n[G]Hola').meta.duration, 225);
+
+  // Verso de 6 palabras: 1,5 + 3 = 4,5 s; intro de 4 acordes sin letra: 10 s.
+  const { lines } = parse('G D Em C\n\nG         D\nCanta conmigo esta canción tan bonita');
+  assert.equal(estimateDuration(lines), 30); // mínimo 30 s
+  const long = parse(Array.from({ length: 40 }, () => 'C   G\nuna línea de letra con siete palabras').join('\n')).lines;
+  assert.equal(estimateDuration(long), 200); // 40 × 5 s
+  assert.equal(estimateDuration([]), 0);
+});
