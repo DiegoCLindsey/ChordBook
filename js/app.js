@@ -1,10 +1,11 @@
-import { makeCtx, chordParts, hue, transposeLines, keyLabel } from './music.js';
+import { makeCtx, chordParts, hue, transposeLines, keyLabel, detectKey, spellingFor, noteName, mod12, suggestTransitions, firstChord, lastChord, transposeChord } from './music.js';
 import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration } from './chordpro.js';
 import { load, persist, uid } from './store.js';
 import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
 import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { readZip, isZip } from './zip.js';
+import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 
 const app = document.getElementById('app');
@@ -152,7 +153,7 @@ const ACCIDENTALS = {
   flat: { label: '♭', title: 'Siempre bemoles' },
 };
 const accMode = () => (ACCIDENTALS[state.settings.accidentals] ? state.settings.accidentals : 'auto');
-const ctxFor = (lines, offset, pretty) => makeCtx(lines, offset, state.settings.notation, pretty, accMode());
+const ctxFor = (lines, offset, pretty, key = null) => makeCtx(lines, offset, state.settings.notation, pretty, accMode(), key);
 function cycleAccidentals() {
   const order = ['auto', 'sharp', 'flat'];
   state.settings.accidentals = order[(order.indexOf(accMode()) + 1) % order.length];
@@ -479,6 +480,57 @@ function formDialog({ title, fields, submitLabel = 'Guardar' }) {
   });
 }
 
+/** Afinador encima de lo que se esté viendo (el repertorio no se pierde). */
+function openTuner() {
+  const ctx = { notation: state.settings.notation, pretty: true, spelling: spellingFor(0, false, accMode()) };
+  return tunerDialog({
+    name: (pc) => noteName(pc, ctx),
+    prefs: state.settings.tuner || {},
+    savePrefs: (p) => { state.settings.tuner = p; persistLocal(); },
+    esc,
+  });
+}
+
+/** Nombre de una tonalidad con su propia ortografía (La♭, Fa♯m…). */
+const keyName = (k) => noteName(k.pc, { notation: state.settings.notation, pretty: true, spelling: spellingFor(k.pc, k.minor, accMode()) }) + (k.minor ? 'm' : '');
+
+/**
+ * Elegir la tonalidad de una canción. detected: la calculada; current: la elegida (o null).
+ * Devuelve { pc, minor }, 'auto' (volver a la calculada) o null (cancelar).
+ */
+function keyDialog({ detected, current }) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm key-dlg';
+    const sel = current || detected;
+    const btn = (pc, minor) => {
+      const on = sel && sel.pc === pc && sel.minor === minor;
+      return `<button type="button" class="key-opt${on ? ' on' : ''}" data-pc="${pc}" data-minor="${minor ? 1 : 0}" style="--h:${hue(pc)}" aria-pressed="${on}">${esc(keyName({ pc, minor }))}</button>`;
+    };
+    const order = [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5]; // círculo de quintas
+    dlg.innerHTML = `
+      <h2>Tonalidad</h2>
+      <p>${detected ? `Calculada por los acordes: <b>${esc(keyName(detected))}</b>.` : 'No hay acordes para calcularla.'} Elige otra si no acierta; se usa para escribir sostenidos o bemoles y para los pasillos.</p>
+      <div class="key-grid"><small>Mayores</small>${order.map((pc) => btn(pc, false)).join('')}</div>
+      <div class="key-grid"><small>Menores</small>${order.map((pc) => btn(mod12(pc + 9), true)).join('')}</div>
+      <div class="confirm-actions">
+        <button class="btn" type="button" data-r="cancel">Cancelar</button>
+        <button class="btn" type="button" data-r="auto"${current ? '' : ' disabled'}>Automática</button>
+      </div>`;
+    document.body.append(dlg);
+    let result = null;
+    dlg.addEventListener('click', (e) => {
+      const k = e.target.closest('.key-opt');
+      if (k) { result = { pc: Number(k.dataset.pc), minor: k.dataset.minor === '1' }; dlg.close(); return; }
+      const r = e.target.closest('[data-r]');
+      if (r?.dataset.r === 'auto') { result = 'auto'; dlg.close(); }
+      else if (r || e.target === dlg) dlg.close();
+    });
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
+    dlg.showModal();
+  });
+}
+
 const syncNote = () =>
   cloud.provider && cloud.status.state !== 'off'
     ? `<p>También se borrará de ${esc(cloud.provider.name)} y de tus otros dispositivos al sincronizar.</p>`
@@ -568,6 +620,7 @@ function showHome(tab) {
           <a href="#/sync">Copia en la nube</a>
           <button data-act="import">Importar…</button>
           <button data-act="export">Exportar copia (.json)</button>
+          <button data-act="tuner">Afinador</button>
           <button data-act="install" hidden>Instalar app</button>
         </div>
       </details>
@@ -641,6 +694,7 @@ function showHome(tab) {
     if (act === 'theme') toggleTheme();
     else if (act === 'notation') { toggleNotation(); draw(); }
     else if (act === 'export') { menu.open = false; exportBackup(); }
+    else if (act === 'tuner') { menu.open = false; openTuner(); }
     else if (act === 'install') { menu.open = false; offerInstall(); }
     else if (act === 'import') { menu.open = false; file.click(); }
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
@@ -666,7 +720,7 @@ function showHome(tab) {
 }
 
 function songItem(s, href, extra = '', offset = s.viewTranspose || 0, overrides = undefined) {
-  const ctx = ctxFor(s.lines, offset, true);
+  const ctx = ctxFor(s.lines, offset, true, s.key);
   const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
   const d = durText(songDuration(s, overrides));
   const dur = d ? `<span class="dur">${d}</span>${s.artist ? ' · ' : ''}` : '';
@@ -698,6 +752,7 @@ function showBook(id) {
       <details class="menu">
         <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
         <div class="menu-pop">
+          <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!book.transitions}">Sugerir pasillos</button>
           <button data-act="rename">Renombrar cancionero</button>
           <button data-act="delbook" class="danger-text">Eliminar cancionero</button>
         </div>
@@ -759,6 +814,9 @@ function showBook(id) {
         book.entries.splice(i, 1);
         save(book);
         draw();
+        break;
+      case 'pasillos':
+        togglePasillos(book, b);
         break;
       case 'rename': {
         menu.open = false;
@@ -874,6 +932,8 @@ function showGig(id) {
       <details class="menu">
         <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
         <div class="menu-pop">
+          <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!gig.transitions}">Sugerir pasillos</button>
+          <button data-act="tuner">Afinador</button>
           <button data-act="editgig">Nombre, fecha y lugar</button>
           <button data-act="delgig" class="danger-text">Eliminar bolo</button>
         </div>
@@ -988,6 +1048,13 @@ function showGig(id) {
         save(gig);
         draw();
         break;
+      case 'pasillos':
+        togglePasillos(gig, b);
+        break;
+      case 'tuner':
+        menu.open = false;
+        openTuner();
+        break;
       case 'editgig': {
         menu.open = false;
         const v = await formDialog({ title: 'Datos del bolo', fields: gigFields(gig) });
@@ -1057,6 +1124,7 @@ function sanitizeSong(s) {
     lines: s.lines.filter((l) => l && LINE_TYPES.has(l.type) && (l.type !== 'chords' || Array.isArray(l.items))),
     viewTranspose: Number(s.viewTranspose) || 0,
     ...(Number(s.duration) > 0 ? { duration: Math.round(Number(s.duration)) } : {}),
+    ...(s.key && Number.isInteger(s.key.pc) && s.key.pc >= 0 && s.key.pc < 12 ? { key: { pc: s.key.pc, minor: !!s.key.minor } } : {}),
     createdAt: Number(s.createdAt) || now,
     updatedAt: stampOf(s, now),
   };
@@ -1070,6 +1138,7 @@ function sanitizeBook(b) {
     entries: (Array.isArray(b.entries) ? b.entries : [])
       .filter((e) => e && typeof e.songId === 'string')
       .map((e) => ({ songId: e.songId, sections: sectionsOf(e), ...toneOf(e) })),
+    ...(b.transitions ? { transitions: true } : {}),
     createdAt: Number(b.createdAt) || now,
     updatedAt: stampOf(b, now),
   };
@@ -1087,6 +1156,7 @@ function sanitizeGig(g) {
       if (it?.type === 'song' && typeof it.songId === 'string') return [{ type: 'song', songId: it.songId, sections: sectionsOf(it), ...toneOf(it) }];
       return [];
     }),
+    ...(g.transitions ? { transitions: true } : {}),
     createdAt: Number(g.createdAt) || now,
     updatedAt: stampOf(g, now),
   };
@@ -1251,6 +1321,53 @@ function gigSeq(gig) {
     edit: (st, i) => `/gig/${encodeURIComponent(gig.id)}/${i + 1}`,
   };
 }
+// ---------- Pasillos ----------
+
+function togglePasillos(container, btn) {
+  if (container.transitions) delete container.transitions;
+  else container.transitions = true;
+  save(container);
+  btn.setAttribute('aria-checked', String(!!container.transitions));
+  toast(container.transitions
+    ? 'Pasillos activados: verás cómo enlazar cada canción con la siguiente'
+    : 'Pasillos desactivados');
+}
+
+/** Cómo suena el final de una canción y el principio de la siguiente, y sugerencias para enlazarlas. */
+function transitionBetween(a, b) {
+  const offA = effectiveOffset(a.song, a.entry);
+  const offB = effectiveOffset(b.song, b.entry);
+  const ca = ctxFor(a.song.lines, offA, true, a.song.key);
+  const cb = ctxFor(b.song.lines, offB, true, b.song.key);
+  if (!ca.hasKey || !cb.hasKey) return null;
+  const last = lastChord(visibleLines(a.song.lines, a.entry?.sections));
+  const first = firstChord(visibleLines(b.song.lines, b.entry?.sections));
+  const lastS = last && transposeChord(last, offA);
+  const firstS = first && transposeChord(first, offB);
+  // Los acordes de enlace ya están en el tono en que suenan: se escriben como en la siguiente.
+  const names = { offset: 0, notation: state.settings.notation, pretty: true, spelling: cb.spelling };
+  return {
+    from: ca, to: cb, last: lastS, first: firstS, names,
+    list: suggestTransitions({ key: ca.key, last: lastS }, { key: cb.key, first: firstS }),
+  };
+}
+
+function pasilloHtml(t) {
+  if (!t) return '';
+  const chip = (c, ctx) => (c ? chordHtml({ chord: c }, ctx) : '—');
+  const keyChip = (ctx) => `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>`;
+  const plain = { ...t.names, offset: 0 };
+  const lastCtx = { ...plain, spelling: t.from.spelling };
+  return `<section class="pasillo" aria-label="Pasillo a la siguiente canción">
+    <div class="pas-head"><b>Pasillo</b>
+      <span class="pas-keys">${keyChip(t.from)}<span class="arrow">→</span>${keyChip(t.to)}</span>
+      <small>acaba en ${chip(t.last, lastCtx)} · empieza en ${chip(t.first, plain)}</small></div>
+    <ul>${t.list.map((x) => `<li><span class="pas-t">${esc(x.title)}</span>
+      <span class="pas-chords">${x.chords.length ? x.chords.map((c) => chip(c, plain)).join('<span class="arrow">→</span>') + `<span class="arrow">→</span>${chip(t.first, plain)}` : ''}</span>
+      <small>${esc(x.note)}</small></li>`).join('')}</ul>
+  </section>`;
+}
+
 const ownerLabel = (owner) => (state.gigs.includes(owner) ? `el bolo «${owner.name}»` : `el cancionero «${owner.name}»`);
 
 /**
@@ -1286,6 +1403,7 @@ function showViewer(id, seq = null, pos = -1) {
       ${seq
         ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en ${esc(ownerLabel(owner))}" title="Secciones de ${esc(ownerLabel(owner))}">${ICON.layers}</button>`
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
+      ${seq?.kind === 'gig' ? `<button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>` : ''}
       ${themeBtn()}
       <a class="icon-btn" href="${editHref}" aria-label="Editar canción">${ICON.edit}</a>
     </header>
@@ -1313,9 +1431,10 @@ function showViewer(id, seq = null, pos = -1) {
   const sheet = $('#sheet');
   const draw = () => {
     const off = effectiveOffset(song, entry);
-    const ctx = ctxFor(song.lines, off, true);
+    const ctx = ctxFor(song.lines, off, true, song.key);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections })
+      + (next && !editingSections && seq.container.transitions ? pasilloHtml(transitionBetween(step, seq.steps[pos + 1])) : '')
       + (next && !editingSections
         ? `<a class="next-card" href="${next.href}"><small>Siguiente${esc(nextFrom)}</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
         : '');
@@ -1378,6 +1497,7 @@ function showViewer(id, seq = null, pos = -1) {
       case 'tup': transpose(1); break;
       case 'tdown': transpose(-1); break;
       case 'treset': setOffset(0); break;
+      case 'tuner': openTuner(); break;
       case 'notation': toggleNotation(); draw(); break;
       case 'accidentals': cycleAccidentals(); draw(); break;
       case 'fup': font(2); break;
@@ -1405,6 +1525,7 @@ function showContinuous(gig, startAt = 1) {
     <header class="bar">
       <a class="icon-btn" href="${gigHref(gig)}" aria-label="Volver al bolo">${ICON.back}</a>
       <div class="bar-title"><div class="t">${esc(gig.name)}</div><div class="s" id="cur"></div></div>
+      <button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>
       ${themeBtn()}
     </header>
     <main class="sheet continuous" id="sheet"></main>
@@ -1429,7 +1550,7 @@ function showContinuous(gig, startAt = 1) {
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     sheet.innerHTML = steps.map((st, i) => {
       const off = effectiveOffset(st.song, st.entry);
-      const ctx = ctxFor(st.song.lines, off, true);
+      const ctx = ctxFor(st.song.lines, off, true, st.song.key);
       const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
       const from = st.owner !== gig ? `<span class="badge">${esc(st.owner.name)}</span>` : '';
       return `<article class="cont-song" data-n="${i}" id="song-${i + 1}">
@@ -1439,6 +1560,7 @@ function showContinuous(gig, startAt = 1) {
           ${key}
         </a>
         ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections })}
+        ${gig.transitions && steps[i + 1] ? pasilloHtml(transitionBetween(st, steps[i + 1])) : ''}
       </article>`;
     }).join('') + '<p class="cont-end">Fin del bolo</p>';
     $('#spd').textContent = `${promptPct()}%`;
@@ -1575,6 +1697,7 @@ function showContinuous(gig, startAt = 1) {
       case 'fup': font(2); break;
       case 'fdown': font(-2); break;
       case 'theme': toggleTheme(); break;
+      case 'tuner': setPlaying(false); openTuner(); break;
     }
   };
 }
@@ -1600,7 +1723,7 @@ function showEditor(id, from = null) {
     ? structuredClone(existing)
     : { id: null, title: '', artist: '', lines: [], viewTranspose: 0 };
   const durStr = (sec) => (sec > 0 ? formatDuration(sec) : '');
-  const snapshot = JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines]);
+  const snapshot = JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines, draft.key || null]);
   const backTo = from?.back || (existing ? songHref(existing.id) : '#/');
   let textDirty = false;
   let lastRows = '';
@@ -1622,7 +1745,7 @@ function showEditor(id, from = null) {
       <div class="ed-tools">
         <div class="stepper" role="group" aria-label="Transponer la canción">
           <button class="icon-btn" data-act="tdown" aria-label="Bajar un semitono">${ICON.minus}</button>
-          <span class="stepper-val"><span id="ekey">—</span><small>tono</small></span>
+          <button class="stepper-val" data-act="key" title="Elegir la tonalidad"><span id="ekey">—</span><small id="ekeyk">tono</small></button>
           <button class="icon-btn" data-act="tup" aria-label="Subir un semitono">${ICON.plus}</button>
         </div>
         ${notationBtn()}
@@ -1663,9 +1786,14 @@ function showEditor(id, from = null) {
   };
   const panes = $('.panes');
 
-  const ctx = (pretty) => ctxFor(draft.lines, 0, pretty);
+  const ctx = (pretty) => ctxFor(draft.lines, 0, pretty, draft.key);
   const writeText = () => { ta.value = serialize(draft.lines, ctx(false)); textDirty = false; };
-  const updateKey = () => { const c = ctx(true); $('#ekey').textContent = c.hasKey ? keyLabel(c) : '—'; updateDur(); };
+  const updateKey = () => {
+    const c = ctx(true);
+    $('#ekey').textContent = c.hasKey ? keyLabel(c) : '—';
+    $('#ekeyk').textContent = c.keyChosen ? 'elegida' : 'tono';
+    updateDur();
+  };
   const refresh = () => { writeText(); renderRows(); updateKey(); };
   const applyMeta = (meta) => {
     if (meta.title && !titleIn.value.trim()) titleIn.value = meta.title;
@@ -1727,7 +1855,7 @@ function showEditor(id, from = null) {
   const hasChanges = () => {
     syncFromText();
     const d = parseDuration(durIn.value);
-    return JSON.stringify([titleIn.value, artistIn.value, d > 0 ? formatDuration(d) : durIn.value.trim(), draft.lines]) !== snapshot;
+    return JSON.stringify([titleIn.value, artistIn.value, d > 0 ? formatDuration(d) : durIn.value.trim(), draft.lines, draft.key || null]) !== snapshot;
   };
 
   ta.addEventListener('input', () => {
@@ -1812,7 +1940,17 @@ function showEditor(id, from = null) {
       case 'tdown':
         syncFromText();
         draft.lines = transposeLines(draft.lines, b.dataset.act === 'tup' ? 1 : -1);
+        if (draft.key) draft.key = { pc: mod12(draft.key.pc + (b.dataset.act === 'tup' ? 1 : -1)), minor: draft.key.minor };
         refresh();
+        break;
+      case 'key':
+        syncFromText();
+        keyDialog({ detected: detectKey(draft.lines), current: draft.key || null }).then((k) => {
+          if (!k) return;
+          if (k === 'auto') delete draft.key;
+          else draft.key = k;
+          refresh();
+        });
         break;
       case 'notation': syncFromText(); toggleNotation(); refresh(); break;
       case 'accidentals': syncFromText(); cycleAccidentals(); refresh(); break;
