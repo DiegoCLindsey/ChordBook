@@ -14,8 +14,10 @@ export function load() {
     // Cancioneros: { id, name, createdAt, entries: [{ songId, sections: { [claveSección]: oculta }, transpose? }] }
     books: Array.isArray(data.books) ? data.books : [],
     // Bolos: { id, name, date: 'AAAA-MM-DD' | '', place, items: [{ type: 'book', bookId } |
-    //          { type: 'song', songId, sections, transpose? }] }
+    //          { type: 'song', songId, sections, transpose? }], groupId? }
     gigs: Array.isArray(data.gigs) ? data.gigs : [],
+    // Grupos: { id, name, members: [{ id, name, roles }] } (ver roles.js). Los bolos llevan groupId.
+    groups: Array.isArray(data.groups) ? data.groups : [],
     // Borrados recientes { id: cuándo }, para que la sincronización no los resucite.
     deleted: data.deleted && typeof data.deleted === 'object' ? data.deleted : {},
     settings: { ...DEFAULT_SETTINGS, ...data.settings },

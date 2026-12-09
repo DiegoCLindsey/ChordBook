@@ -1,6 +1,6 @@
 // Sincronización con la nube: fusión de bibliotecas y motor de sincronización.
 //
-// La copia remota es un único fichero JSON con canciones, cancioneros, bolos y borrados.
+// La copia remota es un único fichero JSON con canciones, cancioneros, bolos, grupos y borrados.
 // En vez de preguntar «¿te quedas con la local o con la de la nube?», se fusiona:
 // cada canción y cada cancionero se queda con su versión más reciente (`updatedAt`),
 // y los borrados se recuerdan (`deleted: { id: cuándo }`) para que no resuciten.
@@ -15,7 +15,7 @@ const TOMBSTONE_DAYS = 180;
 const stamp = (x) => Number(x?.updatedAt) || 0;
 
 /** Colecciones de la biblioteca. Cada elemento tiene `id` y `updatedAt`. */
-export const COLLECTIONS = ['songs', 'books', 'gigs'];
+export const COLLECTIONS = ['songs', 'books', 'gigs', 'groups'];
 
 export function libraryOf(state) {
   const lib = { deleted: state.deleted || {} };

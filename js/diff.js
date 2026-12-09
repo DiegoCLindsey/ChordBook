@@ -3,6 +3,7 @@
 
 import { serialize, formatDuration } from './chordpro.js';
 import { makeCtx } from './music.js';
+import { roleById, roleNames } from './roles.js';
 
 /** Diferencia línea a línea (LCS): [{ op: ' ' | '-' | '+', text }]. '-' solo en a, '+' solo en b. */
 export function lineDiff(a, b) {
@@ -47,7 +48,8 @@ export function compact(ops, context = 1) {
 const songText = (s) => serialize(s.lines || [], makeCtx(s.lines || [], 0, 'american', false, 'auto', s.key)).split('\n');
 const tone = (t) => (t ? (t > 0 ? `+${t}` : `−${-t}`) : 'original');
 const list = (xs) => (xs.length ? xs.join(' · ') : '(vacío)');
-const KINDS = { songs: 'Canción', books: 'Cancionero', gigs: 'Bolo' };
+const KINDS = { songs: 'Canción', books: 'Cancionero', gigs: 'Bolo', groups: 'Grupo' };
+const voicesText = (v = {}) => list(Object.entries(v).sort().map(([k, ids]) => `${k.replace(/#1$/, '').replace(/^_$/, 'inicio')}: ${ids.map((id) => roleById(id)?.name || id).join('+')}`));
 
 /**
  * Qué cambia en una diferencia de diffLibraries (sync.js), para enseñarlo.
@@ -71,6 +73,7 @@ export function describe(d, names) {
       field('Artista', l.artist || '—', r.artist || '—');
       field('Duración', l.duration ? formatDuration(l.duration) : 'estimada', r.duration ? formatDuration(r.duration) : 'estimada');
       field('Tono', tone(l.viewTranspose), tone(r.viewTranspose));
+      field('Voces', voicesText(l.voices), voicesText(r.voices));
       const diff = lineDiff(songText(l), songText(r));
       if (diff.some((o) => o.op !== ' ')) lines = compact(diff);
       else if (JSON.stringify(l.lines) !== JSON.stringify(r.lines)) fields.push({ label: 'Letra', local: 'líneas ocultas o tipos distintos', remote: '' });
@@ -86,8 +89,13 @@ export function describe(d, names) {
       }).length;
       if (own) fields.push({ label: 'Tono o secciones', local: `distintos en ${own === 1 ? '1 canción' : `${own} canciones`}`, remote: '' });
       field('Pasillos', l.transitions ? 'sí' : 'no', r.transitions ? 'sí' : 'no');
+    } else if (d.collection === 'groups') {
+      field('Nombre', l.name, r.name);
+      const members = (g) => (g.members || []).map((m) => `${m.name}${m.roles?.length ? ` (${roleNames(m.roles)})` : ''}`);
+      field('Integrantes', list(members(l)), list(members(r)));
     } else {
       field('Nombre', l.name, r.name);
+      field('Grupo', names.group?.(l.groupId) || '—', names.group?.(r.groupId) || '—');
       field('Fecha', l.date || '—', r.date || '—');
       field('Lugar', l.place || '—', r.place || '—');
       const items = (g) => (g.items || []).map((it) => (it.type === 'book' ? `[${names.book(it.bookId)}]` : names.song(it.songId)));
