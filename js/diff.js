@@ -3,7 +3,7 @@
 
 import { serialize, formatDuration } from './chordpro.js';
 import { makeCtx } from './music.js';
-import { roleById, roleNames } from './roles.js';
+import { roleNames, groupRoles } from './roles.js';
 
 /** Diferencia línea a línea (LCS): [{ op: ' ' | '-' | '+', text }]. '-' solo en a, '+' solo en b. */
 export function lineDiff(a, b) {
@@ -49,7 +49,9 @@ const songText = (s) => serialize(s.lines || [], makeCtx(s.lines || [], 0, 'amer
 const tone = (t) => (t ? (t > 0 ? `+${t}` : `−${-t}`) : 'original');
 const list = (xs) => (xs.length ? xs.join(' · ') : '(vacío)');
 const KINDS = { songs: 'Canción', books: 'Cancionero', gigs: 'Bolo', groups: 'Grupo' };
-const voicesText = (v = {}) => list(Object.entries(v).sort().map(([k, ids]) => `${k.replace(/#1$/, '').replace(/^_$/, 'inicio')}: ${ids.map((id) => roleById(id)?.name || id).join('+')}`));
+/** Resumen de un reparto de voces { songId: Voces }: «Canción (principal, 3 trozos)». */
+const voicesText = (map = {}, song) =>
+  list(Object.entries(map).map(([id, c]) => `${song(id)} (${[c.main ? 'principal' : '', `${Object.values(c.marks || {}).flat().length} trozos`].filter(Boolean).join(', ')})`).sort());
 
 /**
  * Qué cambia en una diferencia de diffLibraries (sync.js), para enseñarlo.
@@ -73,7 +75,6 @@ export function describe(d, names) {
       field('Artista', l.artist || '—', r.artist || '—');
       field('Duración', l.duration ? formatDuration(l.duration) : 'estimada', r.duration ? formatDuration(r.duration) : 'estimada');
       field('Tono', tone(l.viewTranspose), tone(r.viewTranspose));
-      field('Voces', voicesText(l.voices), voicesText(r.voices));
       const diff = lineDiff(songText(l), songText(r));
       if (diff.some((o) => o.op !== ' ')) lines = compact(diff);
       else if (JSON.stringify(l.lines) !== JSON.stringify(r.lines)) fields.push({ label: 'Letra', local: 'líneas ocultas o tipos distintos', remote: '' });
@@ -91,8 +92,10 @@ export function describe(d, names) {
       field('Pasillos', l.transitions ? 'sí' : 'no', r.transitions ? 'sí' : 'no');
     } else if (d.collection === 'groups') {
       field('Nombre', l.name, r.name);
-      const members = (g) => (g.members || []).map((m) => `${m.name}${m.roles?.length ? ` (${roleNames(m.roles)})` : ''}`);
+      const members = (g) => (g.members || []).map((m) => `${m.name}${m.roles?.length ? ` (${roleNames(g, m.roles)})` : ''}`);
       field('Integrantes', list(members(l)), list(members(r)));
+      field('Instrumentos y voces', list(groupRoles(l).map((x) => x.name)), list(groupRoles(r).map((x) => x.name)));
+      field('Voces de las canciones', voicesText(l.voices, names.song), voicesText(r.voices, names.song));
     } else {
       field('Nombre', l.name, r.name);
       field('Grupo', names.group?.(l.groupId) || '—', names.group?.(r.groupId) || '—');
@@ -100,6 +103,7 @@ export function describe(d, names) {
       field('Lugar', l.place || '—', r.place || '—');
       const items = (g) => (g.items || []).map((it) => (it.type === 'book' ? `[${names.book(it.bookId)}]` : names.song(it.songId)));
       field('Repertorio', list(items(l)), list(items(r)));
+      field('Voces propias del bolo', voicesText(l.voices, names.song), voicesText(r.voices, names.song));
       field('Pasillos', l.transitions ? 'sí' : 'no', r.transitions ? 'sí' : 'no');
     }
   }
