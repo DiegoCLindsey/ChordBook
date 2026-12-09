@@ -465,7 +465,19 @@ const players = {};
 const playerFor = (src) => (players[src] ||= (src === 'youtube' ? makeYouTube : makeSpotify)(document.getElementById(`sp-host-${src}`)));
 const studyFail = (name) => { const t = document.getElementById('sp-s'); if (t) t.textContent = `No se ha podido cargar ${name} (¿sin conexión?)`; };
 
+// En el móvil, Spotify solo da 30 s. Prueba: el reproductor se carga con anchura de ordenador
+// (SP_WIDE px) y se encoge para caber; con «Sitio de ordenador» en Chrome sí da la canción entera.
+const SP_WIDE = 980;
+function spotifyWide(box) {
+  if (!matchMedia('(pointer: coarse)').matches || typeof ResizeObserver !== 'function') return;
+  box.classList.add('sp-wide');
+  const fit = () => { if (box.clientWidth) box.style.setProperty('--k', String(box.clientWidth / SP_WIDE)); };
+  new ResizeObserver(fit).observe(box);
+  fit();
+}
+
 function makeSpotify(host) {
+  spotifyWide(host.parentElement);
   let ctrl = null;
   let making = null;
   let first = null;
