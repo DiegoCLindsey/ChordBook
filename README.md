@@ -19,14 +19,23 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   las secciones de ese cancionero; las sueltas pueden tener tono y secciones propios en el
   bolo. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
   pasados.
+- **Tono por capas**: la canción tiene su tono; el cancionero puede cambiarlo para sí; y el
+  bolo puede volver a cambiarlo solo para esa actuación (también en canciones que vienen de un
+  cancionero). Por ejemplo: canción en su tono original, en el cancionero +1, en el bolo +2.
+  Cada capa que no se toca hereda la de arriba. Se cambia tocando el tono en la lista del
+  cancionero o del bolo, en la cabecera de cada canción del modo continuo o con − / + en el
+  visor; el diálogo muestra las capas, dónde se guarda el cambio y «Quitar este ajuste» para
+  volver a heredar. En la lista del bolo, «tono del bolo» avisa de los que tienen ajuste propio.
 - **Modo continuo (teleprompter)**: botón azul de la cabecera de cualquier canción. Sigue
   desde esa canción y desde el punto por el que ibas: en un bolo o cancionero, con todo lo
   que viene detrás como una sola hoja larga (cada canción con su número, tono y cancionero;
   tocar la cabecera la abre sola); en una canción suelta, solo ella. Así se puede volver al
   bolo, saltar a otra canción y seguir en continuo desde allí. ▶ hace que avance solo y que
   cada canción pase en lo que dura; − / + ajustan el ritmo en pasos del 10 % (se recuerda
-  en el dispositivo) y tocar la letra o la barra espaciadora pausa y sigue; se para solo al
-  final. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
+  en el dispositivo) y la barra espaciadora pausa y sigue; se para solo al final. Mientras
+  avanza, tocar la hoja en cualquier sitio (cabeceras de sección y botones de tono incluidos)
+  solo pausa: no pliega secciones ni abre nada. Parado, tocar la letra sigue y las cabeceras
+  pliegan como siempre. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
 - **Pasillos** (opcionales): en el menú ⋮ de un cancionero o bolo, «Sugerir pasillos». Al final
   de cada canción aparece cómo enlazarla con la siguiente: las dos tonalidades, el último y el
   primer acorde, y hasta tres propuestas (directo, dominante, ii–V, acorde pivote, subida de
@@ -56,16 +65,21 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   o quitan tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en
   `D/F♯`, `F♯`), *Solo letra* o *Voz*, con su color de subrayador. Cada integrante tiene uno o
   varios roles. Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»; los nuevos
-  toman el del último bolo). Con «Ver como» (en el bolo, el visor y el modo continuo) cada uno
+  toman el del último bolo), y un cancionero también (menú ⋮ → «Grupo…»). Con «Ver como» (en el bolo, el visor y el modo continuo) cada uno
   ve la canción a su manera; quien toca y canta ve sus acordes y su letra subrayada.
-- **Voces**: en un bolo con grupo, «Voces» en el visor abre el subrayador. Se eligen una o
+- **Voces**: en un bolo o cancionero con grupo, «Voces» en el visor abre el subrayador. Se eligen una o
   varias voces (para las partes en las que entra todo el coro) y se toca o arrastra en
   horizontal sobre las palabras para subrayarlas para todas las elegidas (si todas ya las
   tienen, se quitan; también hay goma). Lo que cantan varias voces se ve con una franja de
   cada color. Y se indica la **voz principal**. La voz principal
   ve toda la letra subrayada en su color; las demás, solo lo suyo; con «Todo» se ven las
-  partes de cada voz con un subrayado fino. El reparto es **del grupo** (vale para todos sus
-  bolos) y cada bolo puede tener el suyo con «Solo este bolo» («Grupo» vuelve al del grupo).
+  partes de cada voz con un subrayado fino. El reparto va **por capas**, como el tono: el
+  del **grupo** (vale para todos sus bolos y cancioneros), el del **cancionero** («Cancionero»)
+  y el del **bolo** («Solo este bolo»); cada capa sin reparto propio hereda la de arriba, y
+  volver a una capa más general quita los repartos propios de encima. Un cancionero con grupo
+  tiene además una **voz principal por defecto** (botón en su lista): la usan todas sus
+  canciones, también dentro de un bolo del mismo grupo, salvo las que elijan otra en el
+  visor. «Ninguna» deja una canción sin principal aunque el cancionero tenga una.
   Las marcas van ligadas al texto de cada línea: si se cambia la letra de una línea, esa
   línea pierde sus marcas. Quién eres en cada grupo («Soy yo» en el integrante o «Ver como»)
   es un ajuste de cada dispositivo. Fuera de un bolo con grupo, «Ver como» elige entre
