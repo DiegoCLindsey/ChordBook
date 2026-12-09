@@ -5,6 +5,7 @@ import { dropboxProvider } from './cloud/dropbox.js';
 import { gdriveProvider, loadGoogle } from './cloud/gdrive.js';
 import { firebaseProvider } from './cloud/firebase.js';
 import { SyncEngine } from './sync.js';
+import * as kv from './kv.js';
 
 const LS_META = 'chordbook.sync'; // { provider, rev, dirty, lastSync }
 
@@ -19,10 +20,10 @@ export { loadGoogle };
  * read(): biblioteca local · apply(lib): sustituirla por la fusionada
  * firstSyncFilter(local, remote): qué subir la primera vez (p. ej. sin la canción de ejemplo)
  */
-export function createCloud({ read, apply, firstSyncFilter }) {
+export function createCloud({ read, apply, firstSyncFilter, onConflict }) {
   let meta = {};
-  try { meta = JSON.parse(localStorage.getItem(LS_META)) || {}; } catch { /* nada */ }
-  const saveMeta = () => localStorage.setItem(LS_META, JSON.stringify(meta));
+  try { meta = JSON.parse(kv.get(LS_META)) || {}; } catch { /* nada */ }
+  const saveMeta = () => { kv.set(LS_META, JSON.stringify(meta)).catch(() => {}); };
   let engine = null;
   let status = { state: 'off' };
   const listeners = new Set();
@@ -35,7 +36,7 @@ export function createCloud({ read, apply, firstSyncFilter }) {
     const p = current();
     if (!p || !p.configured || !p.isConnected()) return emit({ state: 'off' });
     engine = new SyncEngine({
-      provider: p, read, apply, firstSyncFilter,
+      provider: p, read, apply, firstSyncFilter, onConflict,
       meta,
       saveMeta: (m) => { meta = { ...m, provider: p.id }; saveMeta(); },
       onStatus: emit,
@@ -48,7 +49,7 @@ export function createCloud({ read, apply, firstSyncFilter }) {
   }
 
   const syncIfStale = () => {
-    if (engine && status.state !== 'syncing' && status.state !== 'auth' && Date.now() - (meta.lastSync || 0) > 20000) {
+    if (engine && !['syncing', 'auth', 'conflict'].includes(status.state) && Date.now() - (meta.lastSync || 0) > 20000) {
       engine.sync().catch(() => {});
     }
   };
@@ -113,5 +114,11 @@ export function createCloud({ read, apply, firstSyncFilter }) {
 
     changed() { engine?.changed(); },
     syncNow() { return engine ? engine.sync() : Promise.resolve(); },
+    /** Conflicto pendiente de elegir ({ remote, rev, conflicts }) o null. */
+    get conflict() { return engine?.conflict || null; },
+    /** Compara con la nube para «Cargar» o «Guardar»: { remote, rev, diffs }. */
+    compare() { if (!engine) throw new Error('No hay ninguna nube conectada.'); return engine.compare(); },
+    /** Aplica lo elegido ({ id: 'local' | 'remote' }) y lo sube. */
+    commit(snapshot, choices) { return engine.commit(snapshot, choices); },
   };
 }

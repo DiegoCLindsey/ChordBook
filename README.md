@@ -68,6 +68,10 @@ acordes se muestran como chips de ese color (en `D/F#` el bajo lleva el suyo).
 
 ChordBook se puede instalar como una app y funciona **sin conexión**: un *service worker*
 guarda en el dispositivo todos los archivos de la app (los datos ya viven en el navegador).
+Los datos se guardan en IndexedDB, no en `localStorage`: este último tiene ~5 MB por
+dominio y se comparte con FinanceApp (mismo `diegoclindsey.github.io`), así que podía decir
+«sin espacio» con muy pocas canciones. Lo que hubiera en `localStorage` se migra solo al
+abrir la app. Con varias pestañas abiertas, un cambio en una se refleja en las demás.
 - **Android / Chrome / Edge**: menú ⋮ → «Instalar app» (o el aviso del navegador).
 - **iPhone / iPad**: en Safari, Compartir → «Añadir a pantalla de inicio» (el menú ⋮ lo
   explica).
@@ -82,6 +86,16 @@ FinanceApp)**, **Dropbox** o **Google Drive** y la biblioteca (canciones y canci
 al abrir la app y cada minuto mientras está abierta. Si se edita en dos dispositivos, se
 fusiona canción a canción y cancionero a cancionero (gana la edición más reciente) y los
 borrados no resucitan. El tema, la notación y el tamaño de letra son de cada dispositivo.
+
+- **Conflictos**: si la misma canción, cancionero o bolo se cambió en los dos sitios desde
+  la última sincronización (o se editó en uno y se borró en otro), no se sube ni se aplica
+  nada: la pantalla avisa «Hay cambios por decidir» y se abre una comparación con las
+  diferencias (campos y líneas de letra, «En este dispositivo» frente a «En la nube») para
+  elegir, elemento a elemento, qué versión queda. Lo que no está en conflicto se fusiona
+  como siempre.
+- **Cargar de la nube / Guardar en la nube**: botones de la misma pantalla para quedarse
+  entera con una de las dos fuentes. Antes de aplicar, muestran las diferencias y dejan
+  conservar la otra versión en lo que se quiera.
 
 - **Google (cuenta de FinanceApp)**: reutiliza el proyecto de Firebase de FinanceApp, sin
   configurar nada. ChordBook está en el mismo dominio (`diegoclindsey.github.io`), que ya

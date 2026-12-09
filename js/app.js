@@ -1,9 +1,11 @@
 import { makeCtx, chordParts, hue, transposeLines, keyLabel, detectKey, spellingFor, noteName, mod12, suggestTransitions, firstChord, lastChord, transposeChord } from './music.js';
 import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration } from './chordpro.js';
 import { load, persist, uid } from './store.js';
+import * as kv from './kv.js';
 import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
 import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
+import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
@@ -38,7 +40,20 @@ if (!state.songs) {
 
 /** Guarda solo en este dispositivo (ajustes como tema, notación o tamaño de letra). */
 function persistLocal() {
-  if (!persist(state)) toast('No se pudo guardar: el almacenamiento del navegador está lleno');
+  persist(state);
+}
+
+// Si una escritura falla se avisa (una vez por sesión y motivo): lo pendiente se reintenta solo.
+{
+  const warned = new Set();
+  kv.onError(({ full, error }) => {
+    const msg = full
+      ? 'No se pudo guardar en este dispositivo: el navegador no deja más espacio a esta web.'
+      : `No se pudo guardar en este dispositivo (${error?.message || error}).`;
+    if (warned.has(msg)) return;
+    warned.add(msg);
+    toast(msg);
+  });
 }
 
 /** Guarda un cambio en los datos: marca como modificados los objetos dados y lo sube a la nube. */
@@ -74,12 +89,34 @@ function applyLibrary(lib) {
   refreshView?.();
 }
 
+// Otra pestaña o ventana de ChordBook (la app instalada y el navegador, por ejemplo) ha
+// guardado: se recargan sus datos para no pisarlos con una copia vieja al guardar aquí.
+kv.onExternalChange((keys) => {
+  if (!keys.includes(kv.LIBRARY_KEY)) return;
+  const fresh = load();
+  if (!fresh.songs) return;
+  const reuse = (current, incoming) => {
+    const byId = new Map(current.map((x) => [x.id, x]));
+    return incoming.map((it) => {
+      const cur = byId.get(it.id);
+      if (!cur) return it;
+      for (const k of Object.keys(cur)) delete cur[k];
+      return Object.assign(cur, it);
+    });
+  };
+  for (const c of COLLECTIONS) state[c] = reuse(state[c] || [], fresh[c] || []);
+  state.deleted = fresh.deleted;
+  Object.assign(state.settings, fresh.settings);
+  refreshView?.();
+});
+
 const cloud = createCloud({
   read: () => libraryOf(state),
   apply: applyLibrary,
   // La primera vez, si la nube ya tiene canciones, no se sube la de ejemplo sin tocar.
   firstSyncFilter: (local, remote) =>
     remote.songs.length ? { ...local, songs: local.songs.filter((s) => !(s.demo && s.updatedAt === s.createdAt)) } : local,
+  onConflict: (c) => offerConflict(c),
 });
 
 // Canciones guardadas antes de limpiar los caracteres invisibles al pegar: con ellos los
@@ -1986,6 +2023,7 @@ function cloudStatusText(s) {
   if (s.state === 'syncing') return 'Sincronizando…';
   if (s.state === 'error') return 'No se pudo sincronizar';
   if (s.state === 'auth') return 'Hay que reconectar';
+  if (s.state === 'conflict') return 'Hay cambios por decidir';
   if (s.state === 'off') return 'Sin conectar';
   return s.lastSync ? `Sincronizado ${timeAgo(s.lastSync)}` : 'Al día';
 }
@@ -2000,6 +2038,138 @@ cloud.onStatus((s) => {
     b.setAttribute('aria-label', `Copia en la nube: ${cloudStatusText(s)}`);
   });
 });
+
+// ---------- Cargar, guardar y conflictos ----------
+
+/** Cómo está un elemento en un lado: «editada hoy a las 12:03», «borrada…», «no la tiene». */
+function sideNote(item, deletedAt, collection) {
+  const fem = collection !== 'gigs' ? 'a' : 'o'; // canción/cancionero → «la»… bolo → «lo»
+  if (item) return `cambiad${fem} ${timeAgo(item.updatedAt)}`;
+  if (deletedAt) return `borrad${fem} ${timeAgo(deletedAt)}`;
+  return 'no existe';
+}
+
+/**
+ * Enseña lo que difiere entre este dispositivo y la nube y deja elegir, elemento a elemento,
+ * con qué versión quedarse. defaults(d) → 'local' | 'remote'. Devuelve { id: lado } o null.
+ */
+function compareDialog({ title, intro, snapshot, diffs, defaults, confirmLabel }) {
+  const remoteLib = snapshot.remote;
+  const find = (col, id) => state[col].find((x) => x.id === id) || remoteLib[col].find((x) => x.id === id);
+  const names = {
+    song: (id) => find('songs', id)?.title || '(canción borrada)',
+    book: (id) => find('books', id)?.name || '(cancionero borrado)',
+  };
+  const order = { songs: 0, books: 1, gigs: 2 };
+  const rows = [...diffs].sort((a, b) => order[a.collection] - order[b.collection]).map((d) => ({ d, info: describeDiff(d, names) }));
+  const choices = Object.fromEntries(rows.map(({ d }) => [d.id, defaults(d)]));
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm cmp-dlg';
+    const lineHtml = (o) => o.op === '…'
+      ? '<div class="dl skip">⋯</div>'
+      : `<div class="dl ${o.op === '-' ? 'here' : o.op === '+' ? 'there' : 'same'}"><span class="dl-tag">${o.op === '-' ? 'Aquí' : o.op === '+' ? 'Nube' : ''}</span>${esc(o.text) || '&nbsp;'}</div>`;
+    dlg.innerHTML = `
+      <h2>${esc(title)}</h2>
+      <p>${intro}</p>
+      <div class="cmp-bulk">
+        <button class="btn sm" type="button" data-all="local">Todo de este dispositivo</button>
+        <button class="btn sm" type="button" data-all="remote">Todo de la nube</button>
+      </div>
+      <ul class="cmp-list">${rows.map(({ d, info }) => `
+        <li class="cmp-item" data-id="${esc(d.id)}">
+          <div class="cmp-head"><span class="badge">${info.kind}</span><b>${esc(info.name)}</b></div>
+          <div class="cmp-sides" role="radiogroup" aria-label="Con qué versión quedarse">
+            <label class="cmp-side"><input type="radio" name="c-${esc(d.id)}" value="local"${choices[d.id] === 'local' ? ' checked' : ''}>
+              <span><b>Este dispositivo</b><small>${esc(sideNote(d.local, d.localDeleted, d.collection))}</small></span></label>
+            <label class="cmp-side"><input type="radio" name="c-${esc(d.id)}" value="remote"${choices[d.id] === 'remote' ? ' checked' : ''}>
+              <span><b>Nube</b><small>${esc(sideNote(d.remote, d.remoteDeleted, d.collection))}</small></span></label>
+          </div>
+          ${info.fields.length ? `<table class="cmp-fields"><thead><tr><th></th><th>Aquí</th><th>Nube</th></tr></thead><tbody>${info.fields.map((f) => `<tr><th>${esc(f.label)}</th><td>${esc(f.local)}</td><td>${esc(f.remote)}</td></tr>`).join('')}</tbody></table>` : ''}
+          ${info.lines ? `<details class="cmp-lines"><summary>Ver cambios en la letra (${info.lines.filter((o) => o.op === '-' || o.op === '+').length} líneas)</summary><div class="cmp-diff">${info.lines.map(lineHtml).join('')}</div></details>` : ''}
+        </li>`).join('')}</ul>
+      <div class="confirm-actions">
+        <button class="btn" type="button" data-r="cancel">Cancelar</button>
+        <button class="btn primary" type="button" data-r="ok">${esc(confirmLabel)}</button>
+      </div>`;
+    document.body.append(dlg);
+    let result = null;
+    dlg.addEventListener('change', (e) => {
+      const inp = e.target.closest('input[type=radio]');
+      if (inp) choices[inp.closest('.cmp-item').dataset.id] = inp.value;
+    });
+    dlg.addEventListener('click', (e) => {
+      const all = e.target.closest('[data-all]');
+      if (all) {
+        for (const id of Object.keys(choices)) choices[id] = all.dataset.all;
+        dlg.querySelectorAll(`input[value=${all.dataset.all}]`).forEach((i) => (i.checked = true));
+        return;
+      }
+      const r = e.target.closest('[data-r]');
+      if (r?.dataset.r === 'ok') { result = { ...choices }; dlg.close(); }
+      else if (r) dlg.close();
+    });
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
+    dlg.showModal();
+  });
+}
+
+const newer = (d) => ((d.local?.updatedAt || d.localDeleted || 0) >= (d.remote?.updatedAt || d.remoteDeleted || 0) ? 'local' : 'remote');
+
+/** Elegir en un conflicto (lo cambiado a la vez aquí y en la nube). */
+async function resolveConflict() {
+  const c = cloud.conflict;
+  if (!c || document.querySelector('dialog.cmp-dlg')) return;
+  const choices = await compareDialog({
+    title: 'Cambios en los dos sitios',
+    intro: `${c.conflicts.length === 1 ? 'Esto se ha cambiado' : 'Estas cosas se han cambiado'} aquí y en la nube desde la última sincronización. Elige con qué versión te quedas; está marcada la más reciente. Lo demás se combina solo.`,
+    snapshot: c,
+    diffs: c.conflicts,
+    defaults: newer,
+    confirmLabel: 'Quedarme con lo elegido',
+  });
+  if (!choices) return;
+  try {
+    await cloud.commit(c, choices);
+    toast('Listo: sincronizado con lo elegido');
+  } catch (e) {
+    toast(e.message || String(e));
+  }
+}
+
+// Un conflicto nuevo se pregunta solo una vez (luego queda en «Copia en la nube»), y nunca
+// en mitad de la edición de una canción.
+let lastConflictKey = '';
+function offerConflict(c) {
+  const key = c.conflicts.map((d) => d.id).sort().join(',');
+  if (key === lastConflictKey) return;
+  if (document.querySelector('dialog[open]') || location.hash.startsWith('#/edit') || location.hash.startsWith('#/new')) return;
+  lastConflictKey = key;
+  resolveConflict();
+}
+
+/** «Cargar» (la nube manda) o «Guardar» (este dispositivo manda), revisando antes las diferencias. */
+async function loadOrSave(side) {
+  const snapshot = await cloud.compare();
+  if (!snapshot.diffs.length) {
+    toast('Este dispositivo y la nube ya tienen lo mismo');
+    return;
+  }
+  const load = side === 'remote';
+  const choices = await compareDialog({
+    title: load ? 'Cargar de la nube' : 'Guardar en la nube',
+    intro: load
+      ? 'Esto es lo que es distinto. Al cargar, este dispositivo se queda con lo de la nube; puedes conservar lo de aquí en lo que quieras.'
+      : 'Esto es lo que es distinto. Al guardar, la nube (y tus otros dispositivos) se quedan con lo de aquí; puedes conservar lo de la nube en lo que quieras.',
+    snapshot,
+    diffs: snapshot.diffs,
+    defaults: () => side,
+    confirmLabel: load ? 'Cargar' : 'Guardar',
+  });
+  if (!choices) return;
+  await cloud.commit(snapshot, choices);
+  toast(load ? 'Cargado de la nube' : 'Guardado en la nube');
+}
 
 const PROVIDER_INFO = {
   firebase: 'Inicia sesión con la misma cuenta de Google que en FinanceApp. Sin configurar nada y sin caducar.',
@@ -2034,9 +2204,16 @@ function showSync() {
           <div class="sync-actions">
             ${s.state === 'auth'
               ? '<button class="btn primary" data-act="reconnect">Reconectar</button>'
-              : `<button class="btn primary" data-act="syncnow"${s.state === 'syncing' ? ' disabled' : ''}>${ICON.sync}<span>Sincronizar ahora</span></button>`}
+              : s.state === 'conflict'
+                ? '<button class="btn primary" data-act="resolve">Elegir qué versión queda</button>'
+                : `<button class="btn primary" data-act="syncnow"${s.state === 'syncing' || busy ? ' disabled' : ''}>${ICON.sync}<span>Sincronizar ahora</span></button>`}
             <button class="btn" data-act="disconnect">Desconectar</button>
           </div>
+          ${s.state === 'auth' ? '' : `<div class="sync-actions sync-manual">
+            <button class="btn" data-act="cload"${s.state === 'syncing' || busy ? ' disabled' : ''}>${ICON.download}<span>Cargar de la nube</span></button>
+            <button class="btn" data-act="csave"${s.state === 'syncing' || busy ? ' disabled' : ''}>${ICON.upload}<span>Guardar en la nube</span></button>
+          </div>
+          <p class="hint small">Normalmente no hace falta: todo se sincroniza solo. «Cargar» y «Guardar» te enseñan antes qué es distinto y eliges con qué te quedas.</p>`}
           <p class="hint">Copia en <b>${esc(p.where)}</b></p>
         </section>`;
     } else {
@@ -2090,7 +2267,15 @@ function showSync() {
         break;
       }
       case 'reconnect': run(() => cloud.reconnect(), 'Reconectado'); break;
-      case 'syncnow': run(() => cloud.syncNow(), 'Sincronizado'); break;
+      case 'syncnow':
+        run(async () => {
+          await cloud.syncNow();
+          if (cloud.status.state === 'conflict') setTimeout(resolveConflict); else toast('Sincronizado');
+        });
+        break;
+      case 'resolve': resolveConflict(); break;
+      case 'cload': run(() => loadOrSave('remote')); break;
+      case 'csave': run(() => loadOrSave('local')); break;
       case 'disconnect':
         confirmDialog({
           title: `¿Desconectar ${cloud.provider.name}?`,

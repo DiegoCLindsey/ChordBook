@@ -63,6 +63,92 @@ const canonical = (lib) =>
   });
 export const sameLibrary = (a, b) => canonical(a) === canonical(b);
 
+// ---------- Diferencias y conflictos ----------
+
+/** JSON con las claves ordenadas: dos objetos iguales dan el mismo texto. */
+function stable(x) {
+  if (Array.isArray(x)) return `[${x.map(stable).join(',')}]`;
+  if (x && typeof x === 'object') return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${stable(x[k])}`).join(',')}}`;
+  return JSON.stringify(x ?? null);
+}
+const content = ({ updatedAt, createdAt, ...rest }) => stable(rest);
+/** ¿Mismo contenido? (las fechas no cuentan) */
+export const sameItem = (a, b) => content(a) === content(b);
+
+/** Versión de cada elemento en una biblioteca: { id: updatedAt }. Es la «base» de la próxima comparación. */
+export function baseOf(lib) {
+  const base = {};
+  for (const c of COLLECTIONS) for (const it of lib[c] || []) base[it.id] = stamp(it);
+  return base;
+}
+
+function index(lib) {
+  const m = new Map();
+  for (const c of COLLECTIONS) for (const it of lib[c] || []) m.set(it.id, { c, it });
+  return m;
+}
+
+/**
+ * Elementos que difieren entre dos bibliotecas:
+ * [{ id, collection, local, remote, localDeleted, remoteDeleted }] (local/remote: el elemento o null;
+ * *Deleted: cuándo se borró en ese lado, si se borró).
+ */
+export function diffLibraries(local, remote) {
+  const L = index(local);
+  const R = index(remote);
+  const out = [];
+  for (const id of new Set([...L.keys(), ...R.keys()])) {
+    const l = L.get(id);
+    const r = R.get(id);
+    if (l && r && sameItem(l.it, r.it)) continue;
+    out.push({
+      id,
+      collection: (l || r).c,
+      local: l?.it || null,
+      remote: r?.it || null,
+      localDeleted: l ? undefined : Number(local.deleted?.[id]) || undefined,
+      remoteDeleted: r ? undefined : Number(remote.deleted?.[id]) || undefined,
+    });
+  }
+  return out;
+}
+
+/**
+ * Conflictos de verdad: lo que cambió en los dos sitios desde la última sincronización
+ * (base) y no quedó igual. Editar en un lado y borrar en el otro también cuenta.
+ */
+export function findConflicts(local, remote, base) {
+  return diffLibraries(local, remote).filter((d) => {
+    const b = Number(base?.[d.id]) || 0;
+    const changedHere = d.local ? stamp(d.local) > b : (d.localDeleted || 0) > b && b > 0;
+    const changedThere = d.remote ? stamp(d.remote) > b : (d.remoteDeleted || 0) > b && b > 0;
+    return changedHere && changedThere;
+  });
+}
+
+/**
+ * Biblioteca final según lo elegido: choices = { id: 'local' | 'remote' }. Lo no elegido se
+ * fusiona como siempre. Lo elegido queda con fecha nueva para que gane en todos los dispositivos.
+ */
+export function applyChoices(local, remote, choices, now = Date.now()) {
+  const merged = mergeLibraries(local, remote, now);
+  const L = index(local);
+  const R = index(remote);
+  for (const [id, side] of Object.entries(choices)) {
+    const l = L.get(id);
+    const r = R.get(id);
+    const c = (l || r)?.c;
+    if (!c) continue;
+    const when = Math.max(now, stamp(l?.it) + 1, stamp(r?.it) + 1, Number(merged.deleted[id]) + 1 || 0);
+    for (const col of COLLECTIONS) merged[col] = merged[col].filter((x) => x.id !== id);
+    delete merged.deleted[id];
+    const chosen = side === 'local' ? l : r;
+    if (chosen) merged[c].push({ ...chosen.it, updatedAt: when });
+    else merged.deleted[id] = when;
+  }
+  return merged;
+}
+
 export class ConflictError extends Error {
   constructor() { super('La copia de la nube ha cambiado mientras se subía.'); this.conflict = true; }
 }
@@ -75,11 +161,13 @@ export class AuthError extends Error {
  *   provider: { download() → { text, rev } | null, upload(text, baseRev) → rev }
  *   read(): biblioteca local · apply(lib): sustituye la local por la fusionada
  *   meta: { rev, dirty, lastSync } persistido con saveMeta(meta)
- *   onStatus({ state: 'idle'|'syncing'|'error'|'auth', message, lastSync })
+ *   onStatus({ state: 'idle'|'syncing'|'error'|'auth'|'conflict', message, lastSync })
+ *   onConflict({ remote, rev, conflicts }): cambios a la vez en los dos sitios; se resuelve con commit()
  */
 export class SyncEngine {
-  constructor({ provider, read, apply, meta, saveMeta, onStatus, firstSyncFilter }) {
-    Object.assign(this, { provider, read, apply, saveMeta, onStatus, firstSyncFilter });
+  constructor({ provider, read, apply, meta, saveMeta, onStatus, onConflict, firstSyncFilter }) {
+    Object.assign(this, { provider, read, apply, saveMeta, onStatus, onConflict, firstSyncFilter });
+    this.conflict = null;
     this.meta = { rev: null, dirty: true, lastSync: 0, ...meta };
     this.changes = 0;
     this.timer = 0;
@@ -117,6 +205,54 @@ export class SyncEngine {
     return this.running;
   }
 
+  /**
+   * Para «Cargar» y «Guardar»: descarga la nube y la compara con lo de aquí.
+   * Devuelve { remote, rev, diffs } (diffs: ver diffLibraries).
+   */
+  async compare() {
+    if (this.running) await this.running.catch(() => {});
+    const remote = await this.provider.download();
+    const remoteLib = remote ? parseLibrary(remote.text) : { deleted: {}, ...Object.fromEntries(COLLECTIONS.map((c) => [c, []])) };
+    return { remote: remoteLib, rev: remote?.rev ?? null, diffs: diffLibraries(this.read(), remoteLib) };
+  }
+
+  /**
+   * Aplica lo elegido (choices = { id: 'local' | 'remote' }) sobre una comparación o un
+   * conflicto, lo guarda aquí y lo sube. Si la nube cambió entretanto, avisa sin perder nada.
+   */
+  async commit(snapshot, choices) {
+    if (this.running) await this.running.catch(() => {});
+    this.setStatus('syncing');
+    try {
+      const result = applyChoices(this.read(), snapshot.remote, choices);
+      this.apply(result);
+      let rev = snapshot.rev;
+      if (!sameLibrary(result, snapshot.remote)) {
+        try {
+          rev = await this.provider.upload(serializeLibrary(result), snapshot.rev);
+        } catch (e) {
+          if (!e.conflict) throw e;
+          // Lo elegido ya está aquí con fecha nueva: la próxima sincronización lo sube.
+          this.meta.dirty = true;
+          this.saveMeta(this.meta);
+          this.schedule(500);
+          throw new Error('La nube cambió mientras elegías. Lo elegido se ha guardado aquí y se subirá enseguida.');
+        }
+      }
+      this.meta.rev = rev;
+      this.meta.base = baseOf(result);
+      this.meta.dirty = false;
+      this.meta.lastSync = Date.now();
+      this.conflict = null;
+      this.saveMeta(this.meta);
+      this.setStatus('idle');
+      return result;
+    } catch (e) {
+      this.setStatus(e.auth ? 'auth' : 'error', e.message || String(e));
+      throw e;
+    }
+  }
+
   async _run() {
     this.setStatus('syncing');
     try {
@@ -131,6 +267,16 @@ export class SyncEngine {
         if (remote) {
           remoteLib = parseLibrary(remote.text);
           if (this.meta.rev == null && this.firstSyncFilter) local = this.firstSyncFilter(local, remoteLib);
+          // Cambios en los dos sitios sobre lo mismo: no se decide solo, se pregunta.
+          const conflicts = this.meta.base && this.meta.rev != null ? findConflicts(local, remoteLib, this.meta.base) : [];
+          if (conflicts.length) {
+            this.conflict = { remote: remoteLib, rev: remote.rev, conflicts };
+            this.setStatus('conflict', conflicts.length === 1
+              ? 'Hay un cambio hecho a la vez aquí y en la nube: elige con cuál te quedas.'
+              : `Hay ${conflicts.length} cambios hechos a la vez aquí y en la nube: elige con cuáles te quedas.`);
+            this.onConflict?.(this.conflict);
+            return;
+          }
           merged = mergeLibraries(local, remoteLib);
           if (!sameLibrary(merged, this.read())) this.apply(merged);
         }
@@ -145,6 +291,8 @@ export class SyncEngine {
           }
         }
         this.meta.rev = rev;
+        this.meta.base = baseOf(merged);
+        this.conflict = null;
         if (this.changes === changesAtStart) this.meta.dirty = false;
         break;
       }

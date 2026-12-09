@@ -1,11 +1,13 @@
-// Persistencia en el navegador (localStorage).
+// Persistencia en el dispositivo (IndexedDB, ver kv.js).
 
-const KEY = 'chordbook.v1';
+import * as kv from './kv.js';
+
+const KEY = kv.LIBRARY_KEY;
 const DEFAULT_SETTINGS = { notation: 'american', accidentals: 'auto', theme: 'auto', fontSize: 20 };
 
 export function load() {
   let data = null;
-  try { data = JSON.parse(localStorage.getItem(KEY)); } catch { /* datos corruptos: empezamos de cero */ }
+  try { data = JSON.parse(kv.get(KEY)); } catch { /* datos corruptos: empezamos de cero */ }
   if (!data || typeof data !== 'object') data = {};
   return {
     songs: Array.isArray(data.songs) ? data.songs : null,
@@ -20,13 +22,11 @@ export function load() {
   };
 }
 
+/** Guarda la biblioteca. Los fallos de escritura llegan por kv.onError. */
 export function persist(state) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-    return true;
-  } catch {
-    return false;
-  }
+  kv.set(KEY, JSON.stringify(state)).catch(() => {});
+  // Copia mínima del tema para pintarlo antes de cargar (index.html); si no cabe, da igual.
+  try { localStorage.setItem(kv.THEME_KEY, state.settings?.theme || 'auto'); } catch { /* sin sitio */ }
 }
 
 export const uid = () =>
