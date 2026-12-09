@@ -292,7 +292,7 @@ const aidBtn = () => `<button class="icon-btn aid-btn" data-act="aid" aria-press
 function toggleAid(chordsMode) {
   state.settings.aid = aidOn() ? '' : chordsMode === 'bass' ? 'bass' : chordsMode === 'none' ? 'audio' : 'guitar';
   persistLocal();
-  document.querySelectorAll('[data-act=aid]').forEach((b) => b.setAttribute('aria-pressed', String(aidOn())));
+  syncPanelBtns();
 }
 
 /**
@@ -311,6 +311,7 @@ function studyPanel() {
       <section class="study" id="study" aria-label="Reproductor">
         <div class="sp-head">
           <button class="icon-btn sm" data-sp="prev" aria-label="Canción anterior">${ICON.back}</button>
+          <button class="icon-btn sp-play" data-sp="toggle" id="sp-play" aria-label="Reproducir">${ICON.play}</button>
           <div class="sp-title"><b id="sp-t"></b><small id="sp-s"></small></div>
           <button class="icon-btn sm" data-sp="next" aria-label="Canción siguiente">${ICON.next}</button>
           <button class="icon-btn sm sp-close" data-sp="close" aria-label="Cerrar el reproductor">${ICON.close}</button>
@@ -318,7 +319,7 @@ function studyPanel() {
         <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}</div>
         <div class="sp-none" id="sp-none" hidden><p class="muted small">Esta canción no tiene enlace de audio.</p><button class="chip-btn" data-sp="link">Añadir enlace</button></div>
         <div class="sp-foot">
-          <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente (las que no tienen enlace se saltan)">Seguir con la siguiente</button>
+          <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente de la lista">Seguir con la siguiente</button>
           <button class="chip-btn" data-sp="marks" id="sp-marks" aria-pressed="false" title="Marcar dónde empieza cada sección en el audio"><span>Secciones</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
           <a class="sp-login small" id="sp-login" href="${SPOTIFY_LOGIN}" target="_blank" rel="noopener" title="Sin sesión de Spotify en este navegador solo suenan unos 30 s">¿Solo 30 s? Inicia sesión</a>
@@ -463,6 +464,7 @@ function makeSpotify(host) {
     },
     play() { ctrl?.play(); },
     pause() { ctrl?.pause(); },
+    toggle() { ctrl?.togglePlay(); },
     seek(t) { ctrl?.seek(t); },
   };
   return p;
@@ -508,6 +510,7 @@ function makeYouTube(host) {
     },
     play() { yp?.playVideo?.(); },
     pause() { yp?.pauseVideo?.(); },
+    toggle() { if (yp?.getPlayerState?.() === 1) yp.pauseVideo(); else yp?.playVideo?.(); },
     seek(t) { yp?.seekTo?.(t, true); },
   };
   return p;
@@ -536,7 +539,7 @@ function studyLoad(song) {
   studyMarks();
   if (!a) {
     if (study.playing) study.ctrl?.pause();
-    if (study.wantPlay) { study.wantPlay = false; studyStep(1, true); } // sin enlace: se salta
+    study.wantPlay = false; // sin enlace: la hoja se queda en ella y el reproductor espera
     return;
   }
   if (study.loaded === a) return studyReady();
@@ -548,11 +551,18 @@ function studyLoad(song) {
   study.pos = 0;
   study.dur = 0;
   study.ended = false;
+  // Un rato después de cambiar de canción aún pueden llegar avisos de la anterior (parada al
+  // final): no son de esta, y tomarlos por su final haría saltar varias canciones seguidas.
+  study.fresh = performance.now() + 3000;
   pl.load(audioId(a));
 }
 
 /** Estado que manda el iframe: al acabar la canción, pasa a la siguiente si se ha pedido. */
 function studyUpdate(d) {
+  if (study.fresh) {
+    if (Number.isFinite(d.position) && d.position >= 3000 && performance.now() < study.fresh) return;
+    study.fresh = 0;
+  }
   const wasPlaying = study.playing;
   const before = studyNow() * 1000; // por dónde iba (contando el tiempo desde el último aviso)
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
@@ -582,9 +592,7 @@ function studyStep(d, play = study.playing) {
   if (!v) return;
   let i = studyIndex();
   if (i < 0) i = v.index;
-  let j = i + d;
-  // Al seguir sola, se salta las canciones sin enlace.
-  if (play && d > 0) while (v.queue[j] && !audioOf(v.queue[j])) j++;
+  const j = i + d; // la siguiente de la lista, tenga o no enlace
   const song = v.queue[j];
   if (!song) return studyHead();
   study.force = song.id;
@@ -609,6 +617,13 @@ function studyHead() {
   head.querySelector('[data-sp=prev]').disabled = i <= 0;
   head.querySelector('[data-sp=next]').disabled = i < 0 || i >= v.queue.length - 1;
   document.querySelector('#study [data-sp=auto]').setAttribute('aria-pressed', String(studyAuto()));
+  const pb = document.getElementById('sp-play');
+  pb.disabled = !audioOf(song);
+  if (pb.dataset.on !== String(study.playing)) {
+    pb.dataset.on = String(study.playing);
+    pb.innerHTML = study.playing ? ICON.pause : ICON.play;
+    pb.setAttribute('aria-label', study.playing ? 'Pausa' : 'Reproducir');
+  }
   const n = song ? groupSections(song.lines).length : 0;
   const m = song ? Object.keys(syncOf(song) || {}).length : 0;
   const mb = document.getElementById('sp-marks');
@@ -632,11 +647,20 @@ function studySync(view, now = false) {
 let studyRefresh = null;
 /** «Escuchar»: el reproductor sin el modo estudio (también en el móvil y en las listas). */
 const listenOn = () => !!state.settings.listen;
-const listenBtn = () => `<button class="icon-btn" data-act="listen" aria-pressed="${listenOn()}" aria-label="Escuchar (Spotify o YouTube)" title="Escuchar">${ICON.headphones}</button>`;
-function toggleListen() {
-  state.settings.listen = !listenOn();
+/** El panel está abierto: con «Escuchar» o, en las canciones (neck) y en pantalla ancha, con el modo estudio. */
+const panelOpen = (neck = false) => listenOn() || (neck && aidOn() && aidWide());
+const listenBtn = (neck = false) => `<button class="icon-btn" data-act="listen"${neck ? ' data-neck="1"' : ''} aria-pressed="${panelOpen(neck)}" aria-label="Escuchar (Spotify o YouTube)" title="Escuchar">${ICON.headphones}</button>`;
+const syncPanelBtns = () => {
+  document.querySelectorAll('[data-act=listen]').forEach((x) => x.setAttribute('aria-pressed', String(panelOpen(!!x.dataset.neck))));
+  document.querySelectorAll('[data-act=aid]').forEach((x) => x.setAttribute('aria-pressed', String(aidOn())));
+};
+/** Los auriculares abren el reproductor o, si el panel está abierto, lo cierran (también el mástil). */
+function toggleListen(neck = false) {
+  const open = panelOpen(neck);
+  state.settings.listen = !open;
+  if (open) state.settings.aid = '';
   persistLocal();
-  document.querySelectorAll('[data-act=listen]').forEach((x) => x.setAttribute('aria-pressed', String(listenOn())));
+  syncPanelBtns();
 }
 /**
  * Muestra u oculta el panel: a la derecha en pantalla ancha, abajo en la estrecha (solo el
@@ -722,6 +746,7 @@ async function studyClick(e) {
   const b = e.target.closest('[data-sp]');
   if (!b) return;
   switch (b.dataset.sp) {
+    case 'toggle': study.ctrl?.toggle(); break;
     case 'prev': studyStep(-1); break;
     case 'next': studyStep(1); break;
     case 'auto': state.settings.studyAuto = !studyAuto(); persistLocal(); studyHead(); break;
@@ -761,7 +786,7 @@ async function studyClick(e) {
       state.settings.listen = false;
       state.settings.aid = '';
       persistLocal();
-      document.querySelectorAll('[data-act=aid], [data-act=listen]').forEach((x) => x.setAttribute('aria-pressed', 'false'));
+      syncPanelBtns();
       studyRefresh?.();
       break;
   }
@@ -948,14 +973,14 @@ function mountAid(sheet, current) {
       </div>`;
   };
   const update = () => { if (!raf) raf = requestAnimationFrame(render); };
-  const onScroll = () => { if (!timer && !raf && aidOn()) timer = setTimeout(update, 150); };
+  const onScroll = () => { if (!timer && !raf && (aidOn() || listenOn())) timer = setTimeout(update, 150); };
   const onClick = async (e) => {
     const b = e.target.closest('[data-aid]');
     if (!b) return;
     const act = b.dataset.aid;
     if (act === 'next') aidVariant.set(b.dataset.k, ((aidVariant.get(b.dataset.k) || 0) + 1) % Number(b.dataset.n));
     else if (act === 'kind') { state.settings.aid = b.dataset.k; persistLocal(); }
-    else if (act === 'off') { state.settings.aid = ''; persistLocal(); document.querySelectorAll('[data-act=aid]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+    else if (act === 'off') { state.settings.aid = ''; persistLocal(); syncPanelBtns(); }
     else if (act === 'preview') preview = !preview;
     else if (act === 'edit') { const cur = current(); if (cur?.song) await scaleDialog(cur.song, cur.ctx); }
     last = '';
@@ -2985,7 +3010,7 @@ function showViewer(id, seq = null, pos = -1) {
         ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en ${esc(ownerLabel(owner))}" title="Secciones de ${esc(ownerLabel(owner))}">${ICON.layers}</button>`
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
       ${seq?.kind === 'gig' ? `<button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>` : ''}
-      <span class="narrow-only">${listenBtn()}</span>
+      <span class="hdr-listen">${listenBtn(true)}</span>
       <span class="theme-wide">${themeBtn()}</span>
       <a class="icon-btn" href="${editHref}" aria-label="Editar canción">${ICON.edit}</a>
       <button class="icon-btn cont-btn" data-act="cont" aria-label="Modo continuo (teleprompter) desde aquí" title="Modo continuo desde aquí">${ICON.scroll}</button>
@@ -3144,7 +3169,7 @@ function showViewer(id, seq = null, pos = -1) {
       case 'treset': setStepOffset(tstep, 0); draw(); break;
       case 'tuner': openTuner(); break;
       case 'aid': toggleAid(viewFor(viewerOf(place).roles).chords); aid.update(true); break;
-      case 'listen': toggleListen(); aid.update(true); break;
+      case 'listen': toggleListen(true); aid.update(true); break;
       case 'notation': toggleNotation(); draw(); break;
       case 'accidentals': cycleAccidentals(); draw(); break;
       case 'fup': font(2); break;
@@ -3250,7 +3275,7 @@ function showContinuous(seq, startAt = 1) {
     <header class="bar">
       <button class="icon-btn" data-act="exit" aria-label="Salir del modo continuo (a la canción que estás leyendo)" title="Salir del modo continuo">${ICON.back}</button>
       <div class="bar-title"><div class="t">${esc(container.name)}</div><div class="s" id="cur"></div></div>
-      <span class="narrow-only">${listenBtn()}</span>
+      <span class="hdr-listen">${listenBtn(true)}</span>
       <button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>
       ${themeBtn()}
     </header>
@@ -3509,7 +3534,7 @@ function showContinuous(seq, startAt = 1) {
       case 'theme': toggleTheme(); break;
       case 'tuner': setPlaying(false); openTuner(); break;
       case 'aid': toggleAid(viewFor(viewerOf(here).roles).chords); aid.update(true); break;
-      case 'listen': toggleListen(); aid.update(true); break;
+      case 'listen': toggleListen(true); aid.update(true); break;
       case 'tone': {
         const st = steps[Number(b.dataset.n)];
         if (st) toneDialog(st, () => sheet.isConnected && keepReading(draw));
