@@ -1,15 +1,18 @@
 // Grupos, roles y voces: qué ve cada integrante en una canción.
 //
+// Canción: { …, voices?: { count?, main, marks } }    las voces de la canción (Voz 1…N), una sola vez
+//   main: número de la voz principal (la melodía) o null; marks: { [claveLínea]: [{ a, b, v }] }:
+//   trozos de letra [a, b) que canta la voz v (número). count: cuántas voces tiene (si se añadieron
+//   sin marcar todavía). claveLínea = «n|texto»: el texto de la línea de letra y cuántas veces
+//   apareció antes (n), para que las marcas sobrevivan a añadir o quitar otras líneas.
 // Grupo: { id, name,
-//   roles: [{ id, name, kind, color? }],            instrumentos y voces del grupo (configurables)
-//   members: [{ id, name, roles: [idRol, …] }],
-//   voices: { [songId]: Voces } }                    reparto de voces del grupo para cada canción
-// Bolo: { …, groupId, voices: { [songId]: Voces } }  ajuste solo para ese bolo (sustituye al del grupo)
-//
-// Voces = { main: idVoz | null, marks: { [claveLínea]: [{ a, b, v }] } }
-//   main: la voz principal (la ve toda subrayada); marks: trozos de letra [a, b) que canta la voz v.
-//   claveLínea = «n|texto»: el texto de la línea de letra y cuántas veces apareció antes (n),
-//   para que las marcas sobrevivan a añadir o quitar otras líneas.
+//   roles: [{ id, name, kind }],                     instrumentos y voces del grupo (configurables)
+//   members: [{ id, name, roles: [idRol, …], voice? }],  voice: su voz habitual (número)
+//   voiceMap?: { [songId]: { [n]: [idIntegrante, …] } } }  quién canta cada Voz n en esa canción
+// Cancionero: { …, groupId?, mainSinger?, voiceMap? }  mainSinger: quien canta la principal por defecto
+// Bolo: { …, groupId?, voiceMap? }
+// Quién canta la Voz n de una canción: lo que diga el bolo; si no, el cancionero (su mapeo o, para la
+// principal, mainSinger); si no, el grupo; si no, los integrantes cuya voz habitual es n.
 
 /** Qué hace cada tipo de rol con la canción. */
 export const KINDS = {
@@ -26,8 +29,7 @@ export const defaultRoles = () => [
   { id: 'guitar', name: 'Guitarra', kind: 'chords' },
   { id: 'bass', name: 'Bajo', kind: 'bass' },
   { id: 'drums', name: 'Batería', kind: 'plain' },
-  { id: 'v1', name: 'Voz 1', kind: 'voice', color: 0 },
-  { id: 'v2', name: 'Voz 2', kind: 'voice', color: 1 },
+  { id: 'voice', name: 'Voz', kind: 'voice' },
 ];
 // Grupos de la versión anterior, sin roles propios: los que había para todos.
 const LEGACY = [
@@ -87,30 +89,73 @@ export function lineKeys(lines) {
   return keys;
 }
 
-export const emptyVoices = () => ({ main: null, marks: {} });
+const MAX_VOICES = 8;
 
-/** Voz principal «ninguna» puesta a propósito (no hereda la del cancionero). */
-export const NO_MAIN = '-';
+/** Las voces de una canción, siempre completas: { count, main, marks }. */
+export function songVoices(song) {
+  const v = song?.voices || {};
+  const marks = v.marks || {};
+  let count = Number.isInteger(v.count) ? v.count : 0;
+  if (Number.isInteger(v.main)) count = Math.max(count, v.main);
+  for (const rs of Object.values(marks)) for (const r of rs) count = Math.max(count, r.v);
+  return { count: Math.min(count, MAX_VOICES), main: Number.isInteger(v.main) ? v.main : null, marks };
+}
+export const voiceName = (n) => `Voz ${n}`;
+/** Color de subrayador de la Voz n (índice de --c0…--c5). */
+export const voiceColor = (n) => (Math.max(1, n) - 1) % PALETTE.length;
+
+const LAYERS = ['gig', 'book', 'main', 'group', 'member'];
+export const LAYER_NAMES = { gig: 'el bolo', book: 'el cancionero', main: 'la principal del cancionero', group: 'el grupo', member: 'su voz habitual' };
 
 /**
- * Reparto de voces que vale para la canción en un sitio { group, book, gig }:
- * el del bolo si lo tiene; si no, el del cancionero (si es del mismo grupo); si no, el del grupo.
- * La voz principal sale del reparto; si no dice nada, la del cancionero por defecto.
- * → { cfg (el guardado, para editar), eff (con la principal efectiva), scope: 'gig' | 'book' | 'group' | null,
- *     def (principal por defecto del cancionero, o null) }
+ * Quién canta cada voz de la canción en un sitio { group, book, gig }:
+ * Map(n → { ids: [idIntegrante], from: 'gig' | 'book' | 'main' | 'group' | 'member' | null }).
  */
-export function voicesFor(song, place = {}) {
+export function singersFor(song, place = {}) {
   const { group, book, gig } = place;
+  const { count, main } = songVoices(song);
+  const members = group?.members || [];
+  const ok = new Set(members.map((m) => m.id));
   const bookOk = !!(book && group && book.groupId === group.id);
-  let cfg = null;
-  let scope = null;
-  if (gig?.voices?.[song.id]) { cfg = gig.voices[song.id]; scope = 'gig'; }
-  else if (bookOk && book.voices?.[song.id]) { cfg = book.voices[song.id]; scope = 'book'; }
-  else if (group?.voices?.[song.id]) { cfg = group.voices[song.id]; scope = 'group'; }
-  cfg ||= emptyVoices();
-  const def = bookOk && book.mainVoice && groupRoles(group).some((r) => r.id === book.mainVoice) ? book.mainVoice : null;
-  const main = cfg.main === NO_MAIN ? null : cfg.main || def;
-  return { cfg, eff: { ...cfg, main }, scope, def };
+  const at = (x, n) => {
+    const ids = x?.voiceMap?.[song.id]?.[n];
+    return Array.isArray(ids) ? ids : null;
+  };
+  const out = new Map();
+  for (let n = 1; n <= count; n++) {
+    let ids = null;
+    let from = null;
+    if ((ids = at(gig, n))) from = 'gig';
+    else if (bookOk && (ids = at(book, n))) from = 'book';
+    else if (bookOk && n === main && ok.has(book.mainSinger)) { ids = [book.mainSinger]; from = 'main'; }
+    else if ((ids = at(group, n))) from = 'group';
+    else {
+      ids = members.filter((m) => m.voice === n).map((m) => m.id);
+      from = ids.length ? 'member' : null;
+    }
+    out.set(n, { ids: ids.filter((id) => ok.has(id)), from });
+  }
+  return out;
+}
+
+/** Voces que canta un integrante en la canción (Set de números). */
+export function voicesOf(song, place, memberId) {
+  const mine = new Set();
+  if (!memberId) return mine;
+  for (const [n, { ids }] of singersFor(song, place)) if (ids.includes(memberId)) mine.add(n);
+  return mine;
+}
+
+/** Pone (ids) o quita (null: vuelve a heredar) quién canta la Voz n de la canción en x (grupo, cancionero o bolo). */
+export function setSingers(x, songId, n, ids) {
+  const map = { ...x.voiceMap };
+  const song = { ...map[songId] };
+  if (ids) song[n] = [...ids];
+  else delete song[n];
+  if (Object.keys(song).length) map[songId] = song;
+  else delete map[songId];
+  if (Object.keys(map).length) x.voiceMap = map;
+  else delete x.voiceMap;
 }
 
 export const rangesFor = (cfg, key) => cfg?.marks?.[key] || [];
@@ -157,18 +202,6 @@ export function paint(cfg, key, text, a, b, v, on) {
 /** ¿Tiene la voz v algo marcado (o es la principal)? */
 export const voiceHasPart = (cfg, v) => cfg.main === v || Object.values(cfg.marks || {}).some((rs) => rs.some((r) => r.v === v));
 
-export const isEmptyVoices = (cfg) => !cfg.main && !Object.keys(cfg.marks || {}).length;
-
-/** Quita de un reparto las voces que ya no existen. */
-export function dropVoice(cfg, v) {
-  const marks = {};
-  for (const [k, rs] of Object.entries(cfg.marks || {})) {
-    const keep = rs.filter((r) => r.v !== v);
-    if (keep.length) marks[k] = keep;
-  }
-  return { main: cfg.main === v ? null : cfg.main, marks };
-}
-
 // ---------- Limpieza de lo importado o de la nube ----------
 
 const str = (x, d) => (typeof x === 'string' && x ? x : d);
@@ -192,29 +225,97 @@ export function sanitizeMembers(list, roles) {
       id: str(m.id, Math.random().toString(36).slice(2)),
       name: String(m.name || 'Integrante'),
       roles: [...new Set((Array.isArray(m.roles) ? m.roles : []).filter((id) => ok.has(id)))],
+      ...(isVoice(m.voice) ? { voice: m.voice } : {}),
     }));
 }
 
-export function sanitizeVoices(cfg) {
-  const out = emptyVoices();
-  if (!cfg || typeof cfg !== 'object') return out;
-  if (typeof cfg.main === 'string' && cfg.main) out.main = cfg.main;
-  for (const [k, rs] of Object.entries(cfg.marks && typeof cfg.marks === 'object' ? cfg.marks : {})) {
+const isVoice = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_VOICES;
+
+/** Voces de una canción, limpias (o undefined si no tiene). */
+export function sanitizeSongVoices(v) {
+  if (!v || typeof v !== 'object') return undefined;
+  const marks = {};
+  for (const [k, rs] of Object.entries(v.marks && typeof v.marks === 'object' ? v.marks : {})) {
     const clean = (Array.isArray(rs) ? rs : [])
-      .filter((r) => r && Number.isInteger(r.a) && Number.isInteger(r.b) && r.b > r.a && r.a >= 0 && typeof r.v === 'string')
+      .filter((r) => r && Number.isInteger(r.a) && Number.isInteger(r.b) && r.b > r.a && r.a >= 0 && isVoice(r.v))
       .map((r) => ({ a: r.a, b: r.b, v: r.v }));
-    if (clean.length) out.marks[k] = clean;
+    if (clean.length) marks[k] = clean;
   }
-  return out;
+  const out = { main: isVoice(v.main) ? v.main : null, marks };
+  if (isVoice(v.count)) out.count = v.count;
+  return out.main || out.count || Object.keys(marks).length ? out : undefined;
 }
 
-/** { songId: Voces } limpio. En un bolo se guardan también los vacíos (quitan las voces del grupo). */
-export function sanitizeVoiceMap(map, keepEmpty = false) {
+/** { songId: { n: [idIntegrante] } } limpio (o undefined si queda vacío). */
+export function sanitizeVoiceMap(map) {
+  if (!map || typeof map !== 'object') return undefined;
   const out = {};
-  if (!map || typeof map !== 'object') return out;
-  for (const [id, cfg] of Object.entries(map)) {
-    const c = sanitizeVoices(cfg);
-    if (keepEmpty || !isEmptyVoices(c)) out[id] = c;
+  for (const [id, slots] of Object.entries(map)) {
+    if (!slots || typeof slots !== 'object') continue;
+    const clean = {};
+    for (const [n, ids] of Object.entries(slots)) {
+      if (isVoice(Number(n)) && Array.isArray(ids)) clean[n] = [...new Set(ids.filter((x) => typeof x === 'string' && x))];
+    }
+    if (Object.keys(clean).length) out[id] = clean;
   }
-  return out;
+  return Object.keys(out).length ? out : undefined;
+}
+
+// ---------- Datos de la versión anterior ----------
+// Antes el subrayado iba por grupo/cancionero/bolo con las voces del grupo (rol «Voz 1», «Voz 2»…)
+// en `voices`, y el cancionero tenía `mainVoice` (un rol). Ahora el subrayado es de la canción (Voz n,
+// según el orden de las voces del grupo) y cada integrante tiene su voz habitual.
+
+const legacyCfg = (cfg) => !!cfg && typeof cfg === 'object'
+  && (typeof cfg.main === 'string' || Object.values(cfg.marks || {}).some((rs) => Array.isArray(rs) && rs.some((r) => typeof r?.v === 'string')));
+
+/** Pasa lo de la versión anterior al modelo nuevo. Cambia lib; devuelve el Set de lo cambiado. */
+export function migrateVoices(lib) {
+  const changed = new Set();
+  const songs = new Map((lib.songs || []).map((s) => [s.id, s]));
+  const groups = new Map((lib.groups || []).map((g) => [g.id, g]));
+  const slotIn = (g) => {
+    const ids = groupVoices(g).map((r) => r.id);
+    return (id) => ids.indexOf(id) + 1 || null;
+  };
+  const toSong = (songId, cfg, slot) => {
+    const song = songs.get(songId);
+    if (!song || song.voices || !legacyCfg(cfg)) return;
+    const marks = {};
+    for (const [k, rs] of Object.entries(cfg.marks || {})) {
+      const list = (Array.isArray(rs) ? rs : []).map((r) => ({ a: r.a, b: r.b, v: slot(r.v) })).filter((r) => r.v && Number.isInteger(r.a) && r.b > r.a);
+      if (list.length) marks[k] = list;
+    }
+    const main = typeof cfg.main === 'string' ? slot(cfg.main) : null;
+    if (!main && !Object.keys(marks).length) return;
+    song.voices = { main, marks };
+    changed.add(song);
+  };
+  for (const g of groups.values()) {
+    if (g.voiceModel === 2) continue;
+    const slot = slotIn(g);
+    for (const m of g.members || []) {
+      const n = (m.roles || []).map(slot).find(Boolean);
+      if (m.voice == null && n) m.voice = n;
+    }
+    for (const [sid, cfg] of Object.entries(g.voices && typeof g.voices === 'object' ? g.voices : {})) toSong(sid, cfg, slot);
+    delete g.voices;
+    g.voiceModel = 2;
+    changed.add(g);
+  }
+  for (const x of [...(lib.books || []), ...(lib.gigs || [])]) {
+    const g = groups.get(x.groupId);
+    if (x.voices) {
+      if (g) for (const [sid, cfg] of Object.entries(x.voices)) toSong(sid, cfg, slotIn(g));
+      delete x.voices;
+      changed.add(x);
+    }
+    if (x.mainVoice) {
+      const m = g?.members?.find((mm) => mm.roles?.includes(x.mainVoice));
+      if (m && !x.mainSinger) x.mainSinger = m.id;
+      delete x.mainVoice;
+      changed.add(x);
+    }
+  }
+  return changed;
 }
