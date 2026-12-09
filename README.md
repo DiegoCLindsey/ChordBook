@@ -58,9 +58,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   varios roles. Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»; los nuevos
   toman el del último bolo). Con «Ver como» (en el bolo, el visor y el modo continuo) cada uno
   ve la canción a su manera; quien toca y canta ve sus acordes y su letra subrayada.
-- **Voces**: en un bolo con grupo, «Voces» en el visor abre el subrayador. Se elige una voz y
-  se toca o arrastra en horizontal sobre las palabras para subrayarlas (tocar lo ya
-  subrayado lo borra; también hay goma), y se indica la **voz principal**. La voz principal
+- **Voces**: en un bolo con grupo, «Voces» en el visor abre el subrayador. Se eligen una o
+  varias voces (para las partes en las que entra todo el coro) y se toca o arrastra en
+  horizontal sobre las palabras para subrayarlas para todas las elegidas (si todas ya las
+  tienen, se quitan; también hay goma). Lo que cantan varias voces se ve con una franja de
+  cada color. Y se indica la **voz principal**. La voz principal
   ve toda la letra subrayada en su color; las demás, solo lo suyo; con «Todo» se ven las
   partes de cada voz con un subrayado fino. El reparto es **del grupo** (vale para todos sus
   bolos) y cada bolo puede tener el suyo con «Solo este bolo» («Grupo» vuelve al del grupo).
