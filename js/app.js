@@ -2047,7 +2047,7 @@ function showSync() {
           const checking = id === 'firebase' && !firebaseChecked;
           const note = checking ? 'Comprobando…'
             : pr.configured ? PROVIDER_INFO[id]
-            : id === 'firebase' ? 'No disponible: no se encontró la configuración de FinanceApp.'
+            : id === 'firebase' ? 'No se encontró la configuración de FinanceApp. Ábrela una vez en este navegador, inicia sesión y vuelve aquí.'
             : 'No disponible todavía: falta registrar la app (ver README).';
           return `<button class="provider" data-act="connect" data-id="${id}"${pr.configured && !busy ? '' : ' disabled'}>
               <span class="book-icon">${ICON.cloud}</span>

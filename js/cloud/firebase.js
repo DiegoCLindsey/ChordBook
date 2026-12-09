@@ -13,6 +13,7 @@ import { AuthError, ConflictError } from '../sync.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.0';
 const FINANCEAPP_CONFIG = '/financeapp/firebase/firebase-config.js';
+const FINANCEAPP_STORED = 'financeapp_fbx_config'; // clave de localStorage de FinanceApp (mismo dominio)
 const APP_NAME = 'chordbook'; // sesión propia: salir aquí no cierra FinanceApp
 const DOC = 'chordbook';
 const PART_CHARS = 300_000; // < 1 MiB por documento aunque haya muchos acentos
@@ -27,13 +28,21 @@ function loadScript(src) {
   });
 }
 
+const usable = (cfg) => (cfg?.apiKey && cfg.projectId && !/VALUE|\.\.\./.test(cfg.apiKey) ? cfg : null);
+
+/** Configuración que FinanceApp guarda en este navegador cuando se introduce a mano en su pantalla. */
+function storedByFinanceApp() {
+  try { return usable(JSON.parse(localStorage.getItem(FINANCEAPP_STORED))); } catch { return null; }
+}
+
+// Por orden: la fijada en cloud-config.js, la que publica el despliegue de FinanceApp
+// (si se construyó con los secrets de Firebase) y la que FinanceApp guardó en este navegador.
 async function findConfig() {
-  if (CLOUD_CONFIG.firebase?.apiKey) return CLOUD_CONFIG.firebase;
+  if (usable(CLOUD_CONFIG.firebase)) return CLOUD_CONFIG.firebase;
   if (!window.FIREBASE_CONFIG) {
-    try { await loadScript(FINANCEAPP_CONFIG); } catch { return null; }
+    try { await loadScript(FINANCEAPP_CONFIG); } catch { /* sin secrets no se publica */ }
   }
-  const cfg = window.FIREBASE_CONFIG;
-  return cfg?.apiKey && !/VALUE|\.\.\./.test(cfg.apiKey) ? cfg : null;
+  return usable(window.FIREBASE_CONFIG) || storedByFinanceApp();
 }
 
 function denied(e) {
@@ -54,7 +63,7 @@ export function firebaseProvider() {
   function prepare() {
     ready ||= (async () => {
       const cfg = await findConfig();
-      if (!cfg) return false;
+      if (!cfg) { ready = null; return false; } // se reintenta: puede que FinanceApp se configure luego
       if (!window.firebase?.firestore) {
         await loadScript(`${SDK}/firebase-app-compat.js`);
         await Promise.all([loadScript(`${SDK}/firebase-auth-compat.js`), loadScript(`${SDK}/firebase-firestore-compat.js`)]);

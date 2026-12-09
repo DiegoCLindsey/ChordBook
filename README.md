@@ -85,8 +85,11 @@ borrados no resucitan. El tema, la notación y el tamaño de letra son de cada d
 
 - **Google (cuenta de FinanceApp)**: reutiliza el proyecto de Firebase de FinanceApp, sin
   configurar nada. ChordBook está en el mismo dominio (`diegoclindsey.github.io`), que ya
-  está autorizado en ese proyecto, y lee la configuración pública que publica el despliegue
-  de FinanceApp (`/financeapp/firebase/firebase-config.js`). Guarda en
+  está autorizado en ese proyecto, y lee la configuración pública de FinanceApp: la que
+  publica su despliegue (`/financeapp/firebase/firebase-config.js`, solo si se construye con
+  los *secrets* de Firebase) o, si no, la que FinanceApp guarda en el navegador cuando se
+  introduce a mano en su pantalla (`localStorage`, mismo dominio). En ese caso basta con
+  haber abierto FinanceApp una vez en ese navegador. Guarda en
   `users/{uid}/data/chordbook` (troceado en `chordbook_part_N` si pasa de ~300 KB), que las
   reglas de Firestore de FinanceApp ya permiten a las cuentas de su lista blanca. Las
   subidas son transacciones con comprobación de revisión. La sesión no caduca.
