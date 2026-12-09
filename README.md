@@ -93,9 +93,21 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   entre acordes, notas del bajo o solo letra. Lo marcado con la versión anterior (por grupo,
   cancionero o bolo) pasa solo a las canciones, y cada integrante toma como voz habitual la
   que tenía.
-- **Ayuda de mástil** (pantallas de 900 px o más: tablet, tablet en horizontal, ordenador):
-  el botón del mástil, en la barra inferior del visor y del modo continuo, abre un panel a la
-  derecha. Se activa en cada dispositivo y se elige **Guitarra** o **Bajo**. Con guitarra
+- **Modo estudio** (pantallas de 900 px o más: tablet, tablet en horizontal, ordenador): el
+  botón del mástil, en la barra inferior del visor y del modo continuo, abre un panel a la
+  derecha con la canción en **Spotify** arriba y la **ayuda de mástil** debajo. Se activa en
+  cada dispositivo y se elige **Guitarra**, **Bajo** o **Solo audio** (quien solo ve la letra
+  empieza en este).
+  - **Spotify**: cada canción puede llevar su enlace (en Spotify: Compartir → Copiar enlace),
+    puesto en el editor o desde el propio panel («Añadir enlace»). El reproductor carga la
+    canción que hay en pantalla y, con «Seguir con la siguiente», al acabar pasa sola a la
+    siguiente del bolo o cancionero (saltando las que no tienen enlace) y la hoja va con
+    ella: en el visor cambia de canción y en el modo continuo baja hasta ella. Mientras
+    suena se puede leer otra canción sin cortar la música; las flechas del reproductor
+    llevan la hoja a la anterior o la siguiente. Usa la sesión de Spotify del navegador: sin
+    ella, Spotify solo deja oír unos 30 s («¿Solo 30 s? Inicia sesión»). Al salir de las
+    canciones, la música para.
+  - **Ayuda de mástil**: con guitarra
   muestra un diagrama de cada acorde visible en pantalla; al tocarlo pasa a otra posición
   (abierta, cejilla, más arriba en el mástil…). Los acordes repetidos salen una sola vez. Con bajo,
   un solo mástil con las notas de todos los acordes a la vista, cada una con el color que

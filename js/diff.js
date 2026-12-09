@@ -81,6 +81,7 @@ export function describe(d, names) {
       field('Voces', songVoicesText(l.voices), songVoicesText(r.voices));
       const scale = (x) => (x.scale ? `${SCALES[x.scale.type]?.name || x.scale.type}${Number.isInteger(x.scale.root) ? ` (${x.scale.root})` : ''}` : 'por defecto');
       field('Escala', scale(l), scale(r));
+      field('Spotify', l.spotify ? 'con enlace' : '—', r.spotify ? (r.spotify === l.spotify ? 'con enlace' : 'otro enlace') : '—');
       const diff = lineDiff(songText(l), songText(r));
       if (diff.some((o) => o.op !== ' ')) lines = compact(diff);
       else if (JSON.stringify(l.lines) !== JSON.stringify(r.lines)) fields.push({ label: 'Letra', local: 'líneas ocultas o tipos distintos', remote: '' });
