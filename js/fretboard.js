@@ -218,14 +218,14 @@ export function chordSvg(v, { color = 'currentColor' } = {}) {
  * diagrama de acorde largo (cuerda grave a la izquierda, trastes hacia abajo).
  * notes: Map(pc → 'root' | 'tone'); frets: último traste; names(pc) → texto o ''.
  */
-export function neckSvg(tuning, notes, { frets = 12, names = () => '', vertical = false } = {}) {
+export function neckSvg(tuning, notes, { frets = 12, names = () => '', vertical = false, hue = null } = {}) {
   const n = tuning.length;
   const a0 = 22; // a lo largo del mástil (trastes)
   const da = vertical ? 30 : 30;
   const b0 = vertical ? 14 : 12; // a lo ancho (cuerdas)
-  const db = vertical ? 30 : 18;
+  const db = vertical ? 30 : 22;
   const L = a0 + da * frets + 10;
-  const A = b0 + db * (n - 1) + (vertical ? 30 : 24);
+  const A = b0 + db * (n - 1) + (vertical ? 30 : 22);
   const [W, H] = vertical ? [A, L] : [L, A];
   const xy = (a, b) => (vertical ? [b, a] : [a, b]);
   const line = (a1, b1, a2, b2, cls) => { const [x1, y1] = xy(a1, b1); const [x2, y2] = xy(a2, b2); return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="${cls}"/>`; };
@@ -233,10 +233,14 @@ export function neckSvg(tuning, notes, { frets = 12, names = () => '', vertical 
   { const [x, y] = xy(a0 - 3, b0 - 2); const [w, h] = vertical ? [db * (n - 1) + 4, 4] : [4, db * (n - 1) + 4]; parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" class="nut"/>`); }
   for (let f = 1; f <= frets; f++) parts.push(line(a0 + f * da, b0, a0 + f * da, b0 + db * (n - 1), 'fret'));
   for (let s = 0; s < n; s++) parts.push(line(a0, b0 + s * db, a0 + frets * da, b0 + s * db, 'string'));
-  const inlay = (f, d = 0) => { const [x, y] = xy(a0 + (f - 0.5) * da, A - 8 + d); return `<circle cx="${x + (vertical ? 0 : 0)}" cy="${y}" r="2.4" class="inlay"/>`; };
-  if (!vertical) for (const f of [3, 5, 7, 9, 15, 17]) if (f <= frets) parts.push(inlay(f));
-  if (frets >= 12 && !vertical) { const [x, y] = xy(a0 + 11.5 * da, A - 8); parts.push(vertical ? `<circle cx="${x}" cy="${y - 5}" r="2.4" class="inlay"/><circle cx="${x}" cy="${y + 5}" r="2.4" class="inlay"/>` : `<circle cx="${x - 5}" cy="${y}" r="2.4" class="inlay"/><circle cx="${x + 5}" cy="${y}" r="2.4" class="inlay"/>`); }
-  if (vertical) for (const f of [3, 5, 7, 9, 12, 15]) if (f <= frets) { const [, y] = xy(a0 + (f - 0.5) * da, 0); parts.push(`<text x="${W - 2}" y="${y + 3.5}" class="fr-num end">${f}</text>`); }
+  // Número de cada traste (en vertical, a la derecha; en horizontal, debajo). Los de las marcas, resaltados.
+  const marks = new Set([3, 5, 7, 9, 12, 15, 17]);
+  for (let f = 1; f <= frets; f++) {
+    const a = a0 + (f - 0.5) * da;
+    parts.push(vertical
+      ? `<text x="${W - 2}" y="${a + 3.5}" class="fr-num end${marks.has(f) ? ' mk' : ''}">${f}</text>`
+      : `<text x="${a}" y="${A - 4}" class="fr-num mid${marks.has(f) ? ' mk' : ''}">${f}</text>`);
+  }
   for (let s = 0; s < n; s++) {
     // En horizontal, arriba la más aguda; en vertical, a la izquierda la más grave.
     const open = vertical ? tuning[s] : tuning[n - 1 - s];
@@ -245,7 +249,8 @@ export function neckSvg(tuning, notes, { frets = 12, names = () => '', vertical 
       const kind = notes.get(pc);
       if (!kind) continue;
       const [x, y] = xy(f === 0 ? a0 - 12 : a0 + (f - 0.5) * da, b0 + s * db);
-      parts.push(`<g class="nt ${kind}"><circle cx="${x}" cy="${y}" r="${vertical ? 11 : 7.5}"/>${names(pc) ? `<text x="${x}" y="${y + (vertical ? 3.8 : 3.2)}">${esc(names(pc))}</text>` : ''}</g>`);
+      const h = hue ? ` hued" style="--h:${hue(pc)}` : '';
+      parts.push(`<g class="nt ${kind}${h}"><circle cx="${x}" cy="${y}" r="${vertical ? 11 : 9}"/>${names(pc) ? `<text x="${x}" y="${y + (vertical ? 3.8 : 3.4)}">${esc(names(pc))}</text>` : ''}</g>`);
     }
   }
   return `<svg class="neck-svg${vertical ? ' vertical' : ''}" viewBox="0 0 ${W} ${H}" role="img">${parts.join('')}</svg>`;

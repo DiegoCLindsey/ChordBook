@@ -859,3 +859,18 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .neck-svg.vertical .fr-num { font-size: 11px; }
 .chord-svg, .neck-svg { stroke: none; fill: none; stroke-width: 1; }
 .chord-svg text, .neck-svg text { stroke: none; font-family: inherit; }
+/* Bajo: un mástil con las notas de los acordes a la vista, con los colores de la partitura. */
+.aid-bass { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+.aid-legend { display: flex; flex-wrap: wrap; gap: 0.3rem; justify-content: center; margin: 0; }
+.aid-legend b {
+  padding: 0.05em 0.4em; border-radius: 0.4em; font-size: 1rem;
+  background: oklch(var(--chip-bg-l) var(--chip-bg-c) var(--h));
+  color: oklch(var(--chip-fg-l) var(--chip-fg-c) var(--h));
+}
+.neck-svg .fr-num.mid { text-anchor: middle; }
+.neck-svg .fr-num.mk { fill: var(--text); font-weight: 700; }
+.neck-svg .nt.hued circle { fill: oklch(var(--chip-bg-l) var(--chip-bg-c) var(--h)); stroke: oklch(var(--chip-fg-l) var(--chip-fg-c) var(--h)); stroke-width: 1.6; }
+.neck-svg .nt.hued text { fill: oklch(var(--chip-fg-l) var(--chip-fg-c) var(--h)); }
+.neck-svg .nt.hued.tone circle { fill: var(--surface); stroke-dasharray: 2.5 2; }
+.neck-svg .nt text { font-size: 9px; }
+.neck-svg.vertical .nt text { font-size: 11px; }

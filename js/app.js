@@ -349,24 +349,33 @@ function mountAid(aside, sheet, current) {
     for (const c of sheet.querySelectorAll('.chip[data-cr]')) {
       const r = c.getBoundingClientRect();
       if (r.bottom < top || r.top > bottom || !r.height) continue;
-      const k = chipKey(c);
-      if (!seen.has(k)) seen.set(k, { key: k, name: c.textContent, chord: { root: Number(c.dataset.cr), suffix: c.dataset.cs, bass: c.dataset.cb === '' ? null : Number(c.dataset.cb) } });
+      // Un acorde que se repite (o que se escribe distinto pero se ve igual) sale una vez.
+      const name = c.textContent.trim();
+      if (!seen.has(name)) seen.set(name, { key: chipKey(c), name, chord: { root: Number(c.dataset.cr), suffix: c.dataset.cs, bass: c.dataset.cb === '' ? null : Number(c.dataset.cb) } });
       if (seen.size >= 12) break;
     }
     return [...seen.values()];
   };
-  const card = (it, kind) => {
-    const vk = `${kind}:${it.key}`;
-    if (kind === 'guitar') {
-      const vs = guitarVoicings(it.chord);
-      if (!vs.length) return `<div class="aid-card none"><b>${esc(it.name)}</b><small>sin posición</small></div>`;
-      const i = (aidVariant.get(vk) || 0) % vs.length;
-      return `<button class="aid-card" data-aid="next" data-k="${esc(vk)}" data-n="${vs.length}" title="Otra posición">
-        <b style="--h:${hue(it.chord.root)}">${esc(it.name)}</b>${chordSvg(vs[i])}<small>${i + 1}/${vs.length}</small></button>`;
-    }
-    const i = (aidVariant.get(vk) || 0) % BASS_VARIANTS.length;
-    return `<button class="aid-card wide" data-aid="next" data-k="${esc(vk)}" data-n="${BASS_VARIANTS.length}" title="Cambiar: nota, nota y quinta o arpegio">
-      <b style="--h:${hue(it.chord.bass ?? it.chord.root)}">${esc(it.name)}</b>${neckSvg(BASS, bassNotes(it.chord, i), { frets: 12 })}<small>${BASS_VARIANTS[i]}</small></button>`;
+  /** Guitarra: un diagrama por acorde; tocarlo pasa a otra posición. */
+  const card = (it) => {
+    const vk = `guitar:${it.key}`;
+    const vs = guitarVoicings(it.chord);
+    if (!vs.length) return `<div class="aid-card none"><b>${esc(it.name)}</b><small>sin posición</small></div>`;
+    const i = (aidVariant.get(vk) || 0) % vs.length;
+    return `<button class="aid-card" data-aid="next" data-k="${esc(vk)}" data-n="${vs.length}" title="Otra posición">
+      <b style="--h:${hue(it.chord.root)}">${esc(it.name)}</b>${chordSvg(vs[i])}<small>${i + 1}/${vs.length}</small></button>`;
+  };
+  /** Bajo: un solo mástil con las notas de todos los acordes a la vista, del color de la partitura. */
+  const bassNeck = (items, ctx) => {
+    const v = (aidVariant.get('bass') || 0) % BASS_VARIANTS.length;
+    const notes = new Map();
+    for (const it of items) for (const [pc, k] of bassNotes(it.chord, v)) if (notes.get(pc) !== 'root') notes.set(pc, k);
+    const pretty = { ...ctx, pretty: true };
+    return `<div class="aid-bass">
+      <p class="aid-legend">${items.map((it) => `<b style="--h:${hue(it.chord.bass ?? it.chord.root)}">${esc(it.name)}</b>`).join('')}</p>
+      ${neckSvg(BASS, notes, { frets: 12, vertical: true, hue, names: (pc) => noteName(pc, pretty) })}
+      <button class="chip-btn" data-aid="next" data-k="bass" data-n="${BASS_VARIANTS.length}" title="Cambiar: nota, nota y quinta o arpegio">${BASS_VARIANTS[v]}</button>
+    </div>`;
   };
   const render = () => {
     raf = 0;
@@ -390,7 +399,7 @@ function mountAid(aside, sheet, current) {
       ? `<div class="aid-scale"><p class="aid-title">${solo ? 'Instrumental · ' : ''}<b>${esc(scaleName)}</b></p>
           ${neckSvg(kind === 'bass' ? BASS : GUITAR, scaleNotes(scale.root, scale.type), { frets: 15, vertical: true, names: (pc) => noteName(pc, { ...cur.ctx, pretty: true }) })}</div>`
       : items.length
-        ? `<div class="aid-cards">${items.map((it) => card(it, kind)).join('')}</div>`
+        ? (kind === 'bass' ? bassNeck(items, cur.ctx) : `<div class="aid-cards">${items.map(card).join('')}</div>`)
         : '<p class="aid-empty muted">No hay acordes a la vista.</p>';
     aside.innerHTML = `
       <div class="aid-head">

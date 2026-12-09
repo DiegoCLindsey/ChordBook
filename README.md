@@ -97,8 +97,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   el botón del mástil, en la barra inferior del visor y del modo continuo, abre un panel a la
   derecha. Se activa en cada dispositivo y se elige **Guitarra** o **Bajo**. Con guitarra
   muestra un diagrama de cada acorde visible en pantalla; al tocarlo pasa a otra posición
-  (abierta, cejilla, más arriba en el mástil…). Con bajo, el mástil con las notas del acorde,
-  con tres variantes: *Nota*, *Nota y quinta* y *Arpegio*. El panel sigue al desplazamiento y
+  (abierta, cejilla, más arriba en el mástil…). Los acordes repetidos salen una sola vez. Con bajo,
+  un solo mástil con las notas de todos los acordes a la vista, cada una con el color que
+  tiene en la partitura, y tres variantes: *Nota*, *Nota y quinta* y *Arpegio*. Los mástiles
+  llevan el número de cada traste. El panel sigue al desplazamiento y
   a la transposición. En las **pausas instrumentales** del modo continuo, quien usa la ayuda
   de guitarra ve la **escala** sobre el mástil en lugar de los acordes; «Escala» la enseña en
   cualquier momento. La escala es **de la canción**: por defecto, la pentatónica de su tono
