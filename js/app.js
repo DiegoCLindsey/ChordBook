@@ -1,5 +1,5 @@
 import { makeCtx, chordParts, hue, transposeLines, keyLabel, detectKey, spellingFor, noteName, mod12, suggestTransitions, firstChord, lastChord, transposeChord } from './music.js';
-import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration } from './chordpro.js';
+import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration, splitPause } from './chordpro.js';
 import { load, persist, uid } from './store.js';
 import * as kv from './kv.js';
 import { ICON } from './icons.js';
@@ -381,11 +381,19 @@ const visibleLines = (lines, overrides) =>
  * Duración de una canción tal como se ve: { sec, est }. Si tiene duración puesta se usa esa
  * (ajustada en proporción si el cancionero o bolo oculta secciones); si no, se estima por la letra.
  */
+/** Segundos de instrumental (secciones con pausa) que se ven con estas secciones. */
+const pausesOf = (lines, overrides) => groupSections(lines).filter((g) => g.pause && !sectionHidden(g, overrides)).reduce((n, g) => n + g.pause, 0);
+const estimateWithPauses = (lines, overrides) => {
+  const t = estimateDuration(visibleLines(lines, overrides));
+  const p = pausesOf(lines, overrides);
+  return p ? Math.round((t + p) / 5) * 5 : t;
+};
+
 function songDuration(song, overrides) {
-  const shown = estimateDuration(visibleLines(song.lines, overrides));
+  const shown = estimateWithPauses(song.lines, overrides);
   if (!(song.duration > 0)) return { sec: shown, est: true };
   if (!overrides || !Object.keys(overrides).length) return { sec: song.duration, est: false };
-  const full = estimateDuration(visibleLines(song.lines));
+  const full = estimateWithPauses(song.lines);
   if (!full || shown === full) return { sec: song.duration, est: false };
   return { sec: Math.round((song.duration * shown) / full / 5) * 5, est: true };
 }
@@ -417,8 +425,9 @@ function renderSheet(lines, ctx, collapsed, view = {}) {
         ? `<button class="icon-btn sm sec-vis" data-act="secvis" data-key="${esc(g.key)}" aria-pressed="${hidden}"
              aria-label="${hidden ? 'Mostrar' : 'Ocultar'} «${esc(g.label)}» en este cancionero">${hidden ? ICON.eyeOff : ICON.eye}</button>`
         : '';
-      return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}" data-sec="${gi}">
-        <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${hidden ? '<span class="sec-badge">oculta</span>' : ''}</button>${vis}</div>
+      const pause = g.pause ? `<span class="sec-badge pause" title="Instrumental: el teleprompter se para ${formatDuration(g.pause)}">${ICON.pause}${formatDuration(g.pause)}</span>` : '';
+      return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}${g.pause ? ' instr' : ''}" data-sec="${gi}"${g.pause ? ` data-pause="${g.pause}"` : ''}>
+        <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${pause}${hidden ? '<span class="sec-badge">oculta</span>' : ''}</button>${vis}</div>
         <div class="sec-body">${body}</div></section>`;
     })
     .join('');
@@ -2433,7 +2442,8 @@ function showContinuous(seq, startAt = 1) {
   const here = placeOf(gig, seq.kind === 'book' ? container : null);
   const from = handoff;
   handoff = null;
-  const durs = steps.map((st) => songDuration(st.song, st.entry?.sections).sec || 60);
+  // Tiempo de desplazamiento de cada canción: lo que dura menos sus instrumentales (ahí se para).
+  const durs = steps.map((st) => Math.max(10, (songDuration(st.song, st.entry?.sections).sec || 60) - pausesOf(st.song.lines, st.entry?.sections)));
   const collapsed = steps.map(() => new Set());
   document.title = `${container.name} · ChordBook`;
   app.innerHTML = `
@@ -2535,12 +2545,43 @@ function showContinuous(seq, startAt = 1) {
   let last = 0;
   let pos = 0;
   const atEnd = () => window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+  // Instrumental: cuando su cabecera llega a la altura de lectura, la hoja espera lo que dura
+  // (ajustado por el ritmo), con la cuenta atrás en la sección. Moverla a mano deja de esperar.
+  let hold = null; // { n, gi, end, left }
+  const holdSec = () => hold && sheet.querySelector(`.cont-song[data-n="${hold.n}"] .sec[data-sec="${hold.gi}"]`);
+  const showHold = (left) => {
+    const sec = holdSec();
+    if (!sec) return;
+    sec.classList.toggle('holding', left != null);
+    const badge = sec.querySelector('.sec-badge.pause');
+    if (badge) badge.lastChild.textContent = left != null ? formatDuration(Math.ceil(left / 1000)) : formatDuration(Number(sec.dataset.pause));
+  };
+  const endHold = () => { showHold(null); hold = null; };
+  const crossed = (y0, y1) => {
+    for (const sec of sheet.querySelectorAll('.sec[data-pause]')) {
+      const top = sec.getBoundingClientRect().top + window.scrollY;
+      if (top > y0 && top <= y1) return sec;
+    }
+    return null;
+  };
   const frame = (t) => {
     if (!playing) return;
     const dt = Math.min(0.1, (t - last) / 1000);
     last = t;
+    if (hold) {
+      if (Math.abs(window.scrollY - pos) > 3) endHold(); // se ha movido a mano
+      else if (t < hold.end) { showHold(hold.end - t); raf = requestAnimationFrame(frame); return; }
+      else endHold();
+    }
     if (Math.abs(window.scrollY - pos) > 3) pos = window.scrollY; // se ha movido a mano
+    const y0 = pos + innerHeight * 0.35;
     pos += pxPerSec() * dt;
+    const sec = crossed(y0, pos + innerHeight * 0.35);
+    if (sec) {
+      // Se para justo con la cabecera en la línea de lectura.
+      pos = sec.getBoundingClientRect().top + window.scrollY - innerHeight * 0.35;
+      hold = { n: Number(sec.closest('.cont-song').dataset.n), gi: Number(sec.dataset.sec), end: t + (Number(sec.dataset.pause) * 1000 * 100) / promptPct() };
+    }
     window.scrollTo(0, pos);
     if (atEnd()) return setPlaying(false);
     raf = requestAnimationFrame(frame);
@@ -2553,9 +2594,11 @@ function showContinuous(seq, startAt = 1) {
     playBtn.setAttribute('aria-pressed', String(on));
     playBtn.setAttribute('aria-label', on ? 'Pausar' : 'Desplazar automáticamente');
     document.body.classList.toggle('prompting', on);
+    if (hold && !on) hold.left = Math.max(0, hold.end - performance.now()); // en pausa, la cuenta atrás espera
     if (on) {
       pos = window.scrollY;
       last = performance.now();
+      if (hold) hold.end = last + (hold.left ?? 0);
       raf = requestAnimationFrame(frame);
     }
   };
@@ -2713,7 +2756,7 @@ function showEditor(id, from = null) {
       <div class="panes" data-tab="text">
         <section class="pane pane-text">
           <h3 class="pane-title">Texto</h3>
-          <p class="hint">Pega la canción tal cual (acordes encima de la letra) o en formato ChordPro. Se detecta qué es letra y qué son acordes, y se reescribe al formato estándar al pegar o al salir del cuadro. Para una sección escribe su nombre en una línea: <code>[Estribillo]</code> o <code>Verso 1:</code>.</p>
+          <p class="hint">Pega la canción tal cual (acordes encima de la letra) o en formato ChordPro. Se detecta qué es letra y qué son acordes, y se reescribe al formato estándar al pegar o al salir del cuadro. Para una sección escribe su nombre en una línea: <code>[Estribillo]</code> o <code>Verso 1:</code>. Para un instrumental en el que el teleprompter se pare, añade cuánto dura: <code>[Solo (0:20)]</code>.</p>
           <textarea id="f-text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"
             placeholder="[Estribillo]&#10;G         D&#10;Canta conmigo esta canción&#10;Em        C&#10;que nunca se acaba&#10;&#10;También vale: [G]Canta con[D]migo"></textarea>
           <div class="pane-actions"><button class="btn" data-act="convert">Convertir al formato estándar</button></div>
@@ -2778,7 +2821,10 @@ function showEditor(id, from = null) {
         const cls = ['row', `t-${l.type}`, pairTop && 'pair-top', pairBot && 'pair-bot', l.hidden && 'is-hidden',
           inHiddenSection && l.type !== 'section' && 'in-hidden'].filter(Boolean).join(' ');
         let body;
-        if (l.type === 'section') body = `<input class="sec-input" data-act="label" value="${esc(l.label)}" aria-label="Nombre de la sección">`;
+        if (l.type === 'section') {
+          body = `<div class="sec-edit"><input class="sec-input" data-act="label" value="${esc(l.label)}" aria-label="Nombre de la sección">
+            <label class="sec-pause" title="Instrumental: cuánto se para el teleprompter en esta sección (vacío: no se para)">${ICON.pause}<input data-act="pause" value="${l.pause ? formatDuration(l.pause) : ''}" placeholder="m:ss" inputmode="numeric" aria-label="Pausa de instrumental (m:ss)"></label></div>`;
+        }
         else if (l.type === 'chords') body = pairLine(l.items, null, c) || '<span class="muted">(sin acordes)</span>';
         else if (l.type === 'lyrics') body = lyricLine(l.text);
         else body = '<span class="muted small">Línea en blanco</span>';
@@ -2841,7 +2887,18 @@ function showEditor(id, from = null) {
       draft.lines[i] = convertLineType(draft.lines[i], t.value, ctx(false));
       refresh();
     } else if (t.dataset.act === 'label') {
-      draft.lines[i].label = t.value.trim() || 'Sección';
+      const { label, pause } = splitPause(t.value);
+      draft.lines[i].label = label || 'Sección';
+      if (pause) draft.lines[i].pause = pause;
+      t.value = draft.lines[i].label;
+      writeText();
+      if (pause) renderRows();
+    } else if (t.dataset.act === 'pause') {
+      const v = t.value.trim();
+      const sec = v ? parseDuration(/^\d+$/.test(v) ? `${v}s` : v) : 0;
+      if (v && !(sec > 0)) { toast('Escribe la pausa como m:ss o en segundos'); t.value = draft.lines[i].pause ? formatDuration(draft.lines[i].pause) : ''; return; }
+      if (sec) draft.lines[i].pause = Math.min(sec, 900); else delete draft.lines[i].pause;
+      t.value = sec ? formatDuration(draft.lines[i].pause) : '';
       writeText();
     }
   };

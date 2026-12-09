@@ -361,6 +361,21 @@ textarea {
 .sec-off .sec-h { text-decoration: line-through; }
 .sec-off .sec-body { opacity: 0.35; }
 .sec-badge { margin-left: auto; font-size: 0.85em; text-transform: none; letter-spacing: 0; font-weight: 600; }
+/* Instrumental: pausa del teleprompter */
+.sec-badge.pause { display: inline-flex; align-items: center; gap: 0.2em; padding: 0.05em 0.45em; border-radius: 999px;
+  background: var(--surface-2); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sec-badge.pause svg { width: 0.9em; height: 0.9em; }
+.sec-badge.pause + .sec-badge { margin-left: 0.4rem; }
+.sec.holding .sec-badge.pause { background: var(--accent); color: var(--accent-ink); }
+.sec.holding > .sec-head { animation: hold-pulse 1.2s ease-in-out infinite; }
+@keyframes hold-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .sec.holding > .sec-head { animation: none; } }
+.sec-edit { display: flex; gap: 0.5rem; align-items: center; }
+.sec-edit .sec-input { flex: 1; min-width: 0; }
+.sec-pause { display: inline-flex; align-items: center; gap: 0.25rem; color: var(--muted); }
+.sec-pause svg { width: 1rem; height: 1rem; }
+.sec-pause input { width: 4.2em; font: inherit; padding: 0.35rem 0.4rem; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); color: var(--text); text-align: center; font-variant-numeric: tabular-nums; }
 
 .nav-btn { background: var(--surface-2); }
 .next-card {
