@@ -280,8 +280,15 @@ function markedText(text, start, key, hl) {
     let out = '';
     for (let i = 0; i < pts.length - 1; i++) {
       const t = esc(text.slice(pts[i] - start, pts[i + 1] - start));
-      const r = ranges.find((x) => x.a <= pts[i] && x.b >= pts[i + 1]);
-      out += r ? `<span class="${cls}" style="${color(r.v)}">${t}</span>` : t;
+      const vs = [...new Set(ranges.filter((x) => x.a <= pts[i] && x.b >= pts[i + 1]).map((x) => x.v))];
+      if (!vs.length) out += t;
+      else if (vs.length === 1 || cls !== 'hl') out += `<span class="${cls}" style="${color(vs[0])}">${t}</span>`;
+      else {
+        // Varias voces a la vez (todo el coro): una franja de cada color.
+        const step = 80 / vs.length;
+        const bands = vs.map((v, k) => `color-mix(in srgb, var(--c${hl.color.get(v) ?? 0}) var(--mk-alpha), transparent) ${12 + k * step}% ${12 + (k + 1) * step}%`);
+        out += `<span class="hl multi" style="background:linear-gradient(transparent 12%, ${bands.join(', ')}, transparent 92%)">${t}</span>`;
+      }
     }
     return out;
   };
@@ -1917,20 +1924,20 @@ function roleBar(gig, { voicing = null, song = null } = {}) {
  * Barra para repartir las voces de la canción: con qué voz se pinta (o goma), cuál es la
  * principal y dónde se guarda (todo el grupo o solo este bolo).
  */
-function voiceTools(song, gig, group, pen) {
+function voiceTools(song, gig, group, pens) {
   const { cfg, scope } = voicesFor(song, gig, group);
   const voices = groupVoices(group);
   const own = scope === 'gig';
   return `<div class="vt-row" role="group" aria-label="Subrayar con">
-      ${voices.map((v) => `<button class="pen" data-act="pen" data-v="${esc(v.id)}" style="${colorVar(v)}" aria-pressed="${pen === v.id}">${esc(v.name)}</button>`).join('')}
-      <button class="pen eraser" data-act="pen" data-v="" aria-pressed="${!pen}">Goma</button>
+      ${voices.map((v) => `<button class="pen" data-act="pen" data-v="${esc(v.id)}" style="${colorVar(v)}" aria-pressed="${pens.has(v.id)}">${esc(v.name)}</button>`).join('')}
+      <button class="pen eraser" data-act="pen" data-v="" aria-pressed="${!pens.size}">Goma</button>
       <button class="btn sm vt-done" data-act="voices">Hecho</button></div>
     <div class="vt-row">
       <label class="vt-label">Principal <select id="vmain">${[{ id: '', name: 'Ninguna' }, ...voices].map((v) => `<option value="${esc(v.id)}"${(cfg.main || '') === v.id ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
       <span class="seg" role="group" aria-label="Vale para">
         <button class="pen scope" data-act="vscope" data-s="group" aria-pressed="${!own}" title="Para todos los bolos de «${esc(group.name)}»">Grupo</button>
         <button class="pen scope" data-act="vscope" data-s="gig" aria-pressed="${own}">Solo este bolo</button></span></div>
-    <p class="vt-help">Toca o arrastra en horizontal sobre las palabras.</p>`;
+    <p class="vt-help">Elige una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras.</p>`;
 }
 
 /** Guarda el reparto de voces de la canción donde toca (grupo o bolo). */
@@ -1962,7 +1969,7 @@ function showViewer(id, seq = null, pos = -1) {
   const collapsed = new Set();
   let editingSections = false;
   let voicing = false;
-  let pen = null; // voz con la que se subraya ('' = goma)
+  let pens = null; // voces con las que se subraya a la vez (vacío = goma)
   const from = handoff?.songId === song.id ? handoff : null;
   handoff = null;
   const contSeq = seq || songSeq(song);
@@ -2025,7 +2032,7 @@ function showViewer(id, seq = null, pos = -1) {
     const who = viewerOf(gig);
     if (voicing && !who.group) voicing = false;
     $('#voicebar').hidden = !voicing;
-    if (voicing) $('#voicebar').innerHTML = voiceTools(song, gig, who.group, pen);
+    if (voicing) $('#voicebar').innerHTML = voiceTools(song, gig, who.group, pens);
     sheet.classList.toggle('voicing', voicing);
     const role = voicing ? { chords: 'full', voices: [] } : viewFor(who.roles);
     sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, hl: highlighter(song, gig, who, voicing) })
@@ -2081,14 +2088,18 @@ function showViewer(id, seq = null, pos = -1) {
         break;
       case 'voices':
         voicing = !voicing;
-        if (voicing && pen == null) {
+        if (voicing && pens == null) {
           const who = viewerOf(gig);
-          pen = viewFor(who.roles).voices[0] || groupVoices(who.group)[0]?.id || '';
+          const first = viewFor(who.roles).voices[0] || groupVoices(who.group)[0]?.id;
+          pens = new Set(first ? [first] : []);
         }
         draw();
         break;
       case 'pen':
-        pen = b.dataset.v;
+        // Las voces se suman o quitan de la selección; la goma la vacía.
+        if (!b.dataset.v) pens = new Set();
+        else if (pens.has(b.dataset.v)) pens.delete(b.dataset.v);
+        else pens.add(b.dataset.v);
         draw();
         break;
       case 'vscope': {
@@ -2170,8 +2181,10 @@ function showViewer(id, seq = null, pos = -1) {
     if (stroke.erase) {
       for (const v of new Set(rangesFor(cfg, key).map((r) => r.v))) cfg = paint(cfg, key, text, a, b, v, false);
     } else {
-      if (stroke.on == null) stroke.on = !rangesFor(cfg, key).some((r) => r.v === pen && r.a <= a && r.b >= b);
-      cfg = paint(cfg, key, text, a, b, pen, stroke.on);
+      // Si todas las voces elegidas ya tienen la palabra, se borra; si no, se subraya para todas.
+      const has = (v) => rangesFor(cfg, key).some((r) => r.v === v && r.a <= a && r.b >= b);
+      if (stroke.on == null) stroke.on = ![...pens].every(has);
+      for (const v of pens) cfg = paint(cfg, key, text, a, b, v, stroke.on);
     }
     stroke.cfg = cfg;
     // Se ve al momento; se guarda al soltar.
@@ -2190,7 +2203,7 @@ function showViewer(id, seq = null, pos = -1) {
     const group = findGroup(gig?.groupId);
     if (!group) return;
     e.preventDefault();
-    stroke = { cfg: voicesFor(song, gig, group).cfg, erase: !pen, on: null, done: new Set() };
+    stroke = { cfg: voicesFor(song, gig, group).cfg, erase: !pens?.size, on: null, done: new Set() };
     apply(wd);
   };
   const onMove = (e) => {
