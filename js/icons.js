@@ -17,6 +17,7 @@ export const ICON = {
   note: svg('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
   book: svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>'),
   bookAdd: svg('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5M12 7v6M9 10h6"/>'),
+  neck: svg('<path d="M15 9l5.5-5.5M18 2l4 4"/><path d="M15 9l-4.6 4.6"/><path d="M10.4 13.6a3.2 3.2 0 0 0-4.6.4l-.3.4a3 3 0 0 0-3.2 3.3 4 4 0 0 0 4 4 3 3 0 0 0 3.3-3.2l.4-.3a3.2 3.2 0 0 0 .4-4.6z"/><circle cx="7.5" cy="16.5" r="1"/>'),
   mic: svg('<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4M8 21h8"/>'),
   fork: svg('<path d="M9 2v7a3 3 0 0 0 6 0V2"/><path d="M12 12v10"/>'),
   pause: svg('<path d="M8 5v14M16 5v14"/>'),

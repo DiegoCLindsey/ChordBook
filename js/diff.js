@@ -4,6 +4,7 @@
 import { serialize, formatDuration } from './chordpro.js';
 import { makeCtx } from './music.js';
 import { roleNames, groupRoles } from './roles.js';
+import { SCALES } from './fretboard.js';
 
 /** Diferencia línea a línea (LCS): [{ op: ' ' | '-' | '+', text }]. '-' solo en a, '+' solo en b. */
 export function lineDiff(a, b) {
@@ -78,6 +79,8 @@ export function describe(d, names) {
       field('Duración', l.duration ? formatDuration(l.duration) : 'estimada', r.duration ? formatDuration(r.duration) : 'estimada');
       field('Tono', tone(l.viewTranspose), tone(r.viewTranspose));
       field('Voces', songVoicesText(l.voices), songVoicesText(r.voices));
+      const scale = (x) => (x.scale ? `${SCALES[x.scale.type]?.name || x.scale.type}${Number.isInteger(x.scale.root) ? ` (${x.scale.root})` : ''}` : 'por defecto');
+      field('Escala', scale(l), scale(r));
       const diff = lineDiff(songText(l), songText(r));
       if (diff.some((o) => o.op !== ' ')) lines = compact(diff);
       else if (JSON.stringify(l.lines) !== JSON.stringify(r.lines)) fields.push({ label: 'Letra', local: 'líneas ocultas o tipos distintos', remote: '' });
