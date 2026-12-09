@@ -103,15 +103,17 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     desde el propio panel («Añadir enlace»). El panel usa el reproductor que toque (el de
     YouTube se ve pequeño: YouTube no deja ocultar el vídeo). Carga la canción que hay en
     pantalla y, con «Seguir con la siguiente», al acabar pasa sola a la siguiente del bolo o
-    cancionero (saltando las que no tienen enlace) y la hoja va con ella: en el visor cambia
+    cancionero (si esa no tiene enlace, se queda en ella) y la hoja va con ella: en el visor cambia
     de canción y en el modo continuo baja hasta ella. Mientras suena se puede leer otra
     canción sin cortar la música; las flechas del reproductor llevan la hoja a la anterior o
     la siguiente. Spotify usa la sesión del navegador: sin ella solo deja oír unos 30 s
     («¿Solo 30 s? Inicia sesión»). Al salir de las canciones, la música para.
-  - **Escuchar** (auriculares, en la lista de un bolo o cancionero y, en el móvil, en el visor
-    y el modo continuo): el reproductor sin el mástil, también en pantallas estrechas (abajo).
-    En la lista, cada canción lleva su ▶ y la que suena se resalta; sigue con la siguiente
-    al acabar y no se corta al abrir una canción.
+  - **Escuchar** (auriculares, en la barra de arriba de las listas de bolos y cancioneros, del
+    visor y del modo continuo): abre el reproductor sin el mástil, también en pantallas
+    estrechas (abajo); si el panel está abierto, lo cierra. En la lista, cada canción lleva
+    su ▶ y la que suena se resalta; sigue con la siguiente al acabar y no se corta al abrir
+    una canción. El reproductor tiene su propio botón ▶/pausa (además del de Spotify o
+    YouTube), más fácil de tocar en el móvil.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
     canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
     luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas
