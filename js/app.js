@@ -9,6 +9,7 @@ import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
+import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
@@ -281,7 +282,7 @@ function chordHtml(item, ctx, mode = 'full') {
 
 const AID_MIN = 900; // ancho mínimo de pantalla para el panel
 const AID_NAMES = { guitar: 'Guitarra', bass: 'Bajo', audio: 'Solo audio' };
-const aidWide = () => window.matchMedia(`(min-width: ${AID_MIN}px)`).matches;
+const aidWide = () => window.matchMedia(`(min-width: ${AID_MIN * uiZoom()}px)`).matches;
 const aidOn = () => !!AID_NAMES[state.settings.aid];
 const aidVariant = new Map(); // acorde → variante elegida (en esta sesión)
 
@@ -1649,6 +1650,7 @@ function showHome(tab) {
           <button data-act="import">Importar…</button>
           <button data-act="export">Exportar copia (.json)</button>
           <button data-act="tuner">Afinador</button>
+          <button data-act="bigui" role="menuitemcheckbox" aria-checked="${bigOn()}">Interfaz grande</button>
           <button data-act="install" hidden>Instalar app</button>
         </div>
       </details>
@@ -1735,6 +1737,7 @@ function showHome(tab) {
     else if (act === 'notation') { toggleNotation(); draw(); }
     else if (act === 'export') { menu.open = false; exportBackup(); }
     else if (act === 'tuner') { menu.open = false; openTuner(); }
+    else if (act === 'bigui') { menu.open = false; setBig(!bigOn()); b.setAttribute('aria-checked', String(bigOn())); }
     else if (act === 'install') { menu.open = false; offerInstall(); }
     else if (act === 'import') { menu.open = false; file.click(); }
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
@@ -2780,7 +2783,7 @@ const readFraction = (el) => {
 };
 const scrollToFraction = (el, f) => {
   const top = el.getBoundingClientRect().top + window.scrollY;
-  window.scrollTo(0, f > 0 ? top + f * el.offsetHeight - innerHeight * READ_AT : Math.max(0, top - 70));
+  window.scrollTo(0, f > 0 ? top + f * el.getBoundingClientRect().height - innerHeight * READ_AT : Math.max(0, top - 70));
 };
 function gigSeq(gig) {
   return {
@@ -3411,7 +3414,7 @@ function showContinuous(seq, startAt = 1) {
     const el = arts[i];
     if (!el) return null;
     const top = el.getBoundingClientRect().top + window.scrollY;
-    return { i, el, f: (y - top) / (el.offsetHeight || 1) };
+    return { i, el, f: (y - top) / (el.getBoundingClientRect().height || 1) };
   };
   // Tras cambiar el tamaño de la letra (o redibujar), vuelve al mismo punto de la misma canción.
   const keepReading = (change) => {
@@ -3421,7 +3424,7 @@ function showContinuous(seq, startAt = 1) {
       const el = sheet.querySelectorAll('.cont-song')[r.i];
       if (el) {
         const top = el.getBoundingClientRect().top + window.scrollY;
-        window.scrollTo(0, top + r.f * el.offsetHeight - innerHeight * 0.35);
+        window.scrollTo(0, top + r.f * el.getBoundingClientRect().height - innerHeight * 0.35);
       }
     }
     pos = window.scrollY;
@@ -3432,7 +3435,7 @@ function showContinuous(seq, startAt = 1) {
     const i = r?.i;
     if (!el) return 30;
     // Tras la última canción se sigue al mismo paso hasta el final.
-    return (el.offsetHeight / durs[i]) * (promptPct() / 100);
+    return (el.getBoundingClientRect().height / durs[i]) * (promptPct() / 100);
   };
   let playing = false;
   let raf = 0;
@@ -4305,6 +4308,9 @@ function route() {
 
 window.addEventListener('hashchange', route);
 applyTheme();
+applyBig();
+// Al encender o apagar la interfaz grande cambia el ancho «útil»: lo que depende de él se recoloca.
+addEventListener('bigui', () => dispatchEvent(new Event('resize')));
 // Si volvemos de autorizar Dropbox, hay que completar la conexión antes de pintar.
 try {
   await cloud.init();
