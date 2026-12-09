@@ -893,6 +893,7 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .sp-foot .chip-btn svg { width: 0.95rem; height: 0.95rem; }
 .sp-foot [data-sp=auto][aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .sp-login { margin-left: auto; color: var(--muted); }
+.sp-open { color: var(--accent); font-weight: 600; }
 .aid[hidden], .aid [hidden] { display: none !important; }
 /* Secciones en el audio: la que suena, resaltada; lista para marcarlas. */
 .sec.now > .sec-head { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); }
@@ -927,10 +928,6 @@ body.study-dock .aid-main { display: none; }
 body.study-dock .study { border-bottom: 0; padding-bottom: 0; }
 body.study-dock #app { padding-bottom: var(--dock-h, 0px); }
 body.study-dock .fab { bottom: calc(var(--dock-h, 0px) + 1rem); }
-/* Móvil: el reproductor de Spotify, a anchura de ordenador y encogido (ver spotifyWide). */
-.sp-src.sp-wide { --k: 0.4; height: calc(80px * var(--k)); overflow: hidden; }
-.sp-src.sp-wide iframe { width: 980px !important; height: 80px; transform: scale(var(--k)); transform-origin: 0 0; }
-.sp-frame:has(.sp-wide:not([hidden])) { min-height: 0; }
 .sp-src[data-src=youtube] iframe { display: block; width: 100%; height: 200px; border: 0; }
 .sp-frame:has(.sp-src[data-src=youtube]:not([hidden])) { min-height: 200px; }
 .entries .entry > .row-play { flex: none; }

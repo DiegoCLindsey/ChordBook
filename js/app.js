@@ -9,7 +9,7 @@ import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
-import { spotifyUri, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
+import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap } from './roles.js';
@@ -322,6 +322,7 @@ function studyPanel() {
           <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente de la lista">Seguir con la siguiente</button>
           <button class="chip-btn" data-sp="marks" id="sp-marks" aria-pressed="false" title="Marcar dónde empieza cada sección en el audio"><span>Secciones</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
+          <a class="sp-login sp-open small" id="sp-open" data-sp="open" target="_blank" rel="noopener" hidden>Abrir en Spotify</a>
           <a class="sp-login small" id="sp-login" href="${SPOTIFY_LOGIN}" target="_blank" rel="noopener" title="Sin sesión de Spotify en este navegador solo suenan unos 30 s">¿Solo 30 s? Inicia sesión</a>
         </div>
         <div class="sp-box" id="sp-box" hidden></div>
@@ -339,6 +340,9 @@ function studyPanel() {
   }
   return aside;
 }
+
+// Navegador de móvil (con «Sitio de ordenador» en Chrome dice que no, y Spotify da la canción entera).
+const IS_MOBILE = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
 
 /** Reproductor del modo estudio: Spotify (con la sesión del navegador) o YouTube. */
 const study = {
@@ -465,19 +469,7 @@ const players = {};
 const playerFor = (src) => (players[src] ||= (src === 'youtube' ? makeYouTube : makeSpotify)(document.getElementById(`sp-host-${src}`)));
 const studyFail = (name) => { const t = document.getElementById('sp-s'); if (t) t.textContent = `No se ha podido cargar ${name} (¿sin conexión?)`; };
 
-// En el móvil, Spotify solo da 30 s. Prueba: el reproductor se carga con anchura de ordenador
-// (SP_WIDE px) y se encoge para caber; con «Sitio de ordenador» en Chrome sí da la canción entera.
-const SP_WIDE = 980;
-function spotifyWide(box) {
-  if (!matchMedia('(pointer: coarse)').matches || typeof ResizeObserver !== 'function') return;
-  box.classList.add('sp-wide');
-  const fit = () => { if (box.clientWidth) box.style.setProperty('--k', String(box.clientWidth / SP_WIDE)); };
-  new ResizeObserver(fit).observe(box);
-  fit();
-}
-
 function makeSpotify(host) {
-  spotifyWide(host.parentElement);
   let ctrl = null;
   let making = null;
   let first = null;
@@ -569,7 +561,11 @@ function studyLoad(song) {
   document.getElementById('sp-frame').hidden = !a;
   document.getElementById('sp-edit').hidden = !a;
   document.getElementById('sp-marks').hidden = !a;
-  document.getElementById('sp-login').hidden = src !== 'spotify';
+  // En el móvil Spotify solo deja oír 30 s aquí (aunque haya sesión): se ofrece abrirla en su app.
+  document.getElementById('sp-login').hidden = src !== 'spotify' || IS_MOBILE;
+  const open = document.getElementById('sp-open');
+  open.hidden = src !== 'spotify' || !IS_MOBILE;
+  if (src === 'spotify') open.href = spotifyUrl(audioId(a));
   document.querySelectorAll('#sp-frame .sp-src').forEach((w) => { w.hidden = w.dataset.src !== src; });
   if (!a) study.marking = false;
   studyMarks();
@@ -814,6 +810,7 @@ async function studyClick(e) {
   if (!b) return;
   switch (b.dataset.sp) {
     case 'toggle': study.ctrl?.toggle(); break;
+    case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;
     case 'next': studyStep(1); break;
     case 'auto': state.settings.studyAuto = !studyAuto(); persistLocal(); studyHead(); break;

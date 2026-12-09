@@ -107,7 +107,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     de canción y en el modo continuo baja hasta ella. Mientras suena se puede leer otra
     canción sin cortar la música; las flechas del reproductor llevan la hoja a la anterior o
     la siguiente. Spotify usa la sesión del navegador: sin ella solo deja oír unos 30 s
-    («¿Solo 30 s? Inicia sesión»). Al salir de las canciones, la música para.
+    («¿Solo 30 s? Inicia sesión»). En el móvil Spotify solo da esos 30 s aunque haya sesión
+    (es cosa suya: solo da la canción entera a navegadores de ordenador), así que el
+    reproductor ofrece «Abrir en Spotify», que la pone en su app; se vuelve a ChordBook
+    cambiando de app y la hoja se lleva a mano. Con «Sitio de ordenador» en Chrome sí suena
+    entera aquí. Al salir de las canciones, la música para.
   - **Escuchar** (auriculares, en la barra de arriba de las listas de bolos y cancioneros, del
     visor y del modo continuo): abre el reproductor sin el mástil, también en pantallas
     estrechas (abajo); si el panel está abierto, lo cierra. En la lista, cada canción lleva
