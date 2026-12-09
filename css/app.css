@@ -771,3 +771,25 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .theme-wide { display: contents; }
 @media (max-width: 380px) { .theme-wide { display: none; } }
 @media (max-width: 400px) { .pen { padding: 0 0.55rem; font-size: 0.82rem; } .voice-tools { padding: 0.45rem 0.75rem; } }
+
+/* ---- Tono por capas (canción, cancionero, bolo) ---- */
+.key-btn { border: 0; cursor: pointer; font: inherit; font-weight: 800; display: inline-grid; justify-items: center; line-height: 1.15; }
+.key-btn small { font-size: 0.68em; font-weight: 700; opacity: 0.8; }
+.key-btn.plain { background: var(--surface-2); color: var(--muted); }
+/* En las listas, el botón de tono va sobre la tarjeta, a la derecha (la tarjeta sigue siendo el enlace). */
+.songs li:has(> .key-btn) { position: relative; }
+.songs li > .key-btn { position: absolute; right: 0.9rem; top: 50%; transform: translateY(-50%); min-height: 40px; }
+.songs .item.has-tone { padding-right: 5.2rem; }
+.entries .entry > .key-btn { right: 0.9rem; }
+.entries.sorting .key-btn { display: none; }
+.entries.sorting .item.has-tone { padding-right: 1rem; }
+.cont-top { position: relative; }
+.cont-top .cont-head { padding-right: 5rem; }
+.cont-top .key-btn { position: absolute; right: 0.75rem; top: 50%; transform: translateY(-50%); font-size: max(15px, 0.8em); min-height: 40px; }
+.tone-dlg .tone-layers { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.3rem; }
+.tone-layers li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.45rem 0.7rem; border-radius: 10px; background: var(--surface-2); font-size: 0.92rem; }
+.tone-layers li.here { outline: 2px solid var(--accent); }
+.tone-step { display: flex; align-items: center; justify-content: center; gap: 1rem; margin: 1rem 0 0.4rem; }
+.tone-step .icon-btn { background: var(--surface-2); }
+.tone-val { display: grid; justify-items: center; gap: 0.15rem; min-width: 5rem; }
+.tone-val .key-chip { font-size: 1.3rem; }

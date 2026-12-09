@@ -491,6 +491,95 @@ function createBook(then) {
 const hasOwnTone = (entry) => Number.isFinite(entry?.transpose);
 const effectiveOffset = (song, entry) => (hasOwnTone(entry) ? entry.transpose : song.viewTranspose || 0);
 
+/**
+ * Capas de tono de un paso (canción, cancionero o canción suelta del bolo, y bolo sobre el
+ * cancionero), de la más general a la más concreta. Manda la última que tenga tono propio.
+ * step: { song, entry, owner, gig?, gigItem? } (gigItem: el cancionero dentro del bolo).
+ */
+function toneLayers(step) {
+  const { song, entry, owner, gig, gigItem } = step;
+  const layers = [{ kind: 'song', label: 'La canción', value: song.viewTranspose || 0, own: true }];
+  if (entry) layers.push({ kind: 'entry', label: owner === gig ? `En el bolo «${owner.name}»` : `En «${owner.name}»`, value: entry.transpose, own: hasOwnTone(entry) });
+  if (gigItem) {
+    const v = gigItem.tones?.[song.id];
+    layers.push({ kind: 'gig', label: `En el bolo «${gig.name}»`, value: v, own: Number.isFinite(v) });
+  }
+  return layers;
+}
+const stepOffset = (step) => toneLayers(step).reduce((v, l) => (l.own ? l.value : v), 0);
+/** Dónde se guarda el tono que se elija para este paso: su capa más concreta. */
+function setStepOffset(step, v) {
+  const { song, entry, owner, gig, gigItem } = step;
+  if (gigItem) { gigItem.tones = { ...gigItem.tones, [song.id]: v }; save(gig); }
+  else if (entry) { entry.transpose = v; save(owner); }
+  else { song.viewTranspose = v; save(song); }
+}
+/** Quita el tono propio de la capa más concreta: vuelve a heredar el de la anterior. */
+function resetStepOffset(step) {
+  const { song, entry, owner, gig, gigItem } = step;
+  if (gigItem) {
+    const t = { ...gigItem.tones };
+    delete t[song.id];
+    if (Object.keys(t).length) gigItem.tones = t; else delete gigItem.tones;
+    save(gig);
+  } else if (entry) { delete entry.transpose; save(owner); }
+  else { song.viewTranspose = 0; save(song); }
+}
+const offText = (v) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : 'original');
+const stepKeyLabel = (step) => {
+  const ctx = ctxFor(step.song.lines, stepOffset(step), true, step.song.key);
+  return ctx.hasKey ? keyLabel(ctx) : offText(stepOffset(step));
+};
+const stepKeyHue = (step) => {
+  const ctx = ctxFor(step.song.lines, stepOffset(step), true, step.song.key);
+  return ctx.hasKey ? hue(ctx.key.pc) : null;
+};
+
+/**
+ * Tono de una canción en un cancionero o bolo, desde la lista o el modo continuo: enseña
+ * las capas (canción, cancionero, bolo) y cambia la más concreta. onChange tras cada cambio.
+ */
+function toneDialog(step, onChange) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'confirm tone-dlg';
+  const paint = () => {
+    const layers = toneLayers(step);
+    const last = layers[layers.length - 1];
+    const v = stepOffset(step);
+    dlg.innerHTML = `
+      <h2>${esc(step.song.title)}</h2>
+      <ul class="tone-layers">${layers.map((l, i) => `<li class="${i === layers.length - 1 ? 'here' : ''}"><span>${esc(l.label)}</span><b>${l.own ? esc(offText(l.value)) : '<span class="muted">como arriba</span>'}</b></li>`).join('')}</ul>
+      <div class="tone-step">
+        <button class="icon-btn" data-t="-1" aria-label="Bajar un semitono">${ICON.minus}</button>
+        <span class="tone-val"><b class="key-chip"${stepKeyHue(step) != null ? ` style="--h:${stepKeyHue(step)}"` : ''}>${esc(stepKeyLabel(step))}</b><small>${esc(offText(v))}</small></span>
+        <button class="icon-btn" data-t="1" aria-label="Subir un semitono">${ICON.plus}</button>
+      </div>
+      <p class="muted small">Se guarda ${last.kind === 'song' ? 'en la canción' : esc(last.label.replace(/^En /, 'en '))}.</p>
+      <div class="confirm-actions">
+        ${last.kind !== 'song' && last.own ? '<button class="btn" data-t="reset">Quitar este ajuste</button>' : last.kind === 'song' && v ? '<button class="btn" data-t="reset">Tono original</button>' : ''}
+        <button class="btn primary" data-t="close" autofocus>Hecho</button>
+      </div>`;
+  };
+  paint();
+  document.body.append(dlg);
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-t]');
+    if (!b) { if (e.target === dlg) dlg.close(); return; }
+    const t = b.dataset.t;
+    if (t === 'close') return dlg.close();
+    if (t === 'reset') resetStepOffset(step);
+    else {
+      let v = stepOffset(step) + Number(t);
+      if (Math.abs(v) >= 12) v = 0;
+      setStepOffset(step, v);
+    }
+    paint();
+    onChange?.();
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+
 /** Cuántas secciones quedan ocultas en este cancionero por decisión propia (no de la canción). */
 function bookHiddenCount(entry) {
   const song = findSong(entry.songId);
@@ -849,14 +938,20 @@ function showHome(tab) {
   };
 }
 
-function songItem(s, href, extra = '', offset = s.viewTranspose || 0, overrides = undefined) {
+/** toneAttrs: en un cancionero o bolo, el tono es un botón (data-act="tone" más estos atributos) para cambiarlo. */
+function songItem(s, href, extra = '', offset = s.viewTranspose || 0, overrides = undefined, toneAttrs = null) {
   const ctx = ctxFor(s.lines, offset, true, s.key);
-  const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
+  const label = ctx.hasKey ? keyLabel(ctx) : offText(offset);
+  const style = ctx.hasKey ? ` style="--h:${hue(ctx.key.pc)}"` : '';
+  const key = ctx.hasKey && !toneAttrs ? `<span class="key-chip"${style}>${esc(label)}</span>` : '';
   const d = durText(songDuration(s, overrides));
   const dur = d ? `<span class="dur">${d}</span>${s.artist ? ' · ' : ''}` : '';
-  return `<li><a class="item" href="${href}">
+  const btn = toneAttrs
+    ? `<button class="key-chip key-btn${ctx.hasKey ? '' : ' plain'}"${style} data-act="tone" ${toneAttrs} aria-label="Tono de «${esc(s.title)}»: ${esc(label)}${offset ? ` (${esc(offText(offset))})` : ''}. Cambiar">${esc(label)}${ctx.hasKey && offset ? `<small>${esc(offText(offset))}</small>` : ''}</button>`
+    : '';
+  return `<li><a class="item${toneAttrs ? ' has-tone' : ''}" href="${href}">
     <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist || extra || dur ? `<div class="song-artist">${dur}${esc(s.artist || '')}${extra}</div>` : ''}</div>
-    ${key}</a></li>`;
+    ${key}</a>${btn}</li>`;
 }
 
 function bookItem(b) {
@@ -908,7 +1003,7 @@ function showBook(id) {
           const hidden = bookHiddenCount(e);
           let extra = hidden ? `<span class="badge">${plural(hidden, 'sección oculta', 'secciones ocultas')}</span>` : '';
           if (hasOwnTone(e)) extra += '<span class="badge">tono propio</span>';
-          return songItem(s, `#/book/${encodeURIComponent(book.id)}/song/${encodeURIComponent(s.id)}`, extra, effectiveOffset(s, e), e.sections)
+          return songItem(s, `#/book/${encodeURIComponent(book.id)}/song/${encodeURIComponent(s.id)}`, extra, effectiveOffset(s, e), e.sections, `data-i="${i}"`)
             .replace('<li>', `<li class="entry" data-i="${i}"><span class="num">${i + 1}</span>`)
             .replace('</li>', `<span class="entry-actions">
                 <button class="icon-btn sm" data-act="up" aria-label="Subir"${i === 0 ? ' disabled' : ''}>${ICON.up}</button>
@@ -948,6 +1043,12 @@ function showBook(id) {
       case 'pasillos':
         togglePasillos(book, b);
         break;
+      case 'tone': {
+        const entry = book.entries[Number(b.dataset.i)];
+        const song = entry && findSong(entry.songId);
+        if (song) toneDialog({ song, entry, owner: book }, () => list.isConnected && draw());
+        break;
+      }
       case 'rename': {
         menu.open = false;
         const name = prompt('Nombre del cancionero', book.name)?.trim();
@@ -1012,11 +1113,11 @@ function gigSetlist(gig) {
       if (!book) return;
       for (const entry of book.entries) {
         const song = findSong(entry.songId);
-        if (song) out.push({ song, entry, owner: book, item });
+        if (song) out.push({ song, entry, owner: book, item, gig, gigItem: it });
       }
     } else {
       const song = findSong(it.songId);
-      if (song) out.push({ song, entry: it, owner: gig, item });
+      if (song) out.push({ song, entry: it, owner: gig, item, gig });
     }
   });
   return out;
@@ -1114,7 +1215,8 @@ function showGig(id) {
     let n = 0;
     const songRow = (step, extra = '') => {
       n++;
-      return songItem(step.song, `${gigHref(gig)}/play/${n}`, extra, effectiveOffset(step.song, step.entry), step.entry?.sections)
+      if (step.gigItem && Number.isFinite(step.gigItem.tones?.[step.song.id])) extra += '<span class="badge">tono del bolo</span>';
+      return songItem(step.song, `${gigHref(gig)}/play/${n}`, extra, stepOffset(step), step.entry?.sections, `data-n="${n - 1}"`)
         .replace('<li>', `<li class="entry"><span class="num">${n}</span>`);
     };
     list.innerHTML = gig.items.length
@@ -1199,6 +1301,11 @@ function showGig(id) {
       case 'as':
         chooseViewer(gig).then((changed) => changed && list.isConnected && draw());
         break;
+      case 'tone': {
+        const step = gigSetlist(gig)[Number(b.dataset.n)];
+        if (step) toneDialog(step, () => list.isConnected && draw());
+        break;
+      }
       case 'tuner':
         menu.open = false;
         openTuner();
@@ -1578,7 +1685,11 @@ function sanitizeGig(g) {
     date: /^\d{4}-\d{2}-\d{2}$/.test(g.date) ? g.date : '',
     place: String(g.place || ''),
     items: (Array.isArray(g.items) ? g.items : []).flatMap((it) => {
-      if (it?.type === 'book' && typeof it.bookId === 'string') return [{ type: 'book', bookId: it.bookId }];
+      if (it?.type === 'book' && typeof it.bookId === 'string') {
+        // Tonos propios del bolo para canciones de ese cancionero: { songId: semitonos }.
+        const tones = Object.fromEntries(Object.entries(it.tones && typeof it.tones === 'object' ? it.tones : {}).filter(([, v]) => Number.isInteger(v) && Math.abs(v) < 12));
+        return [{ type: 'book', bookId: it.bookId, ...(Object.keys(tones).length ? { tones } : {}) }];
+      }
       if (it?.type === 'song' && typeof it.songId === 'string') return [{ type: 'song', songId: it.songId, sections: sectionsOf(it), ...toneOf(it) }];
       return [];
     }),
@@ -1805,8 +1916,8 @@ function togglePasillos(container, btn) {
 
 /** Cómo suena el final de una canción y el principio de la siguiente, y sugerencias para enlazarlas. */
 function transitionBetween(a, b) {
-  const offA = effectiveOffset(a.song, a.entry);
-  const offB = effectiveOffset(b.song, b.entry);
+  const offA = stepOffset(a);
+  const offB = stepOffset(b);
   const ca = ctxFor(a.song.lines, offA, true, a.song.key);
   const cb = ctxFor(b.song.lines, offB, true, b.song.key);
   if (!ca.hasKey || !cb.hasKey) return null;
@@ -2024,8 +2135,9 @@ function showViewer(id, seq = null, pos = -1) {
     </footer>`;
 
   const sheet = $('#sheet');
+  const tstep = step || { song, entry: null, owner: null };
   const draw = () => {
-    const off = effectiveOffset(song, entry);
+    const off = stepOffset(tstep);
     const ctx = ctxFor(song.lines, off, true, song.key);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     $('#rolebar').innerHTML = roleBar(gig, { voicing, song });
@@ -2041,23 +2153,19 @@ function showViewer(id, seq = null, pos = -1) {
         ? `<a class="next-card" href="${next.href}"><small>Siguiente${esc(nextFrom)}</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
         : '');
     $('#tkey').textContent = ctx.hasKey ? keyLabel(ctx) : 'Tono';
-    $('#toff').textContent = off > 0 ? `+${off}` : off < 0 ? `−${-off}` : 'original';
+    $('#toff').textContent = offText(off);
+    $('#tkey').closest('button').title = toneLayers(tstep).map((l) => `${l.label}: ${l.own ? offText(l.value) : 'como arriba'}`).join('\n') + '\nToca para quitar el ajuste de aquí';
   };
   draw();
   refreshView = draw;
   requestWake();
   if (from?.f) requestAnimationFrame(() => scrollToFraction(sheet, from.f));
 
+  // El tono se guarda en la capa más concreta: el bolo, el cancionero o la canción.
   const transpose = (d) => {
-    let v = effectiveOffset(song, entry) + d;
+    let v = stepOffset(tstep) + d;
     if (Math.abs(v) >= 12) v = 0;
-    setOffset(v);
-  };
-  // En un cancionero o bolo el tono se guarda en él; fuera, en la canción.
-  const setOffset = (v) => {
-    if (entry) entry.transpose = v;
-    else song.viewTranspose = v;
-    save(entry ? owner : song);
+    setStepOffset(tstep, v);
     draw();
   };
   const font = (d) => {
@@ -2143,7 +2251,7 @@ function showViewer(id, seq = null, pos = -1) {
       case 'books': songBooksDialog(song); break;
       case 'tup': transpose(1); break;
       case 'tdown': transpose(-1); break;
-      case 'treset': setOffset(0); break;
+      case 'treset': setStepOffset(tstep, 0); draw(); break;
       case 'tuner': openTuner(); break;
       case 'notation': toggleNotation(); draw(); break;
       case 'accidentals': cycleAccidentals(); draw(); break;
@@ -2278,16 +2386,19 @@ function showContinuous(seq, startAt = 1) {
     const who = viewerOf(gig);
     const role = viewFor(who.roles);
     sheet.innerHTML = roleBar(gig) + steps.map((st, i) => {
-      const off = effectiveOffset(st.song, st.entry);
+      const off = stepOffset(st);
       const ctx = ctxFor(st.song.lines, off, true, st.song.key);
-      const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
+      const label = ctx.hasKey ? keyLabel(ctx) : offText(off);
+      const key = `<button class="key-chip key-btn${ctx.hasKey ? '' : ' plain'}"${ctx.hasKey ? ` style="--h:${hue(ctx.key.pc)}"` : ''} data-act="tone" data-n="${i}" aria-label="Tono de «${esc(st.song.title)}»: ${esc(label)}. Cambiar">${esc(label)}${ctx.hasKey && off ? `<small>${esc(offText(off))}</small>` : ''}</button>`;
       const from = gig && st.owner !== gig ? `<span class="badge">${esc(st.owner.name)}</span>` : '';
       return `<article class="cont-song" data-n="${i}" id="song-${i + 1}">
-        <a class="cont-head" href="${seq.href(i, st)}" title="Abrir sola (tono y secciones)">
-          <span class="num">${i + 1}</span>
-          <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${[durText(songDuration(st.song, st.entry?.sections)), esc(st.song.artist || '')].filter(Boolean).join(' · ')}${from}</span></span>
+        <div class="cont-top">
+          <a class="cont-head" href="${seq.href(i, st)}" title="Abrir sola (tono y secciones)">
+            <span class="num">${i + 1}</span>
+            <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${[durText(songDuration(st.song, st.entry?.sections)), esc(st.song.artist || '')].filter(Boolean).join(' · ')}${from}</span></span>
+          </a>
           ${key}
-        </a>
+        </div>
         ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections, role, hl: highlighter(st.song, gig, who) })}
         ${container.transitions && steps[i + 1] ? pasilloHtml(transitionBetween(st, steps[i + 1])) : ''}
       </article>`;
@@ -2410,10 +2521,18 @@ function showContinuous(seq, startAt = 1) {
   }
 
   app.onclick = (e) => {
+    const inSheet = !!e.target.closest('#sheet');
+    // Mientras avanza, tocar la hoja (donde sea) solo pausa: ni abre ni cierra secciones,
+    // ni abre canciones, ni cambia el tono. Así un toque nunca hace saltar la lectura.
+    if (playing && inSheet) {
+      e.preventDefault();
+      setPlaying(false);
+      return;
+    }
     const b = e.target.closest('[data-act]');
     if (!b) {
-      // Tocar la letra pausa o sigue (no los enlaces de cada canción).
-      if (e.target.closest('#sheet') && !e.target.closest('a')) setPlaying(!playing);
+      // Parado: tocar la letra sigue (no los enlaces de cada canción).
+      if (inSheet && !e.target.closest('a')) setPlaying(true);
       return;
     }
     switch (b.dataset.act) {
@@ -2435,6 +2554,11 @@ function showContinuous(seq, startAt = 1) {
       case 'fdown': font(-2); break;
       case 'theme': toggleTheme(); break;
       case 'tuner': setPlaying(false); openTuner(); break;
+      case 'tone': {
+        const st = steps[Number(b.dataset.n)];
+        if (st) toneDialog(st, () => sheet.isConnected && keepReading(draw));
+        break;
+      }
       case 'exit': {
         // Vuelve al visor de la canción que se está leyendo, en el mismo punto.
         const r = reading();

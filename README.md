@@ -19,14 +19,23 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   las secciones de ese cancionero; las sueltas pueden tener tono y secciones propios en el
   bolo. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
   pasados.
+- **Tono por capas**: la canción tiene su tono; el cancionero puede cambiarlo para sí; y el
+  bolo puede volver a cambiarlo solo para esa actuación (también en canciones que vienen de un
+  cancionero). Por ejemplo: canción en su tono original, en el cancionero +1, en el bolo +2.
+  Cada capa que no se toca hereda la de arriba. Se cambia tocando el tono en la lista del
+  cancionero o del bolo, en la cabecera de cada canción del modo continuo o con − / + en el
+  visor; el diálogo muestra las capas, dónde se guarda el cambio y «Quitar este ajuste» para
+  volver a heredar. En la lista del bolo, «tono del bolo» avisa de los que tienen ajuste propio.
 - **Modo continuo (teleprompter)**: botón azul de la cabecera de cualquier canción. Sigue
   desde esa canción y desde el punto por el que ibas: en un bolo o cancionero, con todo lo
   que viene detrás como una sola hoja larga (cada canción con su número, tono y cancionero;
   tocar la cabecera la abre sola); en una canción suelta, solo ella. Así se puede volver al
   bolo, saltar a otra canción y seguir en continuo desde allí. ▶ hace que avance solo y que
   cada canción pase en lo que dura; − / + ajustan el ritmo en pasos del 10 % (se recuerda
-  en el dispositivo) y tocar la letra o la barra espaciadora pausa y sigue; se para solo al
-  final. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
+  en el dispositivo) y la barra espaciadora pausa y sigue; se para solo al final. Mientras
+  avanza, tocar la hoja en cualquier sitio (cabeceras de sección y botones de tono incluidos)
+  solo pausa: no pliega secciones ni abre nada. Parado, tocar la letra sigue y las cabeceras
+  pliegan como siempre. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
 - **Pasillos** (opcionales): en el menú ⋮ de un cancionero o bolo, «Sugerir pasillos». Al final
   de cada canción aparece cómo enlazarla con la siguiente: las dos tonalidades, el último y el
   primer acorde, y hasta tres propuestas (directo, dominante, ii–V, acorde pivote, subida de

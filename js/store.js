@@ -13,7 +13,7 @@ export function load() {
     songs: Array.isArray(data.songs) ? data.songs : null,
     // Cancioneros: { id, name, createdAt, entries: [{ songId, sections: { [claveSección]: oculta }, transpose? }] }
     books: Array.isArray(data.books) ? data.books : [],
-    // Bolos: { id, name, date: 'AAAA-MM-DD' | '', place, items: [{ type: 'book', bookId } |
+    // Bolos: { id, name, date: 'AAAA-MM-DD' | '', place, items: [{ type: 'book', bookId, tones?: { songId: semitonos } } |
     //          { type: 'song', songId, sections, transpose? }], groupId? }
     gigs: Array.isArray(data.gigs) ? data.gigs : [],
     // Grupos: { id, name, members: [{ id, name, roles }] } (ver roles.js). Los bolos llevan groupId.

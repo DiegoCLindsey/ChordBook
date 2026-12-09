@@ -103,6 +103,9 @@ export function describe(d, names) {
       field('Lugar', l.place || '—', r.place || '—');
       const items = (g) => (g.items || []).map((it) => (it.type === 'book' ? `[${names.book(it.bookId)}]` : names.song(it.songId)));
       field('Repertorio', list(items(l)), list(items(r)));
+      const tones = (g) => (g.items || []).map((it) => (it.type === 'book' ? Object.entries(it.tones || {}) : Number.isFinite(it.transpose) ? [[it.songId, it.transpose]] : []))
+        .flat().map(([id, t]) => `${names.song(id)} ${tone(t)}`).sort();
+      field('Tonos propios', list(tones(l)), list(tones(r)));
       field('Voces propias del bolo', voicesText(l.voices, names.song), voicesText(r.voices, names.song));
       field('Pasillos', l.transitions ? 'sí' : 'no', r.transitions ? 'sí' : 'no');
     }
