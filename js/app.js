@@ -358,6 +358,9 @@ const study = {
   sel: null, // sección que se marcará
   touched: -Infinity, // cuándo se movió la hoja a mano por última vez
   onSection: null, // el mástil se redibuja al cambiar de sección
+  restore: undefined, // lo guardado la última vez (se usa en la primera vista con reproductor)
+  resumeAt: 0, // segundo por el que seguir al dar al play (lo guardado)
+  resumeSong: null,
 };
 const studySong = () => study.view?.queue[studyIndex()] || null;
 /** Tiempos (s) de las secciones en el audio de la canción; null si no hay o son de otro enlace. */
@@ -386,6 +389,7 @@ const fmtMark = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, 
  */
 function studyTick() {
   if (!study.view || !study.playing || !study.ctrl) return;
+  savePlayer();
   // Si el aviso del final no llega, el final se nota por el tiempo.
   if (study.dur && study.pos >= study.dur - 4000 && studyNow() * 1000 >= study.dur - 150) return studyEnded();
   const i = studyIndex();
@@ -427,6 +431,25 @@ function studyPaint(scroll = false) {
   if (scroll && performance.now() - study.touched > 4000) study.view.follow?.(el);
 }
 const studyAuto = () => state.settings.studyAuto !== false;
+
+// Lo que tiene el reproductor (canción, audio y por dónde va) se guarda en el dispositivo:
+// al volver a abrir la app, la lista vuelve a esa canción y el play sigue desde ahí.
+const PLAYER_KEY = 'chordbook.player';
+let savedAt = 0;
+function savePlayer(force = false) {
+  if (!study.songId || !study.loaded) return;
+  if (!force && performance.now() - savedAt < 2000) return;
+  savedAt = performance.now();
+  const pos = study.resumeAt && study.resumeSong === study.songId ? study.resumeAt : studyNow();
+  kv.set(PLAYER_KEY, JSON.stringify({ song: study.songId, audio: study.loaded, pos: Math.round(pos * 10) / 10 })).catch(() => {});
+}
+function loadSavedPlayer() {
+  try {
+    const r = JSON.parse(kv.get(PLAYER_KEY));
+    return r && typeof r.song === 'string' && typeof r.audio === 'string' ? { song: r.song, audio: r.audio, pos: Number(r.pos) || 0 } : null;
+  } catch { return null; }
+}
+window.addEventListener('pagehide', () => savePlayer(true));
 const studyIndex = () => {
   const v = study.view;
   if (!v) return -1;
@@ -526,6 +549,7 @@ function studyReady(a = null) {
 /** Pone en el reproductor la canción song (sin enlace: aviso y botón para añadirlo). */
 function studyLoad(song) {
   if (study.songId !== song.id) { setActive(null); study.sel = null; }
+  if (study.resumeSong && study.resumeSong !== song.id) { study.resumeAt = 0; study.resumeSong = null; }
   study.songId = song.id;
   const a = audioOf(song);
   const src = audioSrc(a);
@@ -555,6 +579,7 @@ function studyLoad(song) {
   // final): no son de esta, y tomarlos por su final haría saltar varias canciones seguidas.
   study.fresh = performance.now() + 3000;
   pl.load(audioId(a));
+  savePlayer(true);
 }
 
 /** Estado que manda el iframe: al acabar la canción, pasa a la siguiente si se ha pedido. */
@@ -568,6 +593,19 @@ function studyUpdate(d) {
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
   if (Number.isFinite(d.duration) && d.duration > 0) study.dur = d.duration;
   if (Number.isFinite(d.position)) { study.pos = d.position; study.at = performance.now(); }
+  // Lo guardado: al empezar a sonar, sigue desde ahí.
+  if (study.playing && study.resumeAt && study.resumeSong === study.songId) {
+    const t = study.resumeAt;
+    study.resumeAt = 0;
+    study.resumeSong = null;
+    if (study.pos / 1000 < t - 2) {
+      study.fresh = 0;
+      study.ctrl.seek(t);
+      study.pos = t * 1000;
+      study.at = performance.now();
+    }
+  }
+  if (wasPlaying && !study.playing) savePlayer(true);
   const dur = study.dur;
   if (study.playing && dur && study.pos < dur - 3000) study.ended = false;
   // Fin de la canción: Spotify la deja parada al final o vuelve al principio.
@@ -610,9 +648,10 @@ function studyHead() {
   const song = v.queue[i];
   t.textContent = song?.title || '';
   const shown = v.queue[v.index];
-  document.getElementById('sp-s').textContent = v.queue.length > 1
+  const resume = study.resumeAt && study.resumeSong === study.songId ? ` · sigue en ${formatDuration(Math.round(study.resumeAt))}` : '';
+  document.getElementById('sp-s').textContent = (v.queue.length > 1
     ? `${i + 1}/${v.queue.length}${!v.list && shown && shown.id !== study.songId ? ` · en pantalla: ${shown.title}` : ''}`
-    : (song?.artist || '');
+    : (song?.artist || '')) + resume;
   const head = document.querySelector('#study .sp-head');
   head.querySelector('[data-sp=prev]').disabled = i <= 0;
   head.querySelector('[data-sp=next]').disabled = i < 0 || i >= v.queue.length - 1;
@@ -637,6 +676,22 @@ function studyHead() {
  */
 function studySync(view, now = false) {
   study.view = view;
+  if (study.restore === undefined) {
+    // La primera vez tras abrir la app: vuelve a la canción que tenía el reproductor.
+    const r = loadSavedPlayer();
+    study.restore = null;
+    const i = r ? view.queue.findIndex((s) => s.id === r.song) : -1;
+    const song = view.queue[i];
+    if (song && audioOf(song) === r.audio) {
+      study.resumeAt = r.pos > 3 ? r.pos : 0;
+      study.resumeSong = song.id;
+      if (i !== view.index) {
+        study.force = song.id;
+        view.goTo(i);
+        now = true;
+      }
+    }
+  }
   const want = study.force ? view.queue.find((s) => s.id === study.force) : null;
   if (want && (now || view.queue[view.index]?.id === want.id)) { study.force = null; studyLoad(want); }
   else if (!want && !study.playing && !study.wantPlay && view.queue[view.index]) studyLoad(view.queue[view.index]);
