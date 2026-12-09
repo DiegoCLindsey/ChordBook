@@ -5,7 +5,7 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = 'bc426a505e61';
+const VERSION = '5b6a0077918e';
 const FILES = [
   './',
   'index.html',
@@ -28,6 +28,7 @@ const FILES = [
   'js/fretboard.js',
   'js/spotify.js',
   'js/audio.js',
+  'js/bigui.js',
   'js/icons.js',
   'js/kv.js',
   'js/music.js',
