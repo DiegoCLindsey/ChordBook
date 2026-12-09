@@ -81,6 +81,8 @@ export function describe(d, names) {
       field('Voces', songVoicesText(l.voices), songVoicesText(r.voices));
       const scale = (x) => (x.scale ? `${SCALES[x.scale.type]?.name || x.scale.type}${Number.isInteger(x.scale.root) ? ` (${x.scale.root})` : ''}` : 'por defecto');
       field('Escala', scale(l), scale(r));
+      const marks = (x) => { const n = x.sync?.track === x.spotify ? Object.keys(x.sync?.at || {}).length : 0; return n ? `${n} marcadas` : '—'; };
+      field('Secciones en el audio', marks(l), marks(r));
       field('Spotify', l.spotify ? 'con enlace' : '—', r.spotify ? (r.spotify === l.spotify ? 'con enlace' : 'otro enlace') : '—');
       const diff = lineDiff(songText(l), songText(r));
       if (diff.some((o) => o.op !== ' ')) lines = compact(diff);

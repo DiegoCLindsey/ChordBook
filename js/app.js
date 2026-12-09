@@ -317,13 +317,20 @@ function studyPanel() {
         <div class="sp-none" id="sp-none" hidden><p class="muted small">Esta canción no tiene enlace de Spotify.</p><button class="chip-btn" data-sp="link">Añadir enlace</button></div>
         <div class="sp-foot">
           <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente (las que no tienen enlace se saltan)">Seguir con la siguiente</button>
+          <button class="chip-btn" data-sp="marks" id="sp-marks" aria-pressed="false" title="Marcar dónde empieza cada sección en el audio"><span>Secciones</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de Spotify de esta canción">${ICON.edit}</button>
           <a class="sp-login small" href="${SPOTIFY_LOGIN}" target="_blank" rel="noopener" title="Sin sesión de Spotify en este navegador solo suenan unos 30 s">¿Solo 30 s? Inicia sesión</a>
         </div>
+        <div class="sp-box" id="sp-box" hidden></div>
       </section>
       <div class="aid-main"></div>`;
     document.body.append(aside);
     aside.querySelector('#study').addEventListener('click', studyClick);
+    setInterval(studyTick, 200);
+    // Si se mueve la hoja a mano, durante un rato no se la lleva a la sección que suena.
+    const touched = () => { study.touched = performance.now(); };
+    for (const ev of ['wheel', 'touchmove']) window.addEventListener(ev, touched, { passive: true });
+    window.addEventListener('keydown', (e) => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) touched(); });
   }
   return aside;
 }
@@ -339,9 +346,78 @@ const study = {
   dur: 0,
   wantPlay: false, // que suene en cuanto se cargue (al pasar a la siguiente)
   force: null, // canción a cargar aunque esté sonando otra (anterior / siguiente)
-  view: null, // { queue: [song], index, goTo(i) } de la vista actual
+  view: null, // { queue: [song], index, goTo(i), over(i), secEl(i, gi), follow(el) } de la vista actual
   mounted: 0,
+  at: 0, // cuándo llegó la última posición (para calcular la de ahora)
+  active: null, // sección que suena: { i, gi, key, instr }
+  marking: false, // marcando secciones
+  sel: null, // sección que se marcará
+  touched: -Infinity, // cuándo se movió la hoja a mano por última vez
+  onSection: null, // el mástil se redibuja al cambiar de sección
 };
+const studySong = () => study.view?.queue[studyIndex()] || null;
+/** Tiempos (s) de las secciones en el audio de la canción; null si no hay o son de otro enlace. */
+const syncOf = (song) => (song?.spotify && song.sync?.track === song.spotify ? song.sync.at : null);
+const secKey = (g) => g.key ?? '_';
+const secLabel = (g) => g.label ?? 'Inicio';
+/** Secciones marcadas, por orden de tiempo: [{ g, gi, key, t }]. */
+function timeline(song) {
+  const at = syncOf(song);
+  if (!at) return [];
+  return groupSections(song.lines).map((g, gi) => ({ g, gi, key: secKey(g), t: at[secKey(g)] }))
+    .filter((x) => Number.isFinite(x.t)).sort((a, b) => a.t - b.t);
+}
+/** Por dónde va el audio, en segundos (entre avisos del reproductor, se cuenta el tiempo). */
+const studyNow = () => (study.pos + (study.playing ? performance.now() - study.at : 0)) / 1000;
+const fmtMark = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+
+/**
+ * Mientras suena: qué sección es (se resalta, la hoja va a ella y el mástil enseña sus acordes).
+ * Las secciones ocultas (en la canción o en el bolo o cancionero) se saltan; si lo que queda
+ * está oculto, la canción acaba ahí.
+ */
+function studyTick() {
+  if (!study.view || !study.playing || !study.ctrl) return;
+  // Si el aviso del final no llega, el final se nota por el tiempo.
+  if (study.dur && study.pos >= study.dur - 4000 && studyNow() * 1000 >= study.dur - 150) return studyEnded();
+  const i = studyIndex();
+  const song = study.view.queue[i];
+  const tl = timeline(song);
+  if (!tl.length) return setActive(null);
+  const now = studyNow();
+  let k = -1;
+  tl.forEach((x, j) => { if (x.t <= now + 0.05) k = j; });
+  if (k < 0) return setActive(null);
+  const over = study.view.over?.(i);
+  const off = (x) => sectionHidden(x.g, over);
+  // Marcando se oye todo: no se salta nada.
+  if (off(tl[k]) && !study.marking) {
+    const nx = tl.slice(k + 1).find((x) => !off(x));
+    if (!nx) return studyEnded();
+    study.ctrl.seek(nx.t);
+    study.pos = nx.t * 1000;
+    study.at = performance.now();
+    k = tl.indexOf(nx);
+  }
+  setActive({ i, gi: tl[k].gi, key: tl[k].key, instr: tl[k].g.pause > 0, song: song.id });
+}
+function setActive(a) {
+  const cur = study.active;
+  if (a ? cur && cur.i === a.i && cur.gi === a.gi && cur.song === a.song : !cur) return;
+  study.active = a;
+  studyPaint(true);
+  study.onSection?.();
+  if (study.marking) studyMarks();
+}
+/** Resalta en la hoja la sección que suena y, si se pide, lleva la hoja hasta ella. */
+function studyPaint(scroll = false) {
+  document.querySelectorAll('#sheet .sec.now').forEach((e) => e.classList.remove('now'));
+  const a = study.active;
+  const el = a && study.view?.secEl?.(a.i, a.gi);
+  if (!el) return;
+  el.classList.add('now');
+  if (scroll && performance.now() - study.touched > 4000) study.view.follow?.(el);
+}
 const studyAuto = () => state.settings.studyAuto !== false;
 const studyIndex = () => {
   const v = study.view;
@@ -368,11 +444,15 @@ function studyCreate(uri) {
 
 /** Pone en el reproductor la canción song (sin enlace: aviso y botón para añadirlo). */
 function studyLoad(song) {
+  if (study.songId !== song.id) { setActive(null); study.sel = null; }
   study.songId = song.id;
   const id = song.spotify || null;
   document.getElementById('sp-none').hidden = !!id;
   document.getElementById('sp-frame').hidden = !id;
   document.getElementById('sp-edit').hidden = !id;
+  document.getElementById('sp-marks').hidden = !id;
+  if (!id) study.marking = false;
+  studyMarks();
   if (!id) {
     if (study.playing) study.ctrl?.pause();
     if (study.wantPlay) { study.wantPlay = false; studyStep(1, true); } // sin enlace: se salta
@@ -385,6 +465,7 @@ function studyLoad(song) {
   study.loaded = id;
   study.pos = 0;
   study.dur = 0;
+  study.ended = false;
   if (study.ctrl) {
     study.ctrl.loadUri(spotifyUri(id));
     // Al pasar sola a la siguiente, que suene en cuanto esté (si «ready» no llega, por si acaso).
@@ -395,15 +476,26 @@ function studyLoad(song) {
 /** Estado que manda el iframe: al acabar la canción, pasa a la siguiente si se ha pedido. */
 function studyUpdate(d) {
   const wasPlaying = study.playing;
-  const nearEnd = study.dur > 0 && study.pos >= study.dur - 1500;
+  const before = studyNow() * 1000; // por dónde iba (contando el tiempo desde el último aviso)
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
   if (Number.isFinite(d.duration) && d.duration > 0) study.dur = d.duration;
-  if (Number.isFinite(d.position)) study.pos = d.position;
-  if (wasPlaying && d.isPaused && nearEnd) {
-    study.playing = false;
-    if (studyAuto()) studyStep(1, true);
-  }
+  if (Number.isFinite(d.position)) { study.pos = d.position; study.at = performance.now(); }
+  const dur = study.dur;
+  if (study.playing && dur && study.pos < dur - 3000) study.ended = false;
+  // Fin de la canción: Spotify la deja parada al final o vuelve al principio.
+  if (dur && d.isPaused && (study.pos >= dur - 1500 || (wasPlaying && study.pos === 0 && before >= dur - 4000))) return studyEnded();
   studyHead();
+}
+
+/** La canción ha acabado: en un bolo o cancionero, pasa a la siguiente (si «Seguir» está puesto). */
+function studyEnded() {
+  if (study.ended) return;
+  study.ended = true;
+  if (study.playing) study.ctrl?.pause(); // que Spotify no siga con otra cosa
+  study.playing = false;
+  setActive(null);
+  if (studyAuto()) studyStep(1, true);
+  else studyHead();
 }
 
 /** Anterior / siguiente del reproductor: la hoja va a esa canción y, si sonaba, suena la nueva. */
@@ -439,6 +531,11 @@ function studyHead() {
   head.querySelector('[data-sp=prev]').disabled = i <= 0;
   head.querySelector('[data-sp=next]').disabled = i < 0 || i >= v.queue.length - 1;
   document.querySelector('#study [data-sp=auto]').setAttribute('aria-pressed', String(studyAuto()));
+  const n = song ? groupSections(song.lines).length : 0;
+  const m = song ? Object.keys(syncOf(song) || {}).length : 0;
+  const mb = document.getElementById('sp-marks');
+  mb.firstElementChild.textContent = m ? `Secciones ${Math.min(m, n)}/${n}` : 'Secciones';
+  mb.setAttribute('aria-pressed', String(study.marking));
 }
 
 /**
@@ -456,9 +553,48 @@ function studySync(view, now = false) {
 /** Fuera del modo estudio: se para y se esconde. */
 function studyStop() {
   if (study.playing) study.ctrl?.pause();
+  study.active = null;
+  study.marking = false;
   study.wantPlay = false;
   study.force = null;
   study.view = null;
+}
+
+/** Marcar secciones: con la canción sonando, «Marcar» guarda dónde empieza la sección elegida y pasa a la siguiente. */
+function studyMarks() {
+  const box = document.getElementById('sp-box');
+  if (!box) return;
+  const song = studySong();
+  box.hidden = !study.marking || !song?.spotify;
+  if (box.hidden) return;
+  const at = syncOf(song) || {};
+  const groups = groupSections(song.lines);
+  if (!groups.some((g) => secKey(g) === study.sel)) study.sel = secKey(groups.find((g) => !Number.isFinite(at[secKey(g)])) || groups[0] || {});
+  const selG = groups.find((g) => secKey(g) === study.sel);
+  box.innerHTML = `
+    <p class="muted small">Pon la canción y toca «Marcar» justo cuando empiece cada sección. Luego se afina con − y +.</p>
+    <div class="spm-list">${groups.map((g) => {
+      const k = secKey(g);
+      const t = at[k];
+      const has = Number.isFinite(t);
+      return `<div class="spm-row${k === study.sel ? ' sel' : ''}${study.active?.key === k && study.active.song === song.id ? ' now' : ''}" data-k="${esc(k)}">
+        <button class="spm-name" data-sp="msel">${esc(secLabel(g))}</button>
+        <span class="spm-t">${has ? fmtMark(t) : '—'}</span>
+        <button class="icon-btn sm" data-sp="mseek" aria-label="Escuchar desde aquí"${has ? '' : ' disabled'}>${ICON.play}</button>
+        <button class="icon-btn sm txt" data-sp="mnudge" data-d="-0.5" aria-label="Medio segundo antes"${has ? '' : ' disabled'}>−</button>
+        <button class="icon-btn sm txt" data-sp="mnudge" data-d="0.5" aria-label="Medio segundo después"${has ? '' : ' disabled'}>+</button>
+        <button class="icon-btn sm" data-sp="mdel" aria-label="Quitar la marca"${has ? '' : ' disabled'}>${ICON.close}</button>
+      </div>`;
+    }).join('')}</div>
+    ${selG ? `<button class="btn primary sp-mark" data-sp="mark">Marcar «${esc(secLabel(selG))}»</button>` : '<p class="muted small">La canción no tiene secciones.</p>'}`;
+}
+function setMark(song, key, t) {
+  const at = { ...(syncOf(song) || {}) };
+  if (t == null) delete at[key];
+  else at[key] = Math.max(0, Math.round(t * 10) / 10);
+  if (Object.keys(at).length) song.sync = { track: song.spotify, at };
+  else delete song.sync;
+  save(song);
 }
 
 async function studyLinkDialog(song) {
@@ -484,6 +620,32 @@ async function studyClick(e) {
     case 'prev': studyStep(-1); break;
     case 'next': studyStep(1); break;
     case 'auto': state.settings.studyAuto = !studyAuto(); persistLocal(); studyHead(); break;
+    case 'marks': study.marking = !study.marking; studyMarks(); studyHead(); break;
+    case 'msel': study.sel = b.closest('.spm-row').dataset.k; studyMarks(); break;
+    case 'mark': case 'mseek': case 'mnudge': case 'mdel': {
+      const song = studySong();
+      if (!song?.spotify) break;
+      const k = b.dataset.sp === 'mark' ? study.sel : b.closest('.spm-row').dataset.k;
+      const t = syncOf(song)?.[k];
+      if (b.dataset.sp === 'mark') {
+        setMark(song, k, studyNow());
+        // La siguiente por orden pasa a ser la elegida.
+        const keys = groupSections(song.lines).map(secKey);
+        study.sel = keys[keys.indexOf(k) + 1] ?? k;
+      } else if (b.dataset.sp === 'mseek') {
+        if (!study.ctrl) break;
+        study.ctrl.seek(t);
+        study.pos = t * 1000;
+        study.at = performance.now();
+        if (!study.playing) study.ctrl.play();
+      } else if (b.dataset.sp === 'mnudge') setMark(song, k, t + Number(b.dataset.d));
+      else setMark(song, k, null);
+      study.active = null; // que se vuelva a calcular con las marcas nuevas
+      studyMarks();
+      studyHead();
+      study.onSection?.();
+      break;
+    }
     case 'link': {
       const song = study.view?.queue.find((s) => s.id === study.songId);
       if (song && await studyLinkDialog(song) && study.view) { study.loaded = study.loaded === song.spotify ? study.loaded : null; studyLoad(song); studyHead(); }
@@ -544,13 +706,14 @@ function mountAid(sheet, current) {
   let raf = 0;
   let timer = 0; // al desplazarse, como mucho unas pocas veces por segundo
   const chipKey = (c) => `${c.dataset.cr}|${c.dataset.cs}|${c.dataset.cb}`;
-  const visibleChords = () => {
+  // Los acordes a la vista o, si se da, los de una sección (la que suena).
+  const visibleChords = (within = null) => {
     const top = (document.querySelector('.bar')?.getBoundingClientRect().bottom || 0) + 4;
     const bottom = (document.querySelector('.controls')?.getBoundingClientRect().top || innerHeight) - 4;
     const seen = new Map();
-    for (const c of sheet.querySelectorAll('.chip[data-cr]')) {
+    for (const c of (within || sheet).querySelectorAll('.chip[data-cr]')) {
       const r = c.getBoundingClientRect();
-      if (r.bottom < top || r.top > bottom || !r.height) continue;
+      if (!within && (r.bottom < top || r.top > bottom || !r.height)) continue;
       // Un acorde que se repite (o que se escribe distinto pero se ve igual) sale una vez.
       const name = c.textContent.trim();
       if (!seen.has(name)) seen.set(name, { key: chipKey(c), name, chord: { root: Number(c.dataset.cr), suffix: c.dataset.cs, bass: c.dataset.cb === '' ? null : Number(c.dataset.cb) } });
@@ -589,21 +752,25 @@ function mountAid(sheet, current) {
     const kind = state.settings.aid;
     const cur = current();
     if (!cur?.song) return;
-    studySync({ queue: cur.queue || [cur.song], index: cur.index || 0, goTo: cur.goTo || (() => {}) });
+    studySync({ queue: cur.queue || [cur.song], index: cur.index || 0, goTo: cur.goTo || (() => {}), over: cur.over, secEl: cur.secEl, follow: cur.follow });
+    // Con el audio marcado por secciones, el mástil enseña la sección que suena (si está en pantalla).
+    const a = study.active;
+    const live = a && cur.secEl?.(a.i, a.gi);
+    const liveG = live && groupSections(cur.queue[a.i].lines)[a.gi];
     const scale = songScale(cur.song.scale, cur.ctx.key, cur.ctx.offset);
     const scaleName = `${noteName(scale.root, cur.ctx)} ${SCALES[scale.type].name.toLowerCase()}`;
-    const solo = cur.solo && kind === 'guitar';
+    const solo = (cur.solo || !!(live && a.instr)) && kind === 'guitar';
     const audioOnly = kind === 'audio';
     const showScale = solo || preview;
-    const items = showScale ? [] : visibleChords();
-    const sig = [kind, showScale, solo, cur.song.id, scale.root, scale.type, state.settings.notation, items.map((x) => x.key + x.name).join(','), [...aidVariant].join()].join('#');
+    const items = showScale ? [] : visibleChords(live || null);
+    const sig = [kind, showScale, solo, cur.song.id, live ? a.key : '', scale.root, scale.type, state.settings.notation, items.map((x) => x.key + x.name).join(','), [...aidVariant].join()].join('#');
     if (sig === last) return;
     last = sig;
     const body = audioOnly ? '' : showScale
-      ? `<div class="aid-scale"><p class="aid-title">${solo ? 'Instrumental · ' : ''}<b>${esc(scaleName)}</b></p>
+      ? `<div class="aid-scale"><p class="aid-title">${solo ? (live ? `Suena · ${esc(secLabel(liveG))} · ` : 'Instrumental · ') : ''}<b>${esc(scaleName)}</b></p>
           ${neckSvg(kind === 'bass' ? BASS : GUITAR, scaleNotes(scale.root, scale.type), { frets: 15, vertical: true, names: (pc) => noteName(pc, { ...cur.ctx, pretty: true }) })}</div>`
       : items.length
-        ? (kind === 'bass' ? bassNeck(items, cur.ctx) : `<div class="aid-cards">${items.map(card).join('')}</div>`)
+        ? (live ? `<p class="aid-title">Suena · <b>${esc(secLabel(liveG))}</b></p>` : '') + (kind === 'bass' ? bassNeck(items, cur.ctx) : `<div class="aid-cards">${items.map(card).join('')}</div>`)
         : '<p class="aid-empty muted">No hay acordes a la vista.</p>';
     aside.innerHTML = `
       <div class="aid-head">
@@ -631,6 +798,7 @@ function mountAid(sheet, current) {
     update();
   };
   aside.addEventListener('click', onClick);
+  study.onSection = () => { last = ''; update(); };
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', update);
   update();
@@ -2082,6 +2250,14 @@ const stampOf = (x, now) => Number(x.updatedAt) || now;
 const sectionsOf = (x) => (x.sections && typeof x.sections === 'object' ? { ...x.sections } : {});
 const toneOf = (x) => (Number.isFinite(x.transpose) ? { transpose: x.transpose } : {});
 
+/** Marcas de secciones en el audio: { track, at: { clave de sección: segundos } }. */
+function sanitizeSync(x) {
+  const track = parseSpotify(x?.track);
+  if (!track || !x.at || typeof x.at !== 'object') return null;
+  const at = Object.fromEntries(Object.entries(x.at).filter(([, t]) => Number.isFinite(t) && t >= 0));
+  return Object.keys(at).length ? { track, at } : null;
+}
+
 function sanitizeSong(s) {
   const now = Date.now();
   return {
@@ -2094,6 +2270,7 @@ function sanitizeSong(s) {
     ...(s.key && Number.isInteger(s.key.pc) && s.key.pc >= 0 && s.key.pc < 12 ? { key: { pc: s.key.pc, minor: !!s.key.minor } } : {}),
     ...(sanitizeSongVoices(s.voices) ? { voices: sanitizeSongVoices(s.voices) } : {}),
     ...(parseSpotify(s.spotify) ? { spotify: parseSpotify(s.spotify) } : {}),
+    ...(sanitizeSync(s.sync) ? { sync: sanitizeSync(s.sync) } : {}),
     ...(s.scale && SCALES[s.scale.type] ? { scale: { type: s.scale.type, ...(Number.isInteger(s.scale.root) && s.scale.root >= 0 && s.scale.root < 12 ? { root: s.scale.root } : {}) } } : {}),
     createdAt: Number(s.createdAt) || now,
     updatedAt: stampOf(s, now),
@@ -2685,11 +2862,15 @@ function showViewer(id, seq = null, pos = -1) {
     $('#toff').textContent = offText(off);
     $('#tkey').closest('button').title = toneLayers(tstep).map((l) => `${l.label}: ${l.own ? offText(l.value) : 'como arriba'}`).join('\n') + '\nToca para quitar el ajuste de aquí';
     aid?.update(true);
+    studyPaint();
   };
   aid = mountAid(sheet, () => ({
     song, ctx: ctxFor(song.lines, stepOffset(tstep), true, song.key), solo: false,
     queue: seq ? seq.steps.map((st) => st.song) : [song], index: seq ? pos : 0,
     goTo: (i) => { if (seq?.steps[i] && i !== pos) go(seq.href(i, seq.steps[i])); },
+    over: (i) => (seq ? seq.steps[i]?.entry?.sections : null),
+    secEl: (i, gi) => (i === (seq ? pos : 0) ? sheet.querySelector(`.sec[data-sec="${gi}"]`) : null),
+    follow: (el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 70, behavior: 'smooth' }),
   }));
   draw();
   refreshView = draw;
@@ -2942,6 +3123,7 @@ function showContinuous(seq, startAt = 1) {
     $('#spd').textContent = `${promptPct()}%`;
     current();
     aid?.update(true);
+    studyPaint();
   };
 
   // Canción que se está viendo, en la cabecera.
@@ -3075,6 +3257,13 @@ function showContinuous(seq, startAt = 1) {
         if (hold) endHold();
         window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - innerHeight * 0.35 + 2);
         pos = window.scrollY;
+      },
+      over: (i) => steps[i]?.entry?.sections,
+      secEl: (i, gi) => sheet.querySelector(`.cont-song[data-n="${i}"] .sec[data-sec="${gi}"]`),
+      // Con el teleprompter en marcha manda él; si no, la sección que suena va a la altura de lectura.
+      follow: (el) => {
+        if (playing) return;
+        window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - innerHeight * 0.35 + 2, behavior: 'smooth' });
       },
     };
   });
