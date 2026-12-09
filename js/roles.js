@@ -89,16 +89,28 @@ export function lineKeys(lines) {
 
 export const emptyVoices = () => ({ main: null, marks: {} });
 
+/** Voz principal «ninguna» puesta a propósito (no hereda la del cancionero). */
+export const NO_MAIN = '-';
+
 /**
- * Reparto de voces que vale para la canción en este bolo: el del bolo si lo tiene, si no el del grupo.
- * → { cfg, scope: 'gig' | 'group' | null }
+ * Reparto de voces que vale para la canción en un sitio { group, book, gig }:
+ * el del bolo si lo tiene; si no, el del cancionero (si es del mismo grupo); si no, el del grupo.
+ * La voz principal sale del reparto; si no dice nada, la del cancionero por defecto.
+ * → { cfg (el guardado, para editar), eff (con la principal efectiva), scope: 'gig' | 'book' | 'group' | null,
+ *     def (principal por defecto del cancionero, o null) }
  */
-export function voicesFor(song, gig, group) {
-  const own = gig?.voices?.[song.id];
-  if (own) return { cfg: own, scope: 'gig' };
-  const base = group?.voices?.[song.id];
-  if (base) return { cfg: base, scope: 'group' };
-  return { cfg: emptyVoices(), scope: null };
+export function voicesFor(song, place = {}) {
+  const { group, book, gig } = place;
+  const bookOk = !!(book && group && book.groupId === group.id);
+  let cfg = null;
+  let scope = null;
+  if (gig?.voices?.[song.id]) { cfg = gig.voices[song.id]; scope = 'gig'; }
+  else if (bookOk && book.voices?.[song.id]) { cfg = book.voices[song.id]; scope = 'book'; }
+  else if (group?.voices?.[song.id]) { cfg = group.voices[song.id]; scope = 'group'; }
+  cfg ||= emptyVoices();
+  const def = bookOk && book.mainVoice && groupRoles(group).some((r) => r.id === book.mainVoice) ? book.mainVoice : null;
+  const main = cfg.main === NO_MAIN ? null : cfg.main || def;
+  return { cfg, eff: { ...cfg, main }, scope, def };
 }
 
 export const rangesFor = (cfg, key) => cfg?.marks?.[key] || [];

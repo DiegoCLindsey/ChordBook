@@ -9,7 +9,7 @@ import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
-import { KINDS, PALETTE, GENERIC, defaultRoles, groupRoles, groupVoices, roleOf, roleNames, nextColor, viewFor, lineKeys, voicesFor, rangesFor, paint, voiceHasPart, isEmptyVoices, dropVoice, emptyVoices, sanitizeRoles, sanitizeMembers, sanitizeVoiceMap } from './roles.js';
+import { KINDS, PALETTE, GENERIC, defaultRoles, groupRoles, groupVoices, roleOf, roleNames, nextColor, viewFor, lineKeys, voicesFor, rangesFor, paint, voiceHasPart, isEmptyVoices, dropVoice, emptyVoices, NO_MAIN, sanitizeRoles, sanitizeMembers, sanitizeVoiceMap } from './roles.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -978,12 +978,14 @@ function showBook(id) {
         <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
         <div class="menu-pop">
           <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!book.transitions}">Sugerir pasillos</button>
+          <button data-act="bookgroup">Grupo…</button>
           <button data-act="rename">Renombrar cancionero</button>
           <button data-act="delbook" class="danger-text">Eliminar cancionero</button>
         </div>
       </details>
     </header>
     <main class="library">
+      <div id="bookrole"></div>
       <p class="hint book-hint">Dentro de este cancionero, el tono que elijas y las secciones que ocultes (abre una canción y pulsa ${ICON.layers}) son solo suyos: no afectan a la canción ni a otros cancioneros.</p>
       <ol class="songs entries" id="list"></ol>
     </main>
@@ -995,7 +997,8 @@ function showBook(id) {
     book.entries = book.entries.filter((e) => findSong(e.songId));
     $('#bname').textContent = book.name;
     const total = totalText(book.entries.map((e) => songDuration(findSong(e.songId), e.sections)));
-    $('#bcount').textContent = [plural(book.entries.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
+    $('#bcount').textContent = [findGroup(book.groupId)?.name, plural(book.entries.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
+    $('#bookrole').innerHTML = findGroup(book.groupId) ? roleBar(placeOf(null, book), { book }) : '';
     list.classList.toggle('sorting', sorting);
     list.innerHTML = book.entries.length
       ? book.entries.map((e, i) => {
@@ -1043,6 +1046,45 @@ function showBook(id) {
       case 'pasillos':
         togglePasillos(book, b);
         break;
+      case 'bookgroup': {
+        menu.open = false;
+        const cur = book.groupId || '';
+        choiceDialog({
+          title: 'Grupo del cancionero',
+          message: '<p>Con grupo, el cancionero se ve como cada integrante (acordes, bajo, letra) y tiene voces: una principal por defecto y, si hace falta, un reparto propio por canción.</p>',
+          choices: [...[...state.groups].sort(byName).map((g) => ({ label: g.id === cur ? `✓ ${g.name}` : g.name, value: g.id })),
+            { label: cur ? 'Sin grupo' : '✓ Sin grupo', value: '', kind: 'primary' }],
+        }).then((v) => {
+          if (v == null || v === cur) return;
+          if (v) book.groupId = v; else delete book.groupId;
+          // La voz por defecto y los repartos propios eran del grupo anterior.
+          delete book.mainVoice;
+          delete book.voices;
+          save(book);
+          if (list.isConnected) draw();
+        });
+        break;
+      }
+      case 'as':
+        chooseViewer(placeOf(null, book)).then((changed) => changed && list.isConnected && draw());
+        break;
+      case 'bookmain': {
+        const group = findGroup(book.groupId);
+        if (!group) break;
+        const cur = book.mainVoice || '';
+        choiceDialog({
+          title: 'Voz principal por defecto',
+          message: `<p>La que lleva la melodía en las canciones de «${esc(book.name)}», salvo en las que se elija otra (en el visor, botón Voces). Quien la lleve ve toda la letra subrayada.</p>`,
+          choices: [...groupVoices(group).map((v) => ({ label: v.id === cur ? `✓ ${v.name}` : v.name, value: v.id })),
+            { label: cur ? 'Ninguna' : '✓ Ninguna', value: '', kind: 'primary' }],
+        }).then((v) => {
+          if (v == null || v === cur) return;
+          if (v) book.mainVoice = v; else delete book.mainVoice;
+          save(book);
+          if (list.isConnected) draw();
+        });
+        break;
+      }
       case 'tone': {
         const entry = book.entries[Number(b.dataset.i)];
         const song = entry && findSong(entry.songId);
@@ -1208,7 +1250,7 @@ function showGig(id) {
     $('#gname').textContent = gig.name;
     const total = totalText(setlist.map((st) => songDuration(st.song, st.entry?.sections)));
     $('#ginfo').textContent = [findGroup(gig.groupId)?.name, gigDate(gig), gig.place, plural(setlist.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
-    $('#gigrole').innerHTML = roleBar(gig);
+    $('#gigrole').innerHTML = roleBar(placeOf(gig));
     $('#playrow').hidden = !setlist.length;
     $('#play').href = `${gigHref(gig)}/play/1`;
     list.classList.toggle('sorting', sorting);
@@ -1299,7 +1341,7 @@ function showGig(id) {
         togglePasillos(gig, b);
         break;
       case 'as':
-        chooseViewer(gig).then((changed) => changed && list.isConnected && draw());
+        chooseViewer(placeOf(gig)).then((changed) => changed && list.isConnected && draw());
         break;
       case 'tone': {
         const step = gigSetlist(gig)[Number(b.dataset.n)];
@@ -1410,9 +1452,11 @@ async function createGroup() {
 
 async function deleteGroup(group) {
   const n = state.gigs.filter((g) => g.groupId === group.id).length;
+  const nb = state.books.filter((b) => b.groupId === group.id).length;
+  const theirs = [n && plural(n, 'bolo', 'bolos'), nb && plural(nb, 'cancionero', 'cancioneros')].filter(Boolean).join(' y ');
   const ok = await confirmDialog({
     title: `¿Eliminar el grupo «${group.name}»?`,
-    message: `<p>Se perderán sus integrantes, instrumentos y el reparto de voces de sus canciones.${n ? ` Sus ${plural(n, 'bolo', 'bolos')} <strong>no</strong> se borran: se quedan sin grupo.` : ''}</p>
+    message: `<p>Se perderán sus integrantes, instrumentos y el reparto de voces de sus canciones.${theirs ? ` Sus ${theirs} <strong>no</strong> se borran: se quedan sin grupo.` : ''}</p>
       <p>Las canciones no se tocan.</p>${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
     confirmLabel: 'Eliminar grupo',
   });
@@ -1563,6 +1607,11 @@ function showGroup(id) {
             for (const [sid, cfg] of Object.entries(gig.voices)) gig.voices[sid] = dropVoice(cfg, r.id);
             save(gig);
           }
+          for (const book of state.books.filter((x) => x.groupId === group.id && (x.voices || x.mainVoice === r.id))) {
+            for (const [sid, cfg] of Object.entries(book.voices || {})) book.voices[sid] = dropVoice(cfg, r.id);
+            if (book.mainVoice === r.id) delete book.mainVoice;
+            save(book);
+          }
         }
         if (v.remove) {
           group.roles = roles.filter((x) => x !== r);
@@ -1672,6 +1721,9 @@ function sanitizeBook(b) {
       .filter((e) => e && typeof e.songId === 'string')
       .map((e) => ({ songId: e.songId, sections: sectionsOf(e), ...toneOf(e) })),
     ...(b.transitions ? { transitions: true } : {}),
+    ...(typeof b.groupId === 'string' && b.groupId ? { groupId: b.groupId } : {}),
+    ...(typeof b.mainVoice === 'string' && b.mainVoice ? { mainVoice: b.mainVoice } : {}),
+    ...(b.voices && typeof b.voices === 'object' ? { voices: sanitizeVoiceMap(b.voices, true) } : {}),
     createdAt: Number(b.createdAt) || now,
     updatedAt: stampOf(b, now),
   };
@@ -1954,13 +2006,24 @@ function pasilloHtml(t) {
 const findGroup = (id) => (id ? state.groups.find((g) => g.id === id) : null);
 const memberText = (group, m) => `${m.name}${m.roles.length ? ` · ${roleNames(group, m.roles)}` : ''}`;
 
+const isBook = (o) => !!o && state.books.includes(o);
+
 /**
- * Quién está mirando (ajuste de este dispositivo). En un bolo con grupo, el integrante elegido
- * (state.settings.me[grupo]); si no, una vista suelta (state.settings.viewMode: acordes, bajo, letra).
+ * Sitio de las voces de una canción: el bolo (si se mira dentro de uno), el cancionero del que
+ * viene (si viene de uno) y el grupo (el del bolo o, fuera de un bolo, el del cancionero).
+ */
+function placeOf(gig, owner = null) {
+  const book = isBook(owner) ? owner : null;
+  return { gig: gig || null, book, group: findGroup(gig ? gig.groupId : book?.groupId) || null };
+}
+
+/**
+ * Quién está mirando (ajuste de este dispositivo). En un bolo o cancionero con grupo, el integrante
+ * elegido (state.settings.me[grupo]); si no, una vista suelta (state.settings.viewMode: acordes, bajo, letra).
  * → { group, member, roles: [objetos de rol], label }
  */
-function viewerOf(gig) {
-  const group = findGroup(gig?.groupId);
+function viewerOf(place) {
+  const group = place?.group || null;
   const member = group?.members.find((m) => m.id === state.settings.me?.[group.id]) || null;
   if (member) return { group, member, roles: member.roles.map((id) => roleOf(group, id)).filter(Boolean), label: memberText(group, member) };
   const g = GENERIC.find((x) => x.id === state.settings.viewMode);
@@ -1968,8 +2031,8 @@ function viewerOf(gig) {
 }
 
 /** Elegir quién mira: un integrante del grupo del bolo o, sin grupo, una vista suelta. Devuelve true si cambia. */
-async function chooseViewer(gig) {
-  const { group, member } = viewerOf(gig);
+async function chooseViewer(place) {
+  const { group, member } = viewerOf(place);
   const members = group?.members || [];
   const cur = member ? `m:${member.id}` : state.settings.viewMode ? `g:${state.settings.viewMode}` : '';
   const mark = (v, label) => (v === cur ? `✓ ${label}` : label);
@@ -1981,7 +2044,7 @@ async function chooseViewer(gig) {
     title: 'Ver como',
     message: members.length
       ? `<p>¿Quién eres en «${esc(group.name)}»? Se recuerda en este dispositivo. Cada integrante ve lo suyo: acordes, notas del bajo o solo letra, y las voces su parte subrayada.</p>`
-      : `<p>Acordes, solo las notas del bajo o solo la letra.${group ? ` Añade integrantes a «${esc(group.name)}» para elegir por persona y ver las voces.` : ' Las voces se ven en los bolos con grupo.'}</p>`,
+      : `<p>Acordes, solo las notas del bajo o solo la letra.${group ? ` Añade integrantes a «${esc(group.name)}» para elegir por persona y ver las voces.` : ' Las voces se ven en los bolos y cancioneros con grupo.'}</p>`,
     choices: [...choices, { label: mark('', 'Todo (acordes y letra)'), value: '', kind: 'primary' }],
   });
   if (v == null) return false;
@@ -1999,10 +2062,10 @@ async function chooseViewer(gig) {
  * El integrante ve subrayado lo suyo (todo, si lleva la voz principal); con «Todo» se ven
  * las partes de todas las voces, más discretas; editing: todas, para pintar.
  */
-function highlighter(song, gig, who, editing = false) {
-  const group = who.group;
-  if (!group || !gig) return null;
-  const { cfg, scope } = voicesFor(song, gig, group);
+function highlighter(song, place, who, editing = false) {
+  const group = place?.group;
+  if (!group) return null;
+  const { eff: cfg, scope } = voicesFor(song, place);
   const mine = new Set(viewFor(who.roles).voices);
   return {
     keys: lineKeys(song.lines), cfg, scope, editing, mine,
@@ -2013,11 +2076,16 @@ function highlighter(song, gig, who, editing = false) {
 }
 
 /** Tira bajo la cabecera: quién mira, voz principal y, en bolos con grupo, el botón de voces. */
-function roleBar(gig, { voicing = null, song = null } = {}) {
-  const who = viewerOf(gig);
+function roleBar(place, { voicing = null, song = null, book = null } = {}) {
+  const who = viewerOf(place);
   let note = '';
+  if (book && who.group && groupVoices(who.group).length) {
+    // En la lista del cancionero: su voz principal por defecto.
+    const def = roleOf(who.group, book.mainVoice);
+    note += `<button class="chip-btn" data-act="bookmain">${def ? `<span class="vchip" style="${colorVar(def)}">${esc(def.name)}</span>` : 'Ninguna'}<span>principal por defecto</span></button>`;
+  }
   if (song && who.group) {
-    const { cfg } = voicesFor(song, gig, who.group);
+    const { eff: cfg } = voicesFor(song, place);
     const main = roleOf(who.group, cfg.main);
     if (main) note += `<span class="role-hint"><span class="vchip" style="${colorVar(main)}">${esc(main.name)}</span> principal</span>`;
     const mine = viewFor(who.roles).voices.filter((v) => !voiceHasPart(cfg, v));
@@ -2031,38 +2099,54 @@ function roleBar(gig, { voicing = null, song = null } = {}) {
   </div>`;
 }
 
+const SCOPES = ['group', 'book', 'gig'];
+
 /**
  * Barra para repartir las voces de la canción: con qué voz se pinta (o goma), cuál es la
- * principal y dónde se guarda (todo el grupo o solo este bolo).
+ * principal y dónde se guarda (el grupo, el cancionero o solo este bolo).
  */
-function voiceTools(song, gig, group, pens) {
-  const { cfg, scope } = voicesFor(song, gig, group);
+function voiceTools(song, place, pens) {
+  const { group, book, gig } = place;
+  const { cfg, scope, def } = voicesFor(song, place);
   const voices = groupVoices(group);
-  const own = scope === 'gig';
+  const cur = scope || 'group';
+  const bookOk = !!(book && book.groupId === group.id);
+  const mains = def
+    ? [{ id: '', name: `Del cancionero (${roleOf(group, def)?.name})` }, { id: NO_MAIN, name: 'Ninguna' }, ...voices]
+    : [{ id: '', name: 'Ninguna' }, ...voices];
+  const sel = def ? cfg.main || '' : cfg.main === NO_MAIN ? '' : cfg.main || '';
+  const scopeBtn = (s, label, title) => `<button class="pen scope" data-act="vscope" data-s="${s}" aria-pressed="${cur === s}" title="${esc(title)}">${label}</button>`;
   return `<div class="vt-row" role="group" aria-label="Subrayar con">
       ${voices.map((v) => `<button class="pen" data-act="pen" data-v="${esc(v.id)}" style="${colorVar(v)}" aria-pressed="${pens.has(v.id)}">${esc(v.name)}</button>`).join('')}
       <button class="pen eraser" data-act="pen" data-v="" aria-pressed="${!pens.size}">Goma</button>
       <button class="btn sm vt-done" data-act="voices">Hecho</button></div>
     <div class="vt-row">
-      <label class="vt-label">Principal <select id="vmain">${[{ id: '', name: 'Ninguna' }, ...voices].map((v) => `<option value="${esc(v.id)}"${(cfg.main || '') === v.id ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <label class="vt-label">Principal <select id="vmain">${mains.map((v) => `<option value="${esc(v.id)}"${sel === v.id ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
       <span class="seg" role="group" aria-label="Vale para">
-        <button class="pen scope" data-act="vscope" data-s="group" aria-pressed="${!own}" title="Para todos los bolos de «${esc(group.name)}»">Grupo</button>
-        <button class="pen scope" data-act="vscope" data-s="gig" aria-pressed="${own}">Solo este bolo</button></span></div>
+        ${scopeBtn('group', 'Grupo', `Para «${song.title}» en todo «${group.name}»`)}
+        ${bookOk ? scopeBtn('book', 'Cancionero', `Solo en el cancionero «${book.name}»`) : ''}
+        ${gig ? scopeBtn('gig', 'Solo este bolo', `Solo en el bolo «${gig.name}»`) : ''}</span></div>
     <p class="vt-help">Elige una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras.</p>`;
 }
 
-/** Guarda el reparto de voces de la canción donde toca (grupo o bolo). */
-function storeVoices(song, gig, group, scope, cfg) {
-  if (scope === 'gig') {
-    gig.voices = { ...gig.voices, [song.id]: cfg };
-    save(gig);
-  } else {
-    const v = { ...group.voices };
-    if (isEmptyVoices(cfg)) delete v[song.id];
-    else v[song.id] = cfg;
-    group.voices = v;
-    save(group);
-  }
+/** Pone el reparto de voces de la canción en su sitio (grupo, cancionero o bolo); con persist, lo guarda. */
+function storeVoices(song, place, scope, cfg, persist = true) {
+  const target = scope === 'gig' ? place.gig : scope === 'book' ? place.book : place.group;
+  const v = { ...target.voices };
+  // En el grupo, un reparto vacío sobra; en el cancionero o el bolo dice «aquí, sin nada».
+  if (scope === 'group' && isEmptyVoices(cfg)) delete v[song.id];
+  else v[song.id] = cfg;
+  target.voices = v;
+  if (persist) save(target);
+}
+
+/** Quita el reparto propio de la canción en el cancionero o el bolo (vuelve a heredar). */
+function dropOwnVoices(song, target) {
+  if (!target?.voices?.[song.id]) return;
+  const v = { ...target.voices };
+  delete v[song.id];
+  if (Object.keys(v).length) target.voices = v; else delete target.voices;
+  save(target);
 }
 
 const ownerLabel = (owner) => (state.gigs.includes(owner) ? `el bolo «${owner.name}»` : `el cancionero «${owner.name}»`);
@@ -2085,6 +2169,7 @@ function showViewer(id, seq = null, pos = -1) {
   handoff = null;
   const contSeq = seq || songSeq(song);
   const gig = seq?.kind === 'gig' ? seq.container : null;
+  const place = placeOf(gig, owner);
 
   const backHref = seq ? seq.back : '#/';
   const editHref = `#/edit/${encodeURIComponent(song.id)}${seq ? seq.edit(step, pos) : ''}`;
@@ -2140,14 +2225,14 @@ function showViewer(id, seq = null, pos = -1) {
     const off = stepOffset(tstep);
     const ctx = ctxFor(song.lines, off, true, song.key);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
-    $('#rolebar').innerHTML = roleBar(gig, { voicing, song });
-    const who = viewerOf(gig);
+    $('#rolebar').innerHTML = roleBar(place, { voicing, song });
+    const who = viewerOf(place);
     if (voicing && !who.group) voicing = false;
     $('#voicebar').hidden = !voicing;
-    if (voicing) $('#voicebar').innerHTML = voiceTools(song, gig, who.group, pens);
+    if (voicing) $('#voicebar').innerHTML = voiceTools(song, place, pens);
     sheet.classList.toggle('voicing', voicing);
     const role = voicing ? { chords: 'full', voices: [] } : viewFor(who.roles);
-    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, hl: highlighter(song, gig, who, voicing) })
+    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, hl: highlighter(song, place, who, voicing) })
       + (next && !editingSections && seq.container.transitions ? pasilloHtml(transitionBetween(step, seq.steps[pos + 1])) : '')
       + (next && !editingSections
         ? `<a class="next-card" href="${next.href}"><small>Siguiente${esc(nextFrom)}</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
@@ -2187,7 +2272,7 @@ function showViewer(id, seq = null, pos = -1) {
         break;
       }
       case 'as':
-        chooseViewer(gig).then((changed) => changed && sheet.isConnected && draw());
+        chooseViewer(place).then((changed) => changed && sheet.isConnected && draw());
         break;
       case 'cont':
         // Modo continuo desde esta canción y por donde se va leyendo.
@@ -2197,7 +2282,7 @@ function showViewer(id, seq = null, pos = -1) {
       case 'voices':
         voicing = !voicing;
         if (voicing && pens == null) {
-          const who = viewerOf(gig);
+          const who = viewerOf(place);
           const first = viewFor(who.roles).voices[0] || groupVoices(who.group)[0]?.id;
           pens = new Set(first ? [first] : []);
         }
@@ -2211,20 +2296,21 @@ function showViewer(id, seq = null, pos = -1) {
         draw();
         break;
       case 'vscope': {
-        const group = findGroup(gig.groupId);
-        const { cfg, scope } = voicesFor(song, gig, group);
-        if (b.dataset.s === 'gig' && scope !== 'gig') storeVoices(song, gig, group, 'gig', cfg);
-        else if (b.dataset.s === 'group' && scope === 'gig') {
+        const { cfg, scope } = voicesFor(song, place);
+        const cur = SCOPES.indexOf(scope || 'group');
+        const to = SCOPES.indexOf(b.dataset.s);
+        if (to > cur) storeVoices(song, place, b.dataset.s, cfg); // más concreto: copia el reparto actual
+        else if (to < cur) {
+          // Más general: se quitan los repartos propios por encima.
+          const drop = [...(cur >= 2 && to < 2 ? [place.gig] : []), ...(cur >= 1 && to < 1 && place.book?.voices?.[song.id] ? [place.book] : [])];
+          const names = drop.map((x) => (x === place.gig ? `este bolo` : `el cancionero «${x.name}» (en todos sus usos)`)).join(' y ');
           const ok = await confirmDialog({
-            title: 'Usar el reparto del grupo',
-            message: `<p>Se quitará el reparto de voces propio de este bolo para «${esc(song.title)}» y se usará el de «${esc(group.name)}».</p>`,
-            confirmLabel: 'Usar el del grupo', danger: false,
+            title: to === 0 ? 'Usar el reparto del grupo' : 'Usar el reparto del cancionero',
+            message: `<p>Se quitará el reparto de voces propio de ${esc(names)} para «${esc(song.title)}».</p>`,
+            confirmLabel: 'Quitar', danger: false,
           });
           if (!ok) break;
-          const v = { ...gig.voices };
-          delete v[song.id];
-          gig.voices = v;
-          save(gig);
+          for (const x of drop) dropOwnVoices(song, x);
         }
         draw();
         break;
@@ -2264,10 +2350,9 @@ function showViewer(id, seq = null, pos = -1) {
   // Voz principal.
   app.onchange = (e) => {
     if (e.target.id !== 'vmain') return;
-    const group = findGroup(gig?.groupId);
-    if (!group) return;
-    const { cfg, scope } = voicesFor(song, gig, group);
-    storeVoices(song, gig, group, scope || 'group', { ...cfg, main: e.target.value || null });
+    if (!place.group) return;
+    const { cfg, scope } = voicesFor(song, place);
+    storeVoices(song, place, scope || 'group', { ...cfg, main: e.target.value || null });
     draw();
   };
 
@@ -2296,10 +2381,7 @@ function showViewer(id, seq = null, pos = -1) {
     }
     stroke.cfg = cfg;
     // Se ve al momento; se guarda al soltar.
-    const group = findGroup(gig.groupId);
-    const scope = voicesFor(song, gig, group).scope || 'group';
-    if (scope === 'gig') gig.voices = { ...gig.voices, [song.id]: cfg };
-    else group.voices = { ...group.voices, [song.id]: cfg };
+    storeVoices(song, place, voicesFor(song, place).scope || 'group', cfg, false);
     const y = window.scrollY;
     draw();
     window.scrollTo(0, y);
@@ -2308,10 +2390,9 @@ function showViewer(id, seq = null, pos = -1) {
     if (!voicing || e.button > 0) return;
     const wd = e.target.closest?.('.wd');
     if (!wd) return;
-    const group = findGroup(gig?.groupId);
-    if (!group) return;
+    if (!place.group) return;
     e.preventDefault();
-    stroke = { cfg: voicesFor(song, gig, group).cfg, erase: !pens?.size, on: null, done: new Set() };
+    stroke = { cfg: voicesFor(song, place).cfg, erase: !pens?.size, on: null, done: new Set() };
     apply(wd);
   };
   const onMove = (e) => {
@@ -2321,9 +2402,7 @@ function showViewer(id, seq = null, pos = -1) {
   };
   const onUp = () => {
     if (!stroke) return;
-    const group = findGroup(gig.groupId);
-    const scope = voicesFor(song, gig, group).scope || 'group';
-    storeVoices(song, gig, group, scope, stroke.cfg);
+    storeVoices(song, place, voicesFor(song, place).scope || 'group', stroke.cfg);
     stroke = null;
   };
   sheet.addEventListener('pointerdown', onDown);
@@ -2351,6 +2430,7 @@ function showContinuous(seq, startAt = 1) {
   if (!steps.length) return go(seq.back);
   const gig = seq.kind === 'gig' ? seq.container : null;
   const container = seq.container;
+  const here = placeOf(gig, seq.kind === 'book' ? container : null);
   const from = handoff;
   handoff = null;
   const durs = steps.map((st) => songDuration(st.song, st.entry?.sections).sec || 60);
@@ -2383,9 +2463,9 @@ function showContinuous(seq, startAt = 1) {
   const playBtn = $('[data-act=play]');
   const draw = () => {
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
-    const who = viewerOf(gig);
+    const who = viewerOf(here);
     const role = viewFor(who.roles);
-    sheet.innerHTML = roleBar(gig) + steps.map((st, i) => {
+    sheet.innerHTML = roleBar(here) + steps.map((st, i) => {
       const off = stepOffset(st);
       const ctx = ctxFor(st.song.lines, off, true, st.song.key);
       const label = ctx.hasKey ? keyLabel(ctx) : offText(off);
@@ -2399,7 +2479,7 @@ function showContinuous(seq, startAt = 1) {
           </a>
           ${key}
         </div>
-        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections, role, hl: highlighter(st.song, gig, who) })}
+        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections, role, hl: highlighter(st.song, placeOf(gig, st.owner), who) })}
         ${container.transitions && steps[i + 1] ? pasilloHtml(transitionBetween(st, steps[i + 1])) : ''}
       </article>`;
     }).join('') + `<p class="cont-end">${seq.kind === 'gig' ? 'Fin del bolo' : seq.kind === 'book' ? 'Fin del cancionero' : 'Fin'}</p>`;
@@ -2569,7 +2649,7 @@ function showContinuous(seq, startAt = 1) {
       }
       case 'as':
         setPlaying(false);
-        chooseViewer(gig).then((changed) => changed && sheet.isConnected && refreshView());
+        chooseViewer(here).then((changed) => changed && sheet.isConnected && refreshView());
         break;
     }
   };
@@ -2896,6 +2976,7 @@ function compareDialog({ title, intro, snapshot, diffs, defaults, confirmLabel }
     song: (id) => find('songs', id)?.title || '(canción borrada)',
     book: (id) => find('books', id)?.name || '(cancionero borrado)',
     group: (id) => (id ? find('groups', id)?.name || '(grupo borrado)' : ''),
+    role: (gid, rid) => { const g = find('groups', gid); return g ? roleOf(g, rid)?.name : null; },
   };
   const order = { songs: 0, books: 1, gigs: 2, groups: 3 };
   const rows = [...diffs].sort((a, b) => order[a.collection] - order[b.collection]).map((d) => ({ d, info: describeDiff(d, names) }));

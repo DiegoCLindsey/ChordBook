@@ -90,6 +90,10 @@ export function describe(d, names) {
       }).length;
       if (own) fields.push({ label: 'Tono o secciones', local: `distintos en ${own === 1 ? '1 canción' : `${own} canciones`}`, remote: '' });
       field('Pasillos', l.transitions ? 'sí' : 'no', r.transitions ? 'sí' : 'no');
+      field('Grupo', names.group?.(l.groupId) || '—', names.group?.(r.groupId) || '—');
+      const mainOf = (b) => (b.mainVoice ? names.role?.(b.groupId, b.mainVoice) || 'una voz' : '—');
+      field('Voz principal', mainOf(l), mainOf(r));
+      field('Voces propias del cancionero', voicesText(l.voices, names.song), voicesText(r.voices, names.song));
     } else if (d.collection === 'groups') {
       field('Nombre', l.name, r.name);
       const members = (g) => (g.members || []).map((m) => `${m.name}${m.roles?.length ? ` (${roleNames(g, m.roles)})` : ''}`);

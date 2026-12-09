@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   viewFor, defaultRoles, groupRoles, roleNames, nextColor, lineKeys, voicesFor, paint, rangesFor,
-  voiceHasPart, dropVoice, emptyVoices, sanitizeRoles, sanitizeMembers, sanitizeVoiceMap,
+  voiceHasPart, dropVoice, emptyVoices, NO_MAIN, sanitizeRoles, sanitizeMembers, sanitizeVoiceMap,
 } from '../js/roles.js';
 
 const R = (kind, id = kind) => ({ id, name: id, kind });
@@ -53,9 +53,33 @@ test('subrayador: pinta, une y borra', () => {
 test('reparto del grupo y ajuste del bolo', () => {
   const song = { id: 's' };
   const group = { voices: { s: { main: 'v1', marks: {} } } };
-  assert.equal(voicesFor(song, {}, group).scope, 'group');
-  assert.equal(voicesFor(song, { voices: { s: emptyVoices() } }, group).scope, 'gig');
-  assert.equal(voicesFor(song, {}, {}).scope, null);
+  assert.equal(voicesFor(song, { group }).scope, 'group');
+  assert.equal(voicesFor(song, { group, gig: { voices: { s: emptyVoices() } } }).scope, 'gig');
+  assert.equal(voicesFor(song, { group: {} }).scope, null);
+});
+
+test('cancionero: reparto propio y voz principal por defecto', () => {
+  const song = { id: 's' };
+  const group = { id: 'g', roles: [{ id: 'v1', name: 'V1', kind: 'voice' }, { id: 'v2', name: 'V2', kind: 'voice' }], voices: { s: { main: null, marks: { k: [{ a: 0, b: 1, v: 'v1' }] } } } };
+  const book = { groupId: 'g', mainVoice: 'v2' };
+  // Sin reparto propio: marcas del grupo y principal del cancionero.
+  let r = voicesFor(song, { group, book });
+  assert.equal(r.scope, 'group'); assert.equal(r.eff.main, 'v2'); assert.equal(r.def, 'v2');
+  // La canción elige otra principal o «ninguna» a propósito.
+  group.voices.s.main = 'v1';
+  assert.equal(voicesFor(song, { group, book }).eff.main, 'v1');
+  group.voices.s.main = NO_MAIN;
+  assert.equal(voicesFor(song, { group, book }).eff.main, null);
+  // Reparto propio del cancionero, y el del bolo por encima.
+  book.voices = { s: { main: null, marks: {} } };
+  r = voicesFor(song, { group, book });
+  assert.equal(r.scope, 'book'); assert.equal(r.eff.main, 'v2');
+  assert.equal(voicesFor(song, { group, book, gig: { voices: { s: { main: 'v1', marks: {} } } } }).eff.main, 'v1');
+  // Cancionero de otro grupo (o sin grupo): no cuenta.
+  r = voicesFor(song, { group, book: { ...book, groupId: 'otro' } });
+  assert.equal(r.scope, 'group'); assert.equal(r.def, null);
+  // Voz por defecto que ya no existe en el grupo: no cuenta.
+  assert.equal(voicesFor({ id: 'x' }, { group, book: { groupId: 'g', mainVoice: 'zz' } }).eff.main, null);
 });
 
 test('voz principal, partes y quitar una voz', () => {

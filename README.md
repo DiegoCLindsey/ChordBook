@@ -65,16 +65,21 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   o quitan tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en
   `D/F♯`, `F♯`), *Solo letra* o *Voz*, con su color de subrayador. Cada integrante tiene uno o
   varios roles. Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»; los nuevos
-  toman el del último bolo). Con «Ver como» (en el bolo, el visor y el modo continuo) cada uno
+  toman el del último bolo), y un cancionero también (menú ⋮ → «Grupo…»). Con «Ver como» (en el bolo, el visor y el modo continuo) cada uno
   ve la canción a su manera; quien toca y canta ve sus acordes y su letra subrayada.
-- **Voces**: en un bolo con grupo, «Voces» en el visor abre el subrayador. Se eligen una o
+- **Voces**: en un bolo o cancionero con grupo, «Voces» en el visor abre el subrayador. Se eligen una o
   varias voces (para las partes en las que entra todo el coro) y se toca o arrastra en
   horizontal sobre las palabras para subrayarlas para todas las elegidas (si todas ya las
   tienen, se quitan; también hay goma). Lo que cantan varias voces se ve con una franja de
   cada color. Y se indica la **voz principal**. La voz principal
   ve toda la letra subrayada en su color; las demás, solo lo suyo; con «Todo» se ven las
-  partes de cada voz con un subrayado fino. El reparto es **del grupo** (vale para todos sus
-  bolos) y cada bolo puede tener el suyo con «Solo este bolo» («Grupo» vuelve al del grupo).
+  partes de cada voz con un subrayado fino. El reparto va **por capas**, como el tono: el
+  del **grupo** (vale para todos sus bolos y cancioneros), el del **cancionero** («Cancionero»)
+  y el del **bolo** («Solo este bolo»); cada capa sin reparto propio hereda la de arriba, y
+  volver a una capa más general quita los repartos propios de encima. Un cancionero con grupo
+  tiene además una **voz principal por defecto** (botón en su lista): la usan todas sus
+  canciones, también dentro de un bolo del mismo grupo, salvo las que elijan otra en el
+  visor. «Ninguna» deja una canción sin principal aunque el cancionero tenga una.
   Las marcas van ligadas al texto de cada línea: si se cambia la letra de una línea, esa
   línea pierde sus marcas. Quién eres en cada grupo («Soy yo» en el integrante o «Ver como»)
   es un ajuste de cada dispositivo. Fuera de un bolo con grupo, «Ver como» elige entre
