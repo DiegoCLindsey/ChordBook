@@ -5,6 +5,7 @@
 // necesita un toque del usuario (abre una ventanita que se cierra sola). Mientras
 // tanto los cambios se guardan en el dispositivo y se suben al reconectar.
 
+import * as kv from '../kv.js';
 import { AuthError, ConflictError } from '../sync.js';
 
 const LS_STATE = 'chordbook.gdrive'; // { connected, fileId, token, expires }
@@ -30,8 +31,8 @@ export function loadGoogle() {
 
 export function gdriveProvider(clientId) {
   let st = {};
-  try { st = JSON.parse(localStorage.getItem(LS_STATE)) || {}; } catch { /* nada */ }
-  const persist = () => localStorage.setItem(LS_STATE, JSON.stringify(st));
+  try { st = JSON.parse(kv.get(LS_STATE)) || {}; } catch { /* nada */ }
+  const persist = () => { kv.set(LS_STATE, JSON.stringify(st)).catch(() => {}); };
 
   /** Pide un token a Google. Debe llamarse dentro de un toque del usuario. */
   function requestToken(prompt) {
@@ -93,7 +94,7 @@ export function gdriveProvider(clientId) {
     async disconnect() {
       if (st.token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(st.token, () => {});
       st = {};
-      localStorage.removeItem(LS_STATE);
+      kv.remove(LS_STATE).catch(() => {});
     },
 
     async download() {

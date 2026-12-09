@@ -2,6 +2,7 @@
 // así que la conexión no caduca (a diferencia de los tokens generados a mano).
 // La app se registra con acceso «App folder»: solo ve Apps/<nombre de la app>/.
 
+import * as kv from '../kv.js';
 import { AuthError, ConflictError } from '../sync.js';
 
 const LS_AUTH = 'chordbook.dropbox';
@@ -18,8 +19,8 @@ async function errorSummary(resp) {
 
 export function dropboxProvider(appKey) {
   let auth = null;
-  try { auth = JSON.parse(localStorage.getItem(LS_AUTH)); } catch { /* sin sesión */ }
-  const persist = () => (auth ? localStorage.setItem(LS_AUTH, JSON.stringify(auth)) : localStorage.removeItem(LS_AUTH));
+  try { auth = JSON.parse(kv.get(LS_AUTH)); } catch { /* sin sesión */ }
+  const persist = () => (auth ? kv.set(LS_AUTH, JSON.stringify(auth)) : kv.remove(LS_AUTH)).catch(() => {});
 
   async function tokenRequest(params) {
     const resp = await fetch('https://api.dropboxapi.com/oauth2/token', {
