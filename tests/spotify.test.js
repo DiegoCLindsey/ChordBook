@@ -23,3 +23,25 @@ test('enlace y URI a partir del id', () => {
   assert.equal(spotifyUrl(ID), `https://open.spotify.com/track/${ID}`);
   assert.equal(spotifyUri(ID), `spotify:track:${ID}`);
 });
+
+import { parseAudio, parseYouTube, audioOf, audioUrl } from '../js/audio.js';
+
+test('YouTube: enlaces de vídeo', () => {
+  const V = 'dQw4w9WgXcQ';
+  for (const s of [`https://www.youtube.com/watch?v=${V}`, `https://youtube.com/watch?v=${V}&t=42s`, `https://m.youtube.com/watch?v=${V}`,
+    `https://music.youtube.com/watch?v=${V}&list=x`, `https://youtu.be/${V}?si=abc`, `youtube.com/shorts/${V}`, `https://www.youtube.com/embed/${V}`])
+    assert.equal(parseYouTube(s), V, s);
+  for (const s of ['', 'https://www.youtube.com/', 'https://www.youtube.com/watch?v=corto', `https://example.com/watch?v=${V}`, 'hola mundo'])
+    assert.equal(parseYouTube(s), null, s);
+});
+
+test('audio: Spotify o YouTube, y el formato de antes', () => {
+  assert.equal(parseAudio(`https://open.spotify.com/track/${ID}`), `spotify:${ID}`);
+  assert.equal(parseAudio('https://youtu.be/dQw4w9WgXcQ'), 'youtube:dQw4w9WgXcQ');
+  assert.equal(parseAudio('youtube:dQw4w9WgXcQ'), 'youtube:dQw4w9WgXcQ');
+  assert.equal(parseAudio('https://open.spotify.com/album/' + ID), null);
+  assert.equal(audioOf({ spotify: ID }), `spotify:${ID}`);
+  assert.equal(audioOf({ audio: 'youtube:dQw4w9WgXcQ', spotify: ID }), 'youtube:dQw4w9WgXcQ');
+  assert.equal(audioOf({ audio: 'basura' }), null);
+  assert.equal(audioUrl('youtube:dQw4w9WgXcQ'), 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+});

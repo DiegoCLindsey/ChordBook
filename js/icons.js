@@ -22,6 +22,7 @@ export const ICON = {
   fork: svg('<path d="M9 2v7a3 3 0 0 0 6 0V2"/><path d="M12 12v10"/>'),
   pause: svg('<path d="M8 5v14M16 5v14"/>'),
   scroll: svg('<path d="M5 4h14M5 9h14M5 14h9"/><path d="M17 13v7M14 17l3 3 3-3"/>'),
+  headphones: svg('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/>'),
   play: svg('<path d="M7 4l13 8-13 8z"/>'),
   layers: svg('<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>'),
   up: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
