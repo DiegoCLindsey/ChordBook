@@ -874,3 +874,21 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .neck-svg .nt.hued.tone circle { fill: var(--surface); stroke-dasharray: 2.5 2; }
 .neck-svg .nt text { font-size: 9px; }
 .neck-svg.vertical .nt text { font-size: 11px; }
+.fields #f-spotify { grid-column: 1 / -1; }
+
+/* ---- Modo estudio: reproductor de Spotify encima del mástil ---- */
+.aid-main { display: flex; flex-direction: column; gap: 0.6rem; flex: 1 0 auto; }
+.study { display: flex; flex-direction: column; gap: 0.35rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--border); }
+.sp-head { display: flex; align-items: center; gap: 0.3rem; }
+.sp-title { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: center; line-height: 1.2; }
+.sp-title b, .sp-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-title small { color: var(--muted); font-size: 0.74rem; }
+.sp-frame { min-height: 80px; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.sp-frame iframe { display: block; border: 0; }
+.sp-none { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.6rem; border-radius: 12px; background: var(--surface-2); }
+.sp-none p { margin: 0; }
+.sp-foot { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.sp-foot .chip-btn svg { width: 0.95rem; height: 0.95rem; }
+.sp-foot [data-sp=auto][aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.sp-login { margin-left: auto; color: var(--muted); }
+.aid[hidden], .aid [hidden] { display: none !important; }
