@@ -17,12 +17,16 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   cancioneros enteros y canciones sueltas, en el orden que quieras. «Empezar» lo recorre
   todo seguido con anterior/siguiente. Las canciones de un cancionero suenan con el tono y
   las secciones de ese cancionero; las sueltas pueden tener tono y secciones propios en el
-  bolo. **Modo continuo**: todo el bolo como una sola hoja larga, cada canción con su
-  número, tono y cancionero (tocar la cabecera la abre sola). Tiene **teleprompter**:
-  ▶ para que avance solo y cada canción pase en lo que dura; − / + ajustan el ritmo en
-  pasos del 10 % (se recuerda en el dispositivo) y tocar la letra o la barra espaciadora
-  pausa y sigue; se para solo al final. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
+  bolo. La lista muestra primero los próximos, luego los que no tienen fecha y al final los
   pasados.
+- **Modo continuo (teleprompter)**: botón azul de la cabecera de cualquier canción. Sigue
+  desde esa canción y desde el punto por el que ibas: en un bolo o cancionero, con todo lo
+  que viene detrás como una sola hoja larga (cada canción con su número, tono y cancionero;
+  tocar la cabecera la abre sola); en una canción suelta, solo ella. Así se puede volver al
+  bolo, saltar a otra canción y seguir en continuo desde allí. ▶ hace que avance solo y que
+  cada canción pase en lo que dura; − / + ajustan el ritmo en pasos del 10 % (se recuerda
+  en el dispositivo) y tocar la letra o la barra espaciadora pausa y sigue; se para solo al
+  final. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
 - **Pasillos** (opcionales): en el menú ⋮ de un cancionero o bolo, «Sugerir pasillos». Al final
   de cada canción aparece cómo enlazarla con la siguiente: las dos tonalidades, el último y el
   primer acorde, y hasta tres propuestas (directo, dominante, ii–V, acorde pivote, subida de

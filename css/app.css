@@ -511,7 +511,8 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
 .cont-head .song-title { font-weight: 750; }
 .cont-head .badge { margin-left: 0.4rem; }
 .cont-head .song-artist:empty { display: none; }
-.cont-end { text-align: center; color: var(--muted); margin: 3rem 0 0; font-weight: 650; }
+/* Hueco al final: hasta la última canción puede subir a la altura de lectura. */
+.cont-end { text-align: center; color: var(--muted); margin: 3rem 0 0; font-weight: 650; min-height: 55vh; }
 .stepper.prompt .play { color: var(--accent); }
 .stepper.prompt .play[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-radius: 12px; }
 .stepper.prompt .stepper-val { min-width: 3.4rem; }
@@ -737,3 +738,7 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .member-dlg .confirm-actions .btn { min-width: 0; }
 .sec-head:has(.vtogs) { flex-wrap: wrap; row-gap: 0.35rem; }
 .sec-head:has(.vtogs) .sec-h { flex: 1 1 8rem; }
+/* Visor: el modo continuo, siempre a mano; en móviles estrechos el tema se cambia en la portada o en el modo continuo. */
+.bar .cont-btn { background: var(--accent); color: var(--accent-ink); border-radius: 12px; }
+.theme-wide { display: contents; }
+@media (max-width: 380px) { .theme-wide { display: none; } }
