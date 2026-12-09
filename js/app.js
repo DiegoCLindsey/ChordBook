@@ -9,6 +9,7 @@ import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
+import { ROLES, VOICES, roleById, roleNames, viewFor, voiceKey, sectionVoices, toggleVoice, sanitizeVoices, sanitizeMembers } from './roles.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -37,6 +38,12 @@ if (!state.songs) {
   state.songs = [{ id: uid(), title: p.meta.title, artist: p.meta.artist, lines: p.lines, viewTranspose: 0, createdAt: now, updatedAt: now, demo: true }];
   persistLocal();
 }
+
+/** Grupos que lleguen incompletos (de la nube o de otra versión): siempre con su lista de integrantes. */
+function fixGroups() {
+  for (const g of state.groups) if (!Array.isArray(g.members) || g.members.some((m) => !Array.isArray(m?.roles))) g.members = sanitizeMembers(g.members);
+}
+fixGroups();
 
 /** Guarda solo en este dispositivo (ajustes como tema, notación o tamaño de letra). */
 function persistLocal() {
@@ -85,6 +92,7 @@ function applyLibrary(lib) {
   };
   for (const c of COLLECTIONS) state[c] = reuse(state[c] || [], lib[c] || []);
   state.deleted = lib.deleted;
+  fixGroups();
   persistLocal();
   refreshView?.();
 }
@@ -106,6 +114,7 @@ kv.onExternalChange((keys) => {
   };
   for (const c of COLLECTIONS) state[c] = reuse(state[c] || [], fresh[c] || []);
   state.deleted = fresh.deleted;
+  fixGroups();
   Object.assign(state.settings, fresh.settings);
   refreshView?.();
 });
@@ -237,9 +246,14 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- Render de líneas ----------
 
-function chordHtml(item, ctx) {
+/** mode 'bass': solo la nota que toca el bajo (la del acorde, o la de después de la barra). */
+function chordHtml(item, ctx, mode = 'full') {
   if (!item.chord) return `<span class="chip raw"><span class="ch">${esc(item.text)}</span></span>`;
   const p = chordParts(item.chord, ctx);
+  if (mode === 'bass') {
+    const n = p.bass || p.root;
+    return `<span class="chip"><span class="ch" style="--h:${hue(n.pc)}">${esc(n.name)}</span></span>`;
+  }
   let html = `<span class="chip"><span class="ch" style="--h:${hue(p.root.pc)}">${esc(p.root.name + p.suffix)}</span>`;
   if (p.bass) html += `<span class="ch bass" style="--h:${hue(p.bass.pc)}"><span class="sl">/</span>${esc(p.bass.name)}</span>`;
   return html + '</span>';
@@ -248,7 +262,7 @@ function chordHtml(item, ctx) {
 const lyricLine = (text) => `<div class="ln lyr">${esc(text)}</div>`;
 
 /** Acordes sobre la letra. Cada acorde va pegado a su sílaba y las líneas se parten por palabras. */
-function pairLine(items, lyric, ctx) {
+function pairLine(items, lyric, ctx, mode = 'full') {
   const chordsOnly = lyric == null || !lyric.trim();
   const sorted = [...items].sort((a, b) => a.at - b.at);
   if (!sorted.length) return chordsOnly ? '' : lyricLine(lyric);
@@ -269,13 +283,14 @@ function pairLine(items, lyric, ctx) {
   let prev = null;
   for (const p of pieces) {
     if (!prev || prev.text === '' || /\s$/.test(prev.text)) html += (prev ? '</span>' : '') + '<span class="w">';
-    html += `<span class="p"><span class="c${p.item ? ' has' : ''}">${p.item ? chordHtml(p.item, ctx) : ''}</span><span class="l">${esc(p.text)}</span></span>`;
+    html += `<span class="p"><span class="c${p.item ? ' has' : ''}">${p.item ? chordHtml(p.item, ctx, mode) : ''}</span><span class="l">${esc(p.text)}</span></span>`;
     prev = p;
   }
   return html + '</span></div>';
 }
 
-function renderLines(lines, ctx) {
+/** mode: 'full' (acordes), 'bass' (solo notas del bajo) o 'none' (solo letra). */
+function renderLines(lines, ctx, mode = 'full') {
   let start = 0;
   let end = lines.length;
   while (start < end && lines[start].type === 'blank') start++;
@@ -290,8 +305,8 @@ function renderLines(lines, ctx) {
         i++;
         if (!n.hidden) lyric = n.text;
       }
-      if (l.hidden) { if (lyric != null) out += lyricLine(lyric); }
-      else out += pairLine(l.items, lyric, ctx);
+      if (l.hidden || mode === 'none') { if (lyric != null) out += lyricLine(lyric); }
+      else out += pairLine(l.items, lyric, ctx, mode);
     } else if (l.hidden) continue;
     else if (l.type === 'lyrics') out += lyricLine(l.text);
     else if (l.type === 'blank') out += '<div class="ln blank"></div>';
@@ -325,25 +340,45 @@ function totalText(durs) {
   return sec ? `${durs.some((d) => d.est) ? '≈ ' : ''}${formatLong(sec)}` : '';
 }
 
+const voiceVar = (id) => `--mk:var(--${id})`;
+/** Quién canta la sección: V1, V2… con el color de cada voz. */
+const voiceChips = (ids) =>
+  ids.length ? `<span class="vchips">${ids.map((id) => `<span class="vchip" style="${voiceVar(id)}" title="${esc(roleById(id).name)}">${esc(roleById(id).name.replace('Voz ', 'V'))}</span>`).join('')}</span>` : '';
+
 /**
  * view.overrides: secciones ocultas/visibles en el cancionero actual.
  * view.editing: muestra todas las secciones con un botón para ocultarlas en el cancionero.
+ * view.role: { chords, voices } de viewFor (roles.js); view.song: la canción (sus voces por sección).
+ * view.voicing: botones para marcar qué voces cantan cada sección.
  */
 function renderSheet(lines, ctx, collapsed, view = {}) {
+  const role = view.role || { chords: 'full', voices: [] };
   const html = groupSections(lines)
     .map((g, gi) => {
       const hidden = sectionHidden(g, view.overrides);
       if (hidden && !view.editing) return '';
-      const body = renderLines(g.lines, ctx);
-      if (g.label == null) return `<div class="sec-body">${body}</div>`;
+      const body = renderLines(g.lines, ctx, role.chords);
+      const vk = voiceKey(g);
+      const sung = sectionVoices(view.song, vk);
+      // Su sección: la letra va marcada con el color de su voz.
+      const mine = role.voices.find((v) => sung.includes(v));
+      const mk = mine ? ` mk" style="${voiceVar(mine)}` : '';
+      const toggles = view.voicing
+        ? `<span class="vtogs">${VOICES.map((v) => `<button class="vtog" data-act="voice" data-key="${esc(vk)}" data-v="${v.id}" style="${voiceVar(v.id)}" aria-pressed="${sung.includes(v.id)}" aria-label="${esc(v.name)} canta ${esc(g.label ?? 'el principio')}">${esc(v.name.replace('Voz ', 'V'))}</button>`).join('')}</span>`
+        : '';
+      if (g.label == null) {
+        return toggles
+          ? `<section class="sec" data-sec="${gi}"><div class="sec-head"><span class="sec-h muted">Principio</span>${toggles}</div><div class="sec-body${mk}">${body}</div></section>`
+          : `<div class="sec-body${mk}">${body}</div>`;
+      }
       const c = collapsed.has(gi);
       const vis = view.editing
         ? `<button class="icon-btn sm sec-vis" data-act="secvis" data-key="${esc(g.key)}" aria-pressed="${hidden}"
              aria-label="${hidden ? 'Mostrar' : 'Ocultar'} «${esc(g.label)}» en este cancionero">${hidden ? ICON.eyeOff : ICON.eye}</button>`
         : '';
       return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}" data-sec="${gi}">
-        <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${hidden ? '<span class="sec-badge">oculta</span>' : ''}</button>${vis}</div>
-        <div class="sec-body">${body}</div></section>`;
+        <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${hidden ? '<span class="sec-badge">oculta</span>' : ''}${toggles ? '' : voiceChips(sung)}</button>${toggles}${vis}</div>
+        <div class="sec-body${mk}">${body}</div></section>`;
     })
     .join('');
   return html.trim() ? html : '<p class="empty">Esta canción todavía no tiene contenido.<br>Pulsa el lápiz para editarla.</p>';
@@ -486,7 +521,8 @@ const confirmDialog = ({ title, message, confirmLabel = 'Eliminar', danger = tru
   }).then((v) => v === true);
 
 /**
- * Formulario pequeño en un diálogo. fields: [{ name, label, type, value, required, placeholder }].
+ * Formulario pequeño en un diálogo. fields: [{ name, label, type, value, required, placeholder }]
+ * (type 'select' lleva options: [{ value, label }]).
  * Devuelve los valores ({ name: texto }) o null si se cancela.
  */
 function formDialog({ title, fields, submitLabel = 'Guardar' }) {
@@ -497,7 +533,9 @@ function formDialog({ title, fields, submitLabel = 'Guardar' }) {
       <form method="dialog">
         <h2>${esc(title)}</h2>
         ${fields.map((f, i) => `<label class="form-field"><span>${esc(f.label)}</span>
-          <input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${i === 0 ? ' autofocus' : ''} autocomplete="off"></label>`).join('')}
+          ${f.type === 'select'
+            ? `<select name="${f.name}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === (f.value || '') ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`
+            : `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${i === 0 ? ' autofocus' : ''} autocomplete="off">`}</label>`).join('')}
         <div class="confirm-actions">
           <button class="btn" type="button" data-r="cancel">Cancelar</button>
           <button class="btn primary" type="submit">${esc(submitLabel)}</button>
@@ -644,6 +682,7 @@ function showHome(tab) {
   document.title = 'ChordBook';
   const books = tab === 'books';
   const gigs = tab === 'gigs';
+  const groups = tab === 'groups';
   app.innerHTML = `
     <header class="bar">
       <div class="brand">${ICON.note}<span>ChordBook</span></div>
@@ -664,12 +703,13 @@ function showHome(tab) {
     </header>
     <main class="library">
       <nav class="tabs home-tabs">
-        <a href="#/" role="tab" aria-selected="${!books && !gigs}">${ICON.note}<span>Canciones</span></a>
+        <a href="#/" role="tab" aria-selected="${!books && !gigs && !groups}">${ICON.note}<span>Canciones</span></a>
         <a href="#/books" role="tab" aria-selected="${books}">${ICON.book}<span>Cancioneros</span></a>
         <a href="#/gigs" role="tab" aria-selected="${gigs}">${ICON.mic}<span>Bolos</span></a>
+        <a href="#/groups" role="tab" aria-selected="${groups}">${ICON.users}<span>Grupos</span></a>
       </nav>
       <div class="list-tools">
-        <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : gigs ? 'Buscar bolo o lugar' : 'Buscar por título o artista'}" autocomplete="off"></label>
+        <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : gigs ? 'Buscar bolo o lugar' : groups ? 'Buscar grupo o integrante' : 'Buscar por título o artista'}" autocomplete="off"></label>
         <button class="btn manage-btn" data-act="manage" aria-pressed="false">Gestionar</button>
       </div>
       <ul class="songs" id="list"></ul>
@@ -678,7 +718,9 @@ function showHome(tab) {
       ? `<button class="fab" data-act="newbook">${ICON.plus}<span>Nuevo cancionero</span></button>`
       : gigs
         ? `<button class="fab" data-act="newgig">${ICON.plus}<span>Nuevo bolo</span></button>`
-        : `<a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>`}
+        : groups
+          ? `<button class="fab" data-act="newgroup">${ICON.plus}<span>Nuevo grupo</span></button>`
+          : `<a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>`}
     <input type="file" id="file" accept=".zip,.json,.txt,.cho,.crd,.chopro,.chordpro,.pro,text/plain,application/json,application/zip" multiple hidden>`;
 
   const q = $('#q');
@@ -695,6 +737,15 @@ function showHome(tab) {
   const draw = () => {
     const needle = norm(q.value.trim());
     list.classList.toggle('managing', managing);
+    if (groups) {
+      const items = [...state.groups]
+        .filter((g) => !needle || norm(`${g.name} ${g.members.map((m) => m.name).join(' ')}`).includes(needle))
+        .sort(byName);
+      list.innerHTML = items.length
+        ? items.map((g) => withDelete(groupItem(g), g.id, g.name)).join('')
+        : `<li class="empty">${state.groups.length ? 'No hay resultados.' : 'Aún no tienes grupos.<br>Crea tu grupo con sus integrantes y el rol de cada uno: cada cual verá la canción a su manera (acordes, bajo o su voz marcada).'}</li>`;
+      return;
+    }
     if (gigs) {
       const items = sortGigs(state.gigs.filter((g) => !needle || norm(`${g.name} ${g.place || ''}`).includes(needle)));
       list.innerHTML = items.length
@@ -736,6 +787,7 @@ function showHome(tab) {
     else if (act === 'import') { menu.open = false; file.click(); }
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
     else if (act === 'newgig') createGig();
+    else if (act === 'newgroup') createGroup();
     else if (act === 'manage') {
       managing = !managing;
       b.setAttribute('aria-pressed', String(managing));
@@ -743,7 +795,7 @@ function showHome(tab) {
       draw();
     } else if (act === 'del') {
       const id = b.closest('.manage-row').dataset.id;
-      const [find, del] = gigs ? [findGig, deleteGig] : books ? [findBook, deleteBook] : [findSong, deleteSong];
+      const [find, del] = groups ? [findGroup, deleteGroup] : gigs ? [findGig, deleteGig] : books ? [findBook, deleteBook] : [findSong, deleteSong];
       const item = find(id);
       if (item) del(item).then((ok) => ok && draw());
     }
@@ -934,23 +986,38 @@ function gigItem(g) {
   const n = setlist.length;
   const day = g.date ? `<span class="gig-day"><b>${esc(gigDate(g, { day: 'numeric' }))}</b><small>${esc(gigDate(g, { month: 'short' }).replace('.', ''))}</small></span>` : `<span class="book-icon">${ICON.mic}</span>`;
   const when = g.date ? `${gigDate(g, { weekday: 'short' }).replace('.', '')} ${g.date.slice(0, 4)}` : '';
-  const sub = [when, g.place, plural(n, 'canción', 'canciones'), totalText(setlist.map((st) => songDuration(st.song, st.entry?.sections)))].filter(Boolean);
+  const sub = [when, findGroup(g.groupId)?.name, g.place, plural(n, 'canción', 'canciones'), totalText(setlist.map((st) => songDuration(st.song, st.entry?.sections)))].filter(Boolean);
   return `<li><a class="item${isPast(g) ? ' past' : ''}" href="${gigHref(g)}">
     ${day}
     <div class="song-meta"><div class="song-title">${esc(g.name)}</div><div class="song-artist">${sub.map(esc).join(' · ')}</div></div>
     <span class="chev-r">${ICON.next}</span></a></li>`;
 }
 
+const byName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
 const gigFields = (g = {}) => [
   { name: 'name', label: 'Nombre', value: g.name, required: true, placeholder: 'Fiestas de San Juan' },
   { name: 'date', label: 'Fecha', type: 'date', value: g.date },
   { name: 'place', label: 'Lugar', value: g.place, placeholder: 'Opcional' },
+  ...(state.groups.length || findGroup(g.groupId)
+    ? [{ name: 'groupId', label: 'Grupo', type: 'select', value: findGroup(g.groupId) ? g.groupId : '',
+        options: [{ value: '', label: 'Sin grupo' }, ...[...state.groups].sort(byName).map((x) => ({ value: x.id, label: x.name }))] }]
+    : []),
 ];
+/** Grupo y del bolo, sin dejar la clave si no tiene. */
+const setGigGroup = (gig, groupId) => { if (groupId) gig.groupId = groupId; else delete gig.groupId; };
 
-async function createGig() {
-  const v = await formDialog({ title: 'Nuevo bolo', fields: gigFields(), submitLabel: 'Crear' });
+/** Para un bolo nuevo, el grupo del último bolo creado (o el único que haya). */
+function defaultGroupId() {
+  if (state.groups.length === 1) return state.groups[0].id;
+  const last = [...state.gigs].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).find((g) => findGroup(g.groupId));
+  return last?.groupId || '';
+}
+
+async function createGig(groupId = defaultGroupId()) {
+  const v = await formDialog({ title: 'Nuevo bolo', fields: gigFields({ groupId }), submitLabel: 'Crear' });
   if (!v?.name) return;
   const gig = { id: uid(), name: v.name, date: v.date, place: v.place, items: [], createdAt: Date.now() };
+  setGigGroup(gig, v.groupId);
   state.gigs.push(gig);
   save(gig);
   go(gigHref(gig));
@@ -971,13 +1038,14 @@ function showGig(id) {
         <div class="menu-pop">
           <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!gig.transitions}">Sugerir pasillos</button>
           <button data-act="tuner">Afinador</button>
-          <button data-act="editgig">Nombre, fecha y lugar</button>
+          <button data-act="editgig">Nombre, fecha, lugar y grupo</button>
           <button data-act="delgig" class="danger-text">Eliminar bolo</button>
         </div>
       </details>
     </header>
     <main class="library">
       <p class="hint book-hint">Los cancioneros suenan con sus tonos y secciones. Las canciones sueltas pueden tener tono y secciones propios en este bolo (abre una y pulsa ${ICON.layers}).</p>
+      <div id="gigrole"></div>
       <div class="play-row" id="playrow" hidden>
         <a class="btn primary play-btn" id="play">${ICON.play}<span>Empezar</span></a>
         <a class="btn play-btn" id="cont">${ICON.scroll}<span>Modo continuo</span></a>
@@ -998,7 +1066,8 @@ function showGig(id) {
     const setlist = gigSetlist(gig);
     $('#gname').textContent = gig.name;
     const total = totalText(setlist.map((st) => songDuration(st.song, st.entry?.sections)));
-    $('#ginfo').textContent = [gigDate(gig), gig.place, plural(setlist.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
+    $('#ginfo').textContent = [findGroup(gig.groupId)?.name, gigDate(gig), gig.place, plural(setlist.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
+    $('#gigrole').innerHTML = roleBar(gig);
     $('#playrow').hidden = !setlist.length;
     $('#play').href = `${gigHref(gig)}/play/1`;
     $('#cont').href = `${gigHref(gig)}/all`;
@@ -1088,6 +1157,9 @@ function showGig(id) {
       case 'pasillos':
         togglePasillos(gig, b);
         break;
+      case 'as':
+        chooseViewer(gig).then((changed) => changed && list.isConnected && draw());
+        break;
       case 'tuner':
         menu.open = false;
         openTuner();
@@ -1097,6 +1169,7 @@ function showGig(id) {
         const v = await formDialog({ title: 'Datos del bolo', fields: gigFields(gig) });
         if (v?.name && list.isConnected) {
           Object.assign(gig, { name: v.name, date: v.date, place: v.place });
+          setGigGroup(gig, v.groupId);
           save(gig);
           document.title = `${gig.name} · ChordBook`;
           draw();
@@ -1127,6 +1200,192 @@ function showGig(id) {
   };
 }
 
+// ---------- Grupos ----------
+
+const groupHref = (g) => `#/group/${encodeURIComponent(g.id)}`;
+const roleChips = (ids) =>
+  ids.map((id) => {
+    const r = roleById(id);
+    return r ? `<span class="role-chip${r.kind === 'voice' ? ' voice' : ''}"${r.kind === 'voice' ? ` style="${voiceVar(id)}"` : ''}>${esc(r.name)}</span>` : '';
+  }).join('');
+
+function groupItem(g) {
+  const n = g.members.length;
+  return `<li><a class="item" href="${groupHref(g)}">
+    <span class="book-icon">${ICON.users}</span>
+    <div class="song-meta"><div class="song-title">${esc(g.name)}</div><div class="song-artist">${n ? `${plural(n, 'integrante', 'integrantes')} · ${esc(g.members.map((m) => m.name).join(', '))}` : 'Sin integrantes'}</div></div>
+    <span class="chev-r">${ICON.next}</span></a></li>`;
+}
+
+async function createGroup() {
+  const v = await formDialog({ title: 'Nuevo grupo', fields: [{ name: 'name', label: 'Nombre', required: true, placeholder: 'Los del local' }], submitLabel: 'Crear' });
+  if (!v?.name) return;
+  const group = { id: uid(), name: v.name, members: [], createdAt: Date.now() };
+  state.groups.push(group);
+  save(group);
+  go(groupHref(group));
+}
+
+async function deleteGroup(group) {
+  const n = state.gigs.filter((g) => g.groupId === group.id).length;
+  const ok = await confirmDialog({
+    title: `¿Eliminar el grupo «${group.name}»?`,
+    message: `<p>Se perderán sus integrantes y roles.${n ? ` Sus ${plural(n, 'bolo', 'bolos')} <strong>no</strong> se borran: se quedan sin grupo.` : ''}</p>
+      <p>Las canciones conservan qué voces cantan cada sección.</p>${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
+    confirmLabel: 'Eliminar grupo',
+  });
+  if (!ok) return false;
+  state.groups = state.groups.filter((x) => x !== group);
+  markDeleted(group.id);
+  if (state.settings.me?.[group.id]) { delete state.settings.me[group.id]; }
+  save();
+  toast(`Grupo «${group.name}» eliminado`);
+  return true;
+}
+
+/** Alta o edición de un integrante: nombre, roles y si es quien usa este dispositivo. */
+function memberDialog(group, member = null) {
+  return new Promise((resolve) => {
+    const isMe = !!member && state.settings.me?.[group.id] === member.id;
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm form-dlg member-dlg';
+    const roleBox = (r) => `<label class="role-opt${r.kind === 'voice' ? ' voice' : ''}"${r.kind === 'voice' ? ` style="${voiceVar(r.id)}"` : ''}>
+        <input type="checkbox" name="role" value="${r.id}"${member?.roles.includes(r.id) ? ' checked' : ''}><span>${esc(r.name)}</span></label>`;
+    dlg.innerHTML = `
+      <form method="dialog">
+        <h2>${member ? 'Integrante' : `Nuevo integrante de «${esc(group.name)}»`}</h2>
+        <label class="form-field"><span>Nombre</span><input name="name" value="${esc(member?.name || '')}" required autocomplete="off"${member ? '' : ' autofocus'}></label>
+        <fieldset class="role-opts"><legend>Roles (puede tocar y cantar)</legend>
+          <div class="role-row">${ROLES.filter((r) => r.kind !== 'voice').map(roleBox).join('')}</div>
+          <div class="role-row">${VOICES.map(roleBox).join('')}</div>
+        </fieldset>
+        <label class="check-row"><input type="checkbox" name="me"${isMe ? ' checked' : ''}><span>Soy yo (en este dispositivo veo las canciones como este integrante)</span></label>
+        <div class="confirm-actions${member ? ' with-del' : ''}">
+          ${member ? '<button class="btn danger-text" type="button" data-r="del">Quitar</button>' : ''}
+          <button class="btn" type="button" data-r="cancel">Cancelar</button>
+          <button class="btn primary" type="submit">${member ? 'Guardar' : 'Añadir'}</button>
+        </div>
+      </form>`;
+    document.body.append(dlg);
+    const form = dlg.querySelector('form');
+    let result = null;
+    form.addEventListener('submit', () => {
+      result = {
+        name: form.elements.name.value.trim(),
+        roles: [...form.querySelectorAll('[name=role]:checked')].map((x) => x.value),
+        me: form.elements.me.checked,
+      };
+    });
+    dlg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-r=del]')) { result = { remove: true }; dlg.close(); }
+      else if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close();
+    });
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
+    dlg.showModal();
+  });
+}
+
+function showGroup(id) {
+  const group = findGroup(id);
+  if (!group) return go('#/groups');
+  document.title = `${group.name} · ChordBook`;
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="#/groups" aria-label="Volver a grupos">${ICON.back}</a>
+      <div class="bar-title"><div class="t" id="gname"></div><div class="s" id="ginfo"></div></div>
+      <details class="menu">
+        <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
+        <div class="menu-pop">
+          <button data-act="rename">Cambiar nombre</button>
+          <button data-act="newgig">Nuevo bolo de este grupo</button>
+          <button data-act="delgroup" class="danger-text">Eliminar grupo</button>
+        </div>
+      </details>
+    </header>
+    <main class="library">
+      <p class="hint book-hint">Cada integrante ve las canciones según sus roles: guitarra y teclado, los acordes; el bajo, solo sus notas; las voces, la letra con sus secciones marcadas en su color. Quien toca y canta ve sus acordes y su letra marcada.</p>
+      <h3 class="list-head">Integrantes</h3>
+      <ul class="songs" id="list"></ul>
+      <h3 class="list-head" id="gigs-head" hidden>Bolos</h3>
+      <ul class="songs" id="gigs"></ul>
+    </main>
+    <button class="fab" data-act="add">${ICON.plus}<span>Añadir integrante</span></button>`;
+
+  const list = $('#list');
+  const menu = $('details.menu');
+  const draw = () => {
+    $('#gname').textContent = group.name;
+    $('#ginfo').textContent = plural(group.members.length, 'integrante', 'integrantes');
+    const me = state.settings.me?.[group.id];
+    list.innerHTML = group.members.length
+      ? group.members.map((m) => `<li><button class="item" data-act="member" data-id="${esc(m.id)}">
+          <span class="book-icon">${ICON.person}</span>
+          <div class="song-meta"><div class="song-title">${esc(m.name)}${m.id === me ? ' <span class="badge">yo</span>' : ''}</div>
+            <div class="role-chips">${roleChips(m.roles) || '<span class="muted">Sin rol</span>'}</div></div>
+          <span class="chev-r">${ICON.edit}</span></button></li>`).join('')
+      : '<li class="empty">Aún no hay integrantes.<br>Pulsa «Añadir integrante».</li>';
+    const gigs = sortGigs(state.gigs.filter((g) => g.groupId === group.id));
+    $('#gigs-head').hidden = !gigs.length;
+    $('#gigs').innerHTML = gigs.map(gigItem).join('');
+  };
+  draw();
+  refreshView = draw;
+
+  const apply = (m, v) => {
+    if (v.me) state.settings.me = { ...state.settings.me, [group.id]: m.id };
+    else if (state.settings.me?.[group.id] === m.id) { state.settings.me = { ...state.settings.me }; delete state.settings.me[group.id]; }
+  };
+  app.onclick = async (e) => {
+    if (menu.open && !e.target.closest('.menu')) menu.open = false;
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    switch (b.dataset.act) {
+      case 'add': {
+        const v = await memberDialog(group);
+        if (!v?.name) break;
+        const m = { id: uid(), name: v.name, roles: v.roles };
+        group.members.push(m);
+        apply(m, v);
+        save(group);
+        draw();
+        break;
+      }
+      case 'member': {
+        const m = group.members.find((x) => x.id === b.dataset.id);
+        if (!m) break;
+        const v = await memberDialog(group, m);
+        if (!v) break;
+        if (v.remove) {
+          const ok = await confirmDialog({ title: `¿Quitar a ${m.name} de «${group.name}»?`, message: '', confirmLabel: 'Quitar' });
+          if (!ok) break;
+          group.members = group.members.filter((x) => x !== m);
+          apply(m, { me: false });
+        } else if (v.name) {
+          Object.assign(m, { name: v.name, roles: v.roles });
+          apply(m, v);
+        } else break;
+        save(group);
+        draw();
+        break;
+      }
+      case 'rename': {
+        menu.open = false;
+        const v = await formDialog({ title: 'Nombre del grupo', fields: [{ name: 'name', label: 'Nombre', value: group.name, required: true }] });
+        if (v?.name) { group.name = v.name; save(group); document.title = `${group.name} · ChordBook`; draw(); }
+        break;
+      }
+      case 'newgig':
+        menu.open = false;
+        createGig(group.id);
+        break;
+      case 'delgroup':
+        menu.open = false;
+        deleteGroup(group).then((ok) => ok && go('#/groups'));
+        break;
+    }
+  };
+}
+
 // ---------- Copia de seguridad (.json) e importación ----------
 
 function download(blob, name) {
@@ -1139,9 +1398,9 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-/** Copia completa en un .json: canciones, cancioneros, bolos y sus ajustes (lo que «Importar…» recupera). */
+/** Copia completa en un .json: canciones, cancioneros, bolos, grupos y sus ajustes (lo que «Importar…» recupera). */
 function exportBackup() {
-  const lib = { app: 'chordbook', version: 3, exportedAt: Date.now(), songs: state.songs, books: state.books, gigs: state.gigs };
+  const lib = { app: 'chordbook', version: 3, exportedAt: Date.now(), songs: state.songs, books: state.books, gigs: state.gigs, groups: state.groups };
   download(new Blob([JSON.stringify(lib, null, 1)], { type: 'application/json' }), `chordbook-${todayStr()}.json`);
   toast(`Copia exportada: ${plural(state.songs.length, 'canción', 'canciones')}`);
 }
@@ -1161,6 +1420,7 @@ function sanitizeSong(s) {
     lines: s.lines.filter((l) => l && LINE_TYPES.has(l.type) && (l.type !== 'chords' || Array.isArray(l.items))),
     viewTranspose: Number(s.viewTranspose) || 0,
     ...(Number(s.duration) > 0 ? { duration: Math.round(Number(s.duration)) } : {}),
+    ...(Object.keys(sanitizeVoices(s.voices)).length ? { voices: sanitizeVoices(s.voices) } : {}),
     ...(s.key && Number.isInteger(s.key.pc) && s.key.pc >= 0 && s.key.pc < 12 ? { key: { pc: s.key.pc, minor: !!s.key.minor } } : {}),
     createdAt: Number(s.createdAt) || now,
     updatedAt: stampOf(s, now),
@@ -1194,13 +1454,25 @@ function sanitizeGig(g) {
       return [];
     }),
     ...(g.transitions ? { transitions: true } : {}),
+    ...(typeof g.groupId === 'string' && g.groupId ? { groupId: g.groupId } : {}),
     createdAt: Number(g.createdAt) || now,
     updatedAt: stampOf(g, now),
   };
 }
 
-const SANITIZE = { songs: sanitizeSong, books: sanitizeBook, gigs: sanitizeGig };
-const COUNT_WORDS = { songs: ['canción', 'canciones'], books: ['cancionero', 'cancioneros'], gigs: ['bolo', 'bolos'] };
+function sanitizeGroup(g) {
+  const now = Date.now();
+  return {
+    id: validId(g.id),
+    name: String(g.name || 'Grupo'),
+    members: sanitizeMembers(g.members),
+    createdAt: Number(g.createdAt) || now,
+    updatedAt: stampOf(g, now),
+  };
+}
+
+const SANITIZE = { songs: sanitizeSong, books: sanitizeBook, gigs: sanitizeGig, groups: sanitizeGroup };
+const COUNT_WORDS = { songs: ['canción', 'canciones'], books: ['cancionero', 'cancioneros'], gigs: ['bolo', 'bolos'], groups: ['grupo', 'grupos'] };
 const countText = (counts) =>
   COLLECTIONS.filter((c) => counts[c]).map((c) => plural(counts[c], ...COUNT_WORDS[c])).join(', ') || 'nada';
 
@@ -1405,6 +1677,65 @@ function pasilloHtml(t) {
   </section>`;
 }
 
+// ---------- Grupos: quién mira ----------
+
+const findGroup = (id) => (id ? state.groups.find((g) => g.id === id) : null);
+const memberText = (m) => `${m.name}${m.roles.length ? ` · ${roleNames(m.roles)}` : ''}`;
+
+/**
+ * Quién está mirando (ajuste de este dispositivo). En un bolo con grupo, el integrante elegido
+ * (state.settings.me[grupo]); si no, el rol suelto elegido (state.settings.viewRoles).
+ * → { group, member, roles, label }
+ */
+function viewerOf(gig) {
+  const group = findGroup(gig?.groupId);
+  const member = group?.members.find((m) => m.id === state.settings.me?.[group.id]) || null;
+  if (member) return { group, member, roles: member.roles, label: memberText(member) };
+  const roles = (state.settings.viewRoles || []).filter(roleById);
+  return { group, member: null, roles, label: roles.length ? roleNames(roles) : 'Todo' };
+}
+
+/** Elegir quién mira: un integrante del grupo del bolo o, sin grupo, un rol. Devuelve true si cambia. */
+async function chooseViewer(gig) {
+  const { group, member, roles } = viewerOf(gig);
+  const members = group?.members || [];
+  const cur = member ? `m:${member.id}` : roles.length ? `r:${roles[0]}` : '';
+  const mark = (v, label) => (v === cur ? `✓ ${label}` : label);
+  const choices = members.length
+    ? members.map((m) => ({ label: mark(`m:${m.id}`, memberText(m)), value: `m:${m.id}` }))
+    : ROLES.map((r) => ({ label: mark(`r:${r.id}`, r.name), value: `r:${r.id}` }));
+  const v = await choiceDialog({
+    title: 'Ver como',
+    message: members.length
+      ? `<p>¿Quién eres en «${esc(group.name)}»? Se recuerda en este dispositivo.</p>`
+      : `<p>Cada rol ve lo suyo: el bajo, solo las notas del bajo; las voces, la letra con sus secciones marcadas.${group ? ` Añade integrantes a «${esc(group.name)}» para elegir por persona.` : ''}</p>`,
+    choices: [...choices, { label: mark('', 'Todo (acordes y letra)'), value: '', kind: 'primary' }],
+  });
+  if (v == null) return false;
+  if (members.length) {
+    state.settings.me = { ...state.settings.me };
+    if (v.startsWith('m:')) state.settings.me[group.id] = v.slice(2);
+    else { delete state.settings.me[group.id]; state.settings.viewRoles = []; }
+  } else state.settings.viewRoles = v ? [v.slice(2)] : [];
+  persistLocal();
+  return true;
+}
+
+/** Tira bajo la cabecera: quién mira y, si se puede, marcar las voces de la canción. */
+function roleBar(gig, { voicing = null, song = null } = {}) {
+  const who = viewerOf(gig);
+  const view = viewFor(who.roles);
+  let note = '';
+  if (song && view.voices.length && !Object.values(song.voices || {}).some((ids) => ids.some((id) => view.voices.includes(id)))) {
+    note = `<span class="role-hint">Sin partes marcadas para ${esc(roleNames(view.voices))}</span>`;
+  }
+  return `<div class="role-bar">
+    <button class="chip-btn${who.roles.length ? ' on' : ''}" data-act="as">${ICON.person}<span>Ver como: <b>${esc(who.label)}</b></span></button>
+    ${voicing != null ? `<button class="chip-btn" data-act="voices" aria-pressed="${voicing}">${ICON.marker}<span>Voces</span></button>` : ''}
+    ${note}
+  </div>`;
+}
+
 const ownerLabel = (owner) => (state.gigs.includes(owner) ? `el bolo «${owner.name}»` : `el cancionero «${owner.name}»`);
 
 /**
@@ -1419,6 +1750,8 @@ function showViewer(id, seq = null, pos = -1) {
   if (entry) entry.sections ||= {};
   const collapsed = new Set();
   let editingSections = false;
+  let voicing = false;
+  const gig = seq?.kind === 'gig' ? seq.container : null;
 
   const backHref = seq ? seq.back : '#/';
   const editHref = `#/edit/${encodeURIComponent(song.id)}${seq ? seq.edit(step, pos) : ''}`;
@@ -1448,6 +1781,11 @@ function showViewer(id, seq = null, pos = -1) {
       <span>Toca ${ICON.eye} para ocultar o mostrar secciones solo en ${esc(owner ? ownerLabel(owner) : '')}${seq?.kind === 'gig' && owner !== seq.container ? ' (también fuera de este bolo)' : ''}.</span>
       <button class="btn sm" data-act="sections">Hecho</button>
     </div>
+    <div class="sections-bar" id="voicebar" hidden>
+      <span>Toca V1–V4 en cada sección para marcar qué voces la cantan. Se guarda en la canción y vale para todos los bolos.</span>
+      <button class="btn sm" data-act="voices">Hecho</button>
+    </div>
+    <div id="rolebar"></div>
     <main class="sheet" id="sheet"></main>
     <footer class="controls${prev || next ? ' has-nav' : ''}">
       ${prev ? `<a class="icon-btn nav-btn" href="${prev.href}" aria-label="Anterior: ${esc(prev.s.title)}">${ICON.back}</a>` : ''}
@@ -1470,7 +1808,9 @@ function showViewer(id, seq = null, pos = -1) {
     const off = effectiveOffset(song, entry);
     const ctx = ctxFor(song.lines, off, true, song.key);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
-    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections })
+    $('#rolebar').innerHTML = roleBar(gig, { voicing, song });
+    const role = viewFor(viewerOf(gig).roles);
+    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, song, voicing })
       + (next && !editingSections && seq.container.transitions ? pasilloHtml(transitionBetween(step, seq.steps[pos + 1])) : '')
       + (next && !editingSections
         ? `<a class="next-card" href="${next.href}"><small>Siguiente${esc(nextFrom)}</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
@@ -1512,6 +1852,19 @@ function showViewer(id, seq = null, pos = -1) {
         b.setAttribute('aria-expanded', String(!isCollapsed));
         break;
       }
+      case 'as':
+        chooseViewer(gig).then((changed) => changed && sheet.isConnected && draw());
+        break;
+      case 'voices':
+        voicing = !voicing;
+        $('#voicebar').hidden = !voicing;
+        draw();
+        break;
+      case 'voice':
+        song.voices = toggleVoice(song.voices, b.dataset.key, b.dataset.v);
+        save(song);
+        draw();
+        break;
       case 'sections': {
         editingSections = !editingSections;
         $('#secbar').hidden = !editingSections;
@@ -1585,7 +1938,8 @@ function showContinuous(gig, startAt = 1) {
   const playBtn = $('[data-act=play]');
   const draw = () => {
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
-    sheet.innerHTML = steps.map((st, i) => {
+    const role = viewFor(viewerOf(gig).roles);
+    sheet.innerHTML = roleBar(gig) + steps.map((st, i) => {
       const off = effectiveOffset(st.song, st.entry);
       const ctx = ctxFor(st.song.lines, off, true, st.song.key);
       const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
@@ -1596,7 +1950,7 @@ function showContinuous(gig, startAt = 1) {
           <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${[durText(songDuration(st.song, st.entry?.sections)), esc(st.song.artist || '')].filter(Boolean).join(' · ')}${from}</span></span>
           ${key}
         </a>
-        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections })}
+        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections, role, song: st.song })}
         ${gig.transitions && steps[i + 1] ? pasilloHtml(transitionBetween(st, steps[i + 1])) : ''}
       </article>`;
     }).join('') + '<p class="cont-end">Fin del bolo</p>';
@@ -1735,6 +2089,10 @@ function showContinuous(gig, startAt = 1) {
       case 'fdown': font(-2); break;
       case 'theme': toggleTheme(); break;
       case 'tuner': setPlaying(false); openTuner(); break;
+      case 'as':
+        setPlaying(false);
+        chooseViewer(gig).then((changed) => changed && sheet.isConnected && refreshView());
+        break;
     }
   };
 }
@@ -2059,8 +2417,9 @@ function compareDialog({ title, intro, snapshot, diffs, defaults, confirmLabel }
   const names = {
     song: (id) => find('songs', id)?.title || '(canción borrada)',
     book: (id) => find('books', id)?.name || '(cancionero borrado)',
+    group: (id) => (id ? find('groups', id)?.name || '(grupo borrado)' : ''),
   };
-  const order = { songs: 0, books: 1, gigs: 2 };
+  const order = { songs: 0, books: 1, gigs: 2, groups: 3 };
   const rows = [...diffs].sort((a, b) => order[a.collection] - order[b.collection]).map((d) => ({ d, info: describeDiff(d, names) }));
   const choices = Object.fromEntries(rows.map(({ d }) => [d.id, defaults(d)]));
   return new Promise((resolve) => {
@@ -2384,7 +2743,8 @@ function route() {
     });
   } else if (view === 'new') showEditor(null);
   else if (view === 'sync') showSync();
-  else showHome(view === 'books' || view === 'gigs' ? view : 'songs');
+  else if (view === 'group' && id) showGroup(id);
+  else showHome(['books', 'gigs', 'groups'].includes(view) ? view : 'songs');
   window.scrollTo(0, 0);
 }
 

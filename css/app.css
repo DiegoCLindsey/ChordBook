@@ -15,6 +15,12 @@
   --chip-fg-l: 0.42;
   --chip-fg-c: 0.16;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 14px rgb(0 0 0 / 0.05);
+  /* Color de cada voz (rotulador): Voz 1 amarillo, 2 verde, 3 rosa, 4 azul. */
+  --v1: #ffe45c;
+  --v2: #9bea9e;
+  --v3: #ffadd2;
+  --v4: #a6d8ff;
+  --mk-alpha: 100%;
   color-scheme: light;
 }
 [data-theme='dark'] {
@@ -34,6 +40,11 @@
   --chip-fg-l: 0.9;
   --chip-fg-c: 0.11;
   --shadow: none;
+  --v1: #c9a800;
+  --v2: #3f9a4a;
+  --v3: #c2457f;
+  --v4: #3d82c4;
+  --mk-alpha: 55%;
   color-scheme: dark;
 }
 
@@ -145,6 +156,10 @@ button.stepper-val { cursor: pointer; }
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
 }
 .songs a:active { transform: scale(0.99); }
+.songs button.item {
+  display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 66px; padding: 0.8rem 1rem; text-align: left; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+}
 .song-meta { flex: 1; min-width: 0; }
 .song-title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .song-artist { color: var(--muted); font-size: 0.9rem; margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -465,11 +480,12 @@ dialog.confirm h2 { margin: 0 0 0.5rem; font-size: 1.15rem; line-height: 1.3; ov
 .form-dlg .confirm-actions { margin-top: 1.4rem; }
 .confirm-actions.stacked { flex-direction: column-reverse; align-items: stretch; }
 .confirm-actions.stacked .btn { width: 100%; }
-@media (max-width: 400px) {
-  .home-tabs a { gap: 0.3rem; font-size: 0.9rem; }
-  .home-tabs a svg { width: 16px; height: 16px; }
+/* Cuatro pestañas: en pantallas estrechas, icono con la etiqueta debajo. */
+@media (max-width: 520px) {
+  .home-tabs a { flex: 1 1 auto; flex-direction: column; gap: 0.15rem; height: 52px; min-width: 0; padding: 0 0.2rem; font-size: 0.74rem; }
+  .home-tabs a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .home-tabs a svg { width: 18px; height: 18px; }
 }
-@media (max-width: 350px) { .home-tabs a svg { display: none; } }
 /* Móviles de 320 px en un cancionero o bolo: la notación se cambia desde la portada o el editor. */
 @media (max-width: 350px) {
   .controls.has-nav [data-act=notation] { display: none; }
@@ -656,3 +672,68 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
   .cmp-dlg .confirm-actions .btn { width: 100%; }
   .cmp-bulk .btn { flex: 1; justify-content: center; }
 }
+
+/* ---------- Grupos, roles y voces ---------- */
+
+/* Su sección: la letra como pasada con rotulador del color de su voz. */
+.sec-body.mk .l, .sec-body.mk .lyr {
+  background: linear-gradient(transparent 12%, color-mix(in srgb, var(--mk) var(--mk-alpha), transparent) 12% 92%, transparent 92%);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.sec-body.mk .ln.lyr { display: table; }
+.sec-body.mk .chords-only .l { background: none; }
+.vchips { display: inline-flex; gap: 0.2rem; margin-left: auto; }
+.vchip, .vtog {
+  display: inline-grid; place-items: center; min-width: 1.9em; padding: 0.05em 0.35em; border-radius: 6px;
+  background: color-mix(in srgb, var(--mk) var(--mk-alpha), transparent); color: var(--text);
+  font-size: 0.85em; font-weight: 750; letter-spacing: 0; text-transform: none;
+}
+.vtogs { display: inline-flex; gap: 0.25rem; }
+.vtog { min-width: 2.4rem; height: 34px; border: 2px solid transparent; cursor: pointer; font-size: 0.85rem; background: var(--surface-2); color: var(--muted); }
+.vtog[aria-pressed='true'] { background: color-mix(in srgb, var(--mk) var(--mk-alpha), transparent); color: var(--text); border-color: color-mix(in srgb, var(--mk), var(--text) 25%); }
+.sec-head .sec-h.muted { cursor: default; flex: 1; }
+
+.role-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;
+  max-width: 920px; margin: 0 auto; padding: 0.6rem 1rem 0;
+}
+.sheet .role-bar { padding: 0 0 0.4rem; font-size: 1rem; }
+.library .role-bar { padding: 0 0 0.75rem; }
+.chip-btn {
+  display: inline-flex; align-items: center; gap: 0.35rem; min-height: 36px; padding: 0 0.75rem; max-width: 100%;
+  border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--muted);
+  font-size: 0.88rem; cursor: pointer;
+}
+.chip-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-btn svg { width: 17px; height: 17px; }
+.chip-btn b { color: var(--text); font-weight: 650; }
+.chip-btn.on, .chip-btn[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.role-hint { color: var(--muted); font-size: 0.82rem; }
+
+.list-head { margin: 1.2rem 0 -0.4rem; font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.role-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.3rem; font-size: 0.8rem; }
+.role-chip { padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-weight: 600; }
+.role-chip.voice { background: color-mix(in srgb, var(--mk) var(--mk-alpha), transparent); color: var(--text); }
+
+.member-dlg .role-opts { border: 0; margin: 0.9rem 0 0; padding: 0; }
+.member-dlg legend { padding: 0; font-size: 0.9rem; font-weight: 600; color: var(--muted); }
+.role-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.45rem; }
+.role-opt { position: relative; }
+.role-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.role-opt span {
+  display: inline-flex; align-items: center; min-height: 38px; padding: 0 0.8rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg); font-weight: 600; font-size: 0.92rem;
+}
+.role-opt input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.role-opt.voice input:checked + span { background: color-mix(in srgb, var(--mk) var(--mk-alpha), transparent); border-color: color-mix(in srgb, var(--mk), var(--text) 30%); color: var(--text); }
+.role-opt input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check-row { display: flex; gap: 0.6rem; align-items: flex-start; margin-top: 1rem; font-size: 0.92rem; }
+.check-row input { width: 20px; height: 20px; margin: 0.05rem 0 0; flex: none; accent-color: var(--accent); }
+.confirm-actions.with-del .danger-text { margin-right: auto; }
+.form-field select {
+  display: block; width: 100%; height: 46px; padding: 0 0.6rem; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg); color: var(--text); font-size: 1rem; font-weight: 400;
+}
+.member-dlg .confirm-actions .btn { min-width: 0; }
+.sec-head:has(.vtogs) { flex-wrap: wrap; row-gap: 0.35rem; }
+.sec-head:has(.vtogs) .sec-h { flex: 1 1 8rem; }

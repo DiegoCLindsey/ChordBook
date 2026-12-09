@@ -47,8 +47,23 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
   estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
   secciones enteras sin borrarlas y se insertan secciones.
+- **Grupos**: pestaña «Grupos» de la portada. Cada grupo tiene integrantes y cada integrante
+  uno o varios roles: Guitarra, Teclado, Bajo, Batería, Voz 1–4. Un bolo se asocia a un grupo
+  (en «Nombre, fecha, lugar y grupo»; los nuevos toman el del último bolo). Con «Ver como»
+  (en el bolo, el visor y el modo continuo) cada uno ve la canción a su manera:
+  - guitarra y teclado: los acordes, tal cual;
+  - bajo: solo la nota que toca el bajo (`B♭sus9` → `B♭`; en `D/F♯`, `F♯`);
+  - voces (y batería): la letra sin acordes;
+  - las voces llevan marcadas con rotulador, en el color de su voz, las secciones que cantan.
+    Quien toca y canta ve sus acordes y además su letra marcada.
+
+  Qué voces cantan cada sección se marca en el visor con «Voces» (botones V1–V4 en cada
+  sección). Se guarda en la canción, así que vale para todos los bolos y grupos, y las
+  cabeceras de sección lo muestran a todos. Quién eres en cada grupo («Soy yo» en el
+  integrante o «Ver como») es un ajuste de cada dispositivo. Fuera de un bolo con grupo,
+  «Ver como» elige un rol suelto.
 - **Copia de seguridad**: menú ⋮ → «Exportar copia (.json)». Un único `chordbook-AAAA-MM-DD.json`
-  con todo: canciones, cancioneros, bolos y sus ajustes. «Importar…» acepta ese .json y
+  con todo: canciones, cancioneros, bolos, grupos y sus ajustes. «Importar…» acepta ese .json y
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no
   borra nada) o **reemplazar todo** (con una segunda confirmación que dice qué se borrará).
   También importa canciones `.cho`/`.txt` sueltas y los .zip de copias anteriores.
@@ -82,7 +97,7 @@ sola para no cortar una canción. Si se cierra el aviso, se aplica al volver a a
 ## Copia en la nube
 
 Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Google (cuenta de
-FinanceApp)**, **Dropbox** o **Google Drive** y la biblioteca (canciones y cancioneros) se sube sola tras cada cambio,
+FinanceApp)**, **Dropbox** o **Google Drive** y la biblioteca (canciones, cancioneros, bolos y grupos) se sube sola tras cada cambio,
 al abrir la app y cada minuto mientras está abierta. Si se edita en dos dispositivos, se
 fusiona canción a canción y cancionero a cancionero (gana la edición más reciente) y los
 borrados no resucitan. El tema, la notación y el tamaño de letra son de cada dispositivo.
