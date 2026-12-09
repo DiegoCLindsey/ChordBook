@@ -106,7 +106,16 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     suena se puede leer otra canción sin cortar la música; las flechas del reproductor
     llevan la hoja a la anterior o la siguiente. Usa la sesión de Spotify del navegador: sin
     ella, Spotify solo deja oír unos 30 s («¿Solo 30 s? Inicia sesión»). Al salir de las
-    canciones, la música para.
+    canciones, la música para. Si la detección del final falla, se nota por el tiempo.
+  - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
+    canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
+    luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas
+    van con la canción y su enlace (si se cambia el enlace, dejan de valer). Con ellas,
+    mientras suena: la sección se resalta y la hoja va a ella (si se mueve a mano, espera un
+    poco; en el modo continuo, con el teleprompter en marcha manda él); el mástil enseña los
+    acordes de esa sección (y la escala si es un instrumental); y las secciones ocultas en la
+    canción, el bolo o el cancionero se saltan (si lo que queda está oculto, la canción acaba
+    ahí y pasa a la siguiente). Mientras se marca se oye todo.
   - **Ayuda de mástil**: con guitarra
   muestra un diagrama de cada acorde visible en pantalla; al tocarlo pasa a otra posición
   (abierta, cejilla, más arriba en el mástil…). Los acordes repetidos salen una sola vez. Con bajo,

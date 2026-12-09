@@ -892,3 +892,17 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .sp-foot [data-sp=auto][aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .sp-login { margin-left: auto; color: var(--muted); }
 .aid[hidden], .aid [hidden] { display: none !important; }
+/* Secciones en el audio: la que suena, resaltada; lista para marcarlas. */
+.sec.now > .sec-head { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); }
+.sp-box { display: flex; flex-direction: column; gap: 0.4rem; }
+.sp-box p { margin: 0; }
+.spm-list { display: flex; flex-direction: column; gap: 2px; max-height: 40vh; overflow-y: auto; }
+.spm-row { display: flex; align-items: center; gap: 0.15rem; padding: 0.1rem 0.25rem; border-radius: 8px; }
+.spm-row.sel { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.spm-row.now .spm-name { color: var(--accent); }
+.spm-name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 0.25rem 0.2rem; font: inherit; font-weight: 600; color: var(--text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spm-t { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.85rem; min-width: 3.4rem; text-align: right; }
+.spm-row .icon-btn.sm { width: 28px; height: 28px; }
+.spm-row .icon-btn.sm svg { width: 15px; height: 15px; }
+.sp-mark { width: 100%; justify-content: center; }
+.sp-foot [data-sp=marks][aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
