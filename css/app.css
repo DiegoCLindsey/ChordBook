@@ -893,6 +893,7 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .sp-foot .chip-btn svg { width: 0.95rem; height: 0.95rem; }
 .sp-foot [data-sp=auto][aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .sp-login { margin-left: auto; color: var(--muted); }
+.sp-open { color: var(--accent); font-weight: 600; }
 .aid[hidden], .aid [hidden] { display: none !important; }
 /* Secciones en el audio: la que suena, resaltada; lista para marcarlas. */
 .sec.now > .sec-head { box-shadow: inset 4px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface-2)); }
