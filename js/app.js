@@ -1048,7 +1048,6 @@ function showGig(id) {
       <div id="gigrole"></div>
       <div class="play-row" id="playrow" hidden>
         <a class="btn primary play-btn" id="play">${ICON.play}<span>Empezar</span></a>
-        <a class="btn play-btn" id="cont">${ICON.scroll}<span>Modo continuo</span></a>
       </div>
       <ol class="songs entries gig-items" id="list"></ol>
     </main>
@@ -1070,7 +1069,6 @@ function showGig(id) {
     $('#gigrole').innerHTML = roleBar(gig);
     $('#playrow').hidden = !setlist.length;
     $('#play').href = `${gigHref(gig)}/play/1`;
-    $('#cont').href = `${gigHref(gig)}/all`;
     list.classList.toggle('sorting', sorting);
     let n = 0;
     const songRow = (step, extra = '') => {
@@ -1619,14 +1617,43 @@ function bookSeq(book) {
     kind: 'book', container: book, back: `#/book/${encodeURIComponent(book.id)}`,
     steps: book.entries.map((entry) => ({ song: findSong(entry.songId), entry, owner: book })).filter((st) => st.song),
     href: (i, st) => songHref(st.song.id, book.id),
+    cont: (n) => `#/book/${encodeURIComponent(book.id)}/all/${n}`,
     edit: (st) => `/${encodeURIComponent(book.id)}`,
   };
 }
+/** Una canción sola como recorrido de un paso (para verla en modo continuo). */
+function songSeq(song) {
+  const href = `#/song/${encodeURIComponent(song.id)}`;
+  return {
+    kind: 'song', container: { name: song.title }, back: href,
+    steps: [{ song, entry: null, owner: null }],
+    href: () => href,
+    cont: () => `${href}/all`,
+    edit: () => '',
+  };
+}
+
+/**
+ * Al pasar entre el visor y el modo continuo se conserva por dónde se iba leyendo:
+ * { songId, f } con f = fracción del alto de la canción a la altura de lectura.
+ */
+let handoff = null;
+const READ_AT = 0.35;
+const readFraction = (el) => {
+  const r = el.getBoundingClientRect();
+  if (window.scrollY < 4 || !r.height) return 0;
+  return Math.min(1, Math.max(0, (innerHeight * READ_AT - r.top) / r.height));
+};
+const scrollToFraction = (el, f) => {
+  const top = el.getBoundingClientRect().top + window.scrollY;
+  window.scrollTo(0, f > 0 ? top + f * el.offsetHeight - innerHeight * READ_AT : Math.max(0, top - 70));
+};
 function gigSeq(gig) {
   return {
     kind: 'gig', container: gig, back: gigHref(gig),
     steps: gigSetlist(gig),
     href: (i) => `${gigHref(gig)}/play/${i + 1}`,
+    cont: (n) => `${gigHref(gig)}/all/${n}`,
     edit: (st, i) => `/gig/${encodeURIComponent(gig.id)}/${i + 1}`,
   };
 }
@@ -1751,6 +1778,9 @@ function showViewer(id, seq = null, pos = -1) {
   const collapsed = new Set();
   let editingSections = false;
   let voicing = false;
+  const from = handoff?.songId === song.id ? handoff : null;
+  handoff = null;
+  const contSeq = seq || songSeq(song);
   const gig = seq?.kind === 'gig' ? seq.container : null;
 
   const backHref = seq ? seq.back : '#/';
@@ -1774,8 +1804,9 @@ function showViewer(id, seq = null, pos = -1) {
         ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en ${esc(ownerLabel(owner))}" title="Secciones de ${esc(ownerLabel(owner))}">${ICON.layers}</button>`
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
       ${seq?.kind === 'gig' ? `<button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>` : ''}
-      ${themeBtn()}
+      <span class="theme-wide">${themeBtn()}</span>
       <a class="icon-btn" href="${editHref}" aria-label="Editar canción">${ICON.edit}</a>
+      <button class="icon-btn cont-btn" data-act="cont" aria-label="Modo continuo (teleprompter) desde aquí" title="Modo continuo desde aquí">${ICON.scroll}</button>
     </header>
     <div class="sections-bar" id="secbar" hidden>
       <span>Toca ${ICON.eye} para ocultar o mostrar secciones solo en ${esc(owner ? ownerLabel(owner) : '')}${seq?.kind === 'gig' && owner !== seq.container ? ' (también fuera de este bolo)' : ''}.</span>
@@ -1821,6 +1852,7 @@ function showViewer(id, seq = null, pos = -1) {
   draw();
   refreshView = draw;
   requestWake();
+  if (from?.f) requestAnimationFrame(() => scrollToFraction(sheet, from.f));
 
   const transpose = (d) => {
     let v = effectiveOffset(song, entry) + d;
@@ -1854,6 +1886,11 @@ function showViewer(id, seq = null, pos = -1) {
       }
       case 'as':
         chooseViewer(gig).then((changed) => changed && sheet.isConnected && draw());
+        break;
+      case 'cont':
+        // Modo continuo desde esta canción y por donde se va leyendo.
+        handoff = { songId: song.id, f: readFraction(sheet) };
+        go(contSeq.cont(seq ? pos + 1 : 1));
         break;
       case 'voices':
         voicing = !voicing;
@@ -1905,16 +1942,20 @@ const PROMPT_MAX = 200;
 const promptPct = () => Math.min(PROMPT_MAX, Math.max(PROMPT_MIN, Number(state.settings.promptPct) || 100));
 
 /** Todo el repertorio del bolo como una sola hoja, con desplazamiento automático opcional. */
-function showContinuous(gig, startAt = 1) {
-  const steps = gigSetlist(gig);
-  if (!steps.length) return go(gigHref(gig));
+function showContinuous(seq, startAt = 1) {
+  const steps = seq.steps;
+  if (!steps.length) return go(seq.back);
+  const gig = seq.kind === 'gig' ? seq.container : null;
+  const container = seq.container;
+  const from = handoff;
+  handoff = null;
   const durs = steps.map((st) => songDuration(st.song, st.entry?.sections).sec || 60);
   const collapsed = steps.map(() => new Set());
-  document.title = `${gig.name} · ChordBook`;
+  document.title = `${container.name} · ChordBook`;
   app.innerHTML = `
     <header class="bar">
-      <a class="icon-btn" href="${gigHref(gig)}" aria-label="Volver al bolo">${ICON.back}</a>
-      <div class="bar-title"><div class="t">${esc(gig.name)}</div><div class="s" id="cur"></div></div>
+      <button class="icon-btn" data-act="exit" aria-label="Salir del modo continuo (a la canción que estás leyendo)" title="Salir del modo continuo">${ICON.back}</button>
+      <div class="bar-title"><div class="t">${esc(container.name)}</div><div class="s" id="cur"></div></div>
       <button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>
       ${themeBtn()}
     </header>
@@ -1943,17 +1984,17 @@ function showContinuous(gig, startAt = 1) {
       const off = effectiveOffset(st.song, st.entry);
       const ctx = ctxFor(st.song.lines, off, true, st.song.key);
       const key = ctx.hasKey ? `<span class="key-chip" style="--h:${hue(ctx.key.pc)}">${esc(keyLabel(ctx))}</span>` : '';
-      const from = st.owner !== gig ? `<span class="badge">${esc(st.owner.name)}</span>` : '';
+      const from = gig && st.owner !== gig ? `<span class="badge">${esc(st.owner.name)}</span>` : '';
       return `<article class="cont-song" data-n="${i}" id="song-${i + 1}">
-        <a class="cont-head" href="${gigHref(gig)}/play/${i + 1}" title="Abrir sola (tono y secciones)">
+        <a class="cont-head" href="${seq.href(i, st)}" title="Abrir sola (tono y secciones)">
           <span class="num">${i + 1}</span>
           <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${[durText(songDuration(st.song, st.entry?.sections)), esc(st.song.artist || '')].filter(Boolean).join(' · ')}${from}</span></span>
           ${key}
         </a>
         ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections, role, song: st.song })}
-        ${gig.transitions && steps[i + 1] ? pasilloHtml(transitionBetween(st, steps[i + 1])) : ''}
+        ${container.transitions && steps[i + 1] ? pasilloHtml(transitionBetween(st, steps[i + 1])) : ''}
       </article>`;
-    }).join('') + '<p class="cont-end">Fin del bolo</p>';
+    }).join('') + `<p class="cont-end">${seq.kind === 'gig' ? 'Fin del bolo' : seq.kind === 'book' ? 'Fin del cancionero' : 'Fin'}</p>`;
     $('#spd').textContent = `${promptPct()}%`;
     current();
   };
@@ -2061,7 +2102,15 @@ function showContinuous(gig, startAt = 1) {
     document.removeEventListener('keydown', onKey);
     document.removeEventListener('visibilitychange', onHide);
   };
-  if (startAt > 1) requestAnimationFrame(() => document.getElementById(`song-${startAt}`)?.scrollIntoView());
+  // Empieza en la canción pedida, por donde se iba leyendo en el visor.
+  const startIdx = from ? Math.max(0, steps.findIndex((st, i) => i >= startAt - 1 && st.song.id === from.songId)) : startAt - 1;
+  if (startIdx > 0 || from?.f) {
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`song-${startIdx + 1}`);
+      if (el) scrollToFraction(el, from?.f || 0);
+      pos = window.scrollY;
+    });
+  }
 
   app.onclick = (e) => {
     const b = e.target.closest('[data-act]');
@@ -2089,6 +2138,14 @@ function showContinuous(gig, startAt = 1) {
       case 'fdown': font(-2); break;
       case 'theme': toggleTheme(); break;
       case 'tuner': setPlaying(false); openTuner(); break;
+      case 'exit': {
+        // Vuelve al visor de la canción que se está leyendo, en el mismo punto.
+        const r = reading();
+        const i = r?.i ?? 0;
+        handoff = { songId: steps[i].song.id, f: r ? Math.min(1, Math.max(0, r.f)) : 0 };
+        go(seq.href(i, steps[i]));
+        break;
+      }
       case 'as':
         setPlaying(false);
         chooseViewer(gig).then((changed) => changed && sheet.isConnected && refreshView());
@@ -2697,8 +2754,15 @@ function route() {
   viewCleanup = null;
   const [view, id, sub, sid, extra] = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
   const book = view === 'book' || view === 'edit' ? findBook(view === 'book' ? id : sub) : null;
-  if (view === 'song' && id) showViewer(id);
-  else if (view === 'book' && id && sub === 'song' && sid) {
+  if (view === 'song' && id && sub === 'all') {
+    const song = findSong(id);
+    if (!song) return go('#/');
+    showContinuous(songSeq(song));
+  } else if (view === 'song' && id) showViewer(id);
+  else if (view === 'book' && id && sub === 'all') {
+    if (!book) return go('#/books');
+    showContinuous(bookSeq(book), Number(sid) || 1);
+  } else if (view === 'book' && id && sub === 'song' && sid) {
     if (!book) return go('#/books');
     const seq = bookSeq(book);
     showViewer(sid, seq, seq.steps.findIndex((st) => st.song.id === sid));
@@ -2710,7 +2774,7 @@ function route() {
   } else if (view === 'gig' && id && sub === 'all') {
     const gig = findGig(id);
     if (!gig) return go('#/gigs');
-    showContinuous(gig, Number(sid) || 1);
+    showContinuous(gigSeq(gig), Number(sid) || 1);
   } else if (view === 'gig' && id) showGig(id);
   else if (view === 'edit' && id && sub === 'gig') {
     const gig = findGig(sid);
