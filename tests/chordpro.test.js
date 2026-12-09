@@ -142,3 +142,18 @@ test('duración: leer, escribir y estimar', async () => {
   assert.equal(estimateDuration(long), 200); // 40 × 5 s
   assert.equal(estimateDuration([]), 0);
 });
+
+test('secciones instrumentales con pausa', async () => {
+  const { parse, serialize, splitPause, groupSections, convertLineType } = await import('../js/chordpro.js');
+  const { makeCtx } = await import('../js/music.js');
+  assert.deepEqual(splitPause('Solo (0:20)'), { label: 'Solo', pause: 20 });
+  assert.deepEqual(splitPause('Instrumental (15s)'), { label: 'Instrumental', pause: 15 });
+  assert.deepEqual(splitPause('Verso (x2)'), { label: 'Verso (x2)', pause: 0 });
+  const { lines } = parse('[Solo de guitarra (0:20)]\nG D\n\nInstrumental (1:05):\nEm\n{start_of_section: Puente (10 seg)}\nla la');
+  const secs = lines.filter((l) => l.type === 'section');
+  assert.deepEqual(secs.map((l) => [l.label, l.pause]), [['Solo de guitarra', 20], ['Instrumental', 65], ['Puente', 10]]);
+  assert.deepEqual(groupSections(lines).map((g) => g.pause), [20, 65, 10]);
+  const again = parse(serialize(lines, makeCtx(lines, 0))).lines.filter((l) => l.type === 'section');
+  assert.deepEqual(again.map((l) => [l.label, l.pause]), [['Solo de guitarra', 20], ['Instrumental', 65], ['Puente', 10]]);
+  assert.equal(convertLineType({ type: 'lyrics', text: 'Solo (0:30)' }, 'section').pause, 30);
+});

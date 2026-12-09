@@ -35,7 +35,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   en el dispositivo) y la barra espaciadora pausa y sigue; se para solo al final. Mientras
   avanza, tocar la hoja en cualquier sitio (cabeceras de sección y botones de tono incluidos)
   solo pausa: no pliega secciones ni abre nada. Parado, tocar la letra sigue y las cabeceras
-  pliegan como siempre. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
+  pliegan como siempre.
+- **Instrumentales**: una sección puede llevar cuánto dura (`[Solo (0:20)]`, `Instrumental (20s):`
+  o, en «Revisar líneas», el campo ⏸ de la sección). En el visor se ve con su duración; en el
+  modo continuo, al llegar su cabecera a la altura de lectura la hoja se para ese tiempo
+  (ajustado por el ritmo) con cuenta atrás, y luego sigue. Pausar conserva lo que queda; mover
+  la hoja con el dedo deja de esperar. La duración estimada de la canción la incluye. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
 - **Pasillos** (opcionales): en el menú ⋮ de un cancionero o bolo, «Sugerir pasillos». Al final
   de cada canción aparece cómo enlazarla con la siguiente: las dos tonalidades, el último y el
   primer acorde, y hasta tres propuestas (directo, dominante, ii–V, acorde pivote, subida de
@@ -61,29 +66,33 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
   secciones enteras sin borrarlas y se insertan secciones.
 - **Grupos**: pestaña «Grupos» de la portada. Cada grupo configura sus **instrumentos y
-  voces** (los nuevos empiezan con Guitarra, Bajo, Batería, Voz 1 y Voz 2; se añaden, renombran
-  o quitan tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en
-  `D/F♯`, `F♯`), *Solo letra* o *Voz*, con su color de subrayador. Cada integrante tiene uno o
-  varios roles. Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»; los nuevos
-  toman el del último bolo), y un cancionero también (menú ⋮ → «Grupo…»). Con «Ver como» (en el bolo, el visor y el modo continuo) cada uno
-  ve la canción a su manera; quien toca y canta ve sus acordes y su letra subrayada.
-- **Voces**: en un bolo o cancionero con grupo, «Voces» en el visor abre el subrayador. Se eligen una o
-  varias voces (para las partes en las que entra todo el coro) y se toca o arrastra en
-  horizontal sobre las palabras para subrayarlas para todas las elegidas (si todas ya las
-  tienen, se quitan; también hay goma). Lo que cantan varias voces se ve con una franja de
-  cada color. Y se indica la **voz principal**. La voz principal
-  ve toda la letra subrayada en su color; las demás, solo lo suyo; con «Todo» se ven las
-  partes de cada voz con un subrayado fino. El reparto va **por capas**, como el tono: el
-  del **grupo** (vale para todos sus bolos y cancioneros), el del **cancionero** («Cancionero»)
-  y el del **bolo** («Solo este bolo»); cada capa sin reparto propio hereda la de arriba, y
-  volver a una capa más general quita los repartos propios de encima. Un cancionero con grupo
-  tiene además una **voz principal por defecto** (botón en su lista): la usan todas sus
-  canciones, también dentro de un bolo del mismo grupo, salvo las que elijan otra en el
-  visor. «Ninguna» deja una canción sin principal aunque el cancionero tenga una.
+  voces** (los nuevos empiezan con Guitarra, Bajo, Batería y Voz; se añaden, renombran o quitan
+  tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en `D/F♯`,
+  `F♯`), *Solo letra* o *Voz*. Cada integrante tiene uno o varios roles y, si canta, su **voz
+  habitual** (Voz 1, Voz 2…). Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»;
+  los nuevos toman el del último bolo), y un cancionero también (menú ⋮ → «Grupo…»). Con «Ver
+  como» (en el bolo, el cancionero, el visor y el modo continuo) cada uno ve la canción a su
+  manera; quien toca y canta ve sus acordes y su letra subrayada.
+- **Voces**: «Voces» en el visor abre el subrayador. Las voces son **de la canción** (Voz 1,
+  Voz 2… Voz N, con «+» para añadir más) y se marcan una sola vez: valen para cualquier grupo,
+  cancionero o bolo. Se eligen una o varias voces (para las partes en las que entra todo el
+  coro) y se toca o arrastra en horizontal sobre las palabras para subrayarlas para todas las
+  elegidas (si todas ya las tienen, se quitan; también hay goma). Lo que cantan varias voces
+  se ve con una franja de cada color. La canción dice también cuál es la **voz principal**:
+  quien la canta ve toda la letra subrayada; los demás, solo lo suyo; con «Todo» se ven las
+  partes de cada voz con un subrayado fino.
+  **Quién canta** cada voz va por capas: por defecto, los integrantes con esa voz habitual; el
+  **grupo** puede cambiarlo para una canción, el **cancionero** también (y decir quién canta la
+  principal en todas sus canciones: botón «Principal» en su lista) y el **bolo** por encima de
+  todo. En el subrayador, «Quién canta» muestra cada voz con su cantante y de dónde sale; se
+  toca para elegir (varios a la vez, o nadie) y «Como arriba» vuelve a heredar. Los botones
+  Grupo / Cancionero / Este bolo dicen dónde se guarda.
   Las marcas van ligadas al texto de cada línea: si se cambia la letra de una línea, esa
   línea pierde sus marcas. Quién eres en cada grupo («Soy yo» en el integrante o «Ver como»)
-  es un ajuste de cada dispositivo. Fuera de un bolo con grupo, «Ver como» elige entre
-  acordes, notas del bajo o solo letra.
+  es un ajuste de cada dispositivo. Fuera de un bolo o cancionero con grupo, «Ver como» elige
+  entre acordes, notas del bajo o solo letra. Lo marcado con la versión anterior (por grupo,
+  cancionero o bolo) pasa solo a las canciones, y cada integrante toma como voz habitual la
+  que tenía.
 - **Copia de seguridad**: menú ⋮ → «Exportar copia (.json)». Un único `chordbook-AAAA-MM-DD.json`
   con todo: canciones, cancioneros, bolos, grupos y sus ajustes. «Importar…» acepta ese .json y
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no

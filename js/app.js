@@ -1,5 +1,5 @@
 import { makeCtx, chordParts, hue, transposeLines, keyLabel, detectKey, spellingFor, noteName, mod12, suggestTransitions, firstChord, lastChord, transposeChord } from './music.js';
-import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration } from './chordpro.js';
+import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration, splitPause } from './chordpro.js';
 import { load, persist, uid } from './store.js';
 import * as kv from './kv.js';
 import { ICON } from './icons.js';
@@ -9,7 +9,7 @@ import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
-import { KINDS, PALETTE, GENERIC, defaultRoles, groupRoles, groupVoices, roleOf, roleNames, nextColor, viewFor, lineKeys, voicesFor, rangesFor, paint, voiceHasPart, isEmptyVoices, dropVoice, emptyVoices, NO_MAIN, sanitizeRoles, sanitizeMembers, sanitizeVoiceMap } from './roles.js';
+import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap } from './roles.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -39,14 +39,24 @@ if (!state.songs) {
   persistLocal();
 }
 
-/** Grupos que lleguen incompletos (de la nube o de otra versión): siempre con su lista de integrantes. */
-function fixGroups() {
+/**
+ * Grupos que lleguen incompletos (de la nube o de otra versión): siempre con su lista de integrantes.
+ * Y las voces de la versión anterior pasan a las canciones (ver migrateVoices). Lo cambiado se
+ * marca como nuevo para que llegue a los demás dispositivos (push: avisar ya a la nube).
+ */
+function fixGroups(push = true) {
   for (const g of state.groups) {
     if (!Array.isArray(g.members) || g.members.some((m) => !Array.isArray(m?.roles))) g.members = sanitizeMembers(g.members, groupRoles(g));
     if (g.roles != null && !Array.isArray(g.roles)) delete g.roles;
   }
+  const changed = migrateVoices(state);
+  if (!changed.size) return;
+  const now = Date.now();
+  for (const x of changed) x.updatedAt = now;
+  persistLocal();
+  if (push) cloud.changed();
 }
-fixGroups();
+fixGroups(false);
 
 /** Guarda solo en este dispositivo (ajustes como tema, notación o tamaño de letra). */
 function persistLocal() {
@@ -263,13 +273,13 @@ function chordHtml(item, ctx, mode = 'full') {
 }
 
 /**
- * Subrayador de voces sobre la letra. hl (ver highlighter()): { keys, cfg, color, mine, main, all, editing }.
+ * Subrayador de voces sobre la letra. hl (ver highlighter()): { keys, cfg, mine, main, all, editing }.
  * Devuelve el HTML del trozo text, que empieza en la posición start de la línea key.
  */
 function markedText(text, start, key, hl) {
   if (!hl || key == null || !text) return esc(text);
   const end = start + text.length;
-  const color = (v) => `--mk:var(--c${hl.color.get(v) ?? 0})`;
+  const color = (v) => voiceVar(v);
   const ranges = rangesFor(hl.cfg, key).filter((r) => r.b > start && r.a < end && (hl.editing || hl.all || hl.mine.has(r.v)));
   const cls = hl.editing || !hl.all ? 'hl' : 'ul';
   // Trozos con la misma marca: [desde, hasta, rango | null].
@@ -286,7 +296,7 @@ function markedText(text, start, key, hl) {
       else {
         // Varias voces a la vez (todo el coro): una franja de cada color.
         const step = 80 / vs.length;
-        const bands = vs.map((v, k) => `color-mix(in srgb, var(--c${hl.color.get(v) ?? 0}) var(--mk-alpha), transparent) ${12 + k * step}% ${12 + (k + 1) * step}%`);
+        const bands = vs.map((v, k) => `color-mix(in srgb, var(--c${voiceColor(v)}) var(--mk-alpha), transparent) ${12 + k * step}% ${12 + (k + 1) * step}%`);
         out += `<span class="hl multi" style="background:linear-gradient(transparent 12%, ${bands.join(', ')}, transparent 92%)">${t}</span>`;
       }
     }
@@ -310,7 +320,7 @@ function markedText(text, start, key, hl) {
 const keyAttr = (key, hl) => {
   if (!hl || key == null) return '';
   if (hl.editing) return ` data-k="${esc(key)}"`;
-  return hl.main ? ` data-main style="--mk:var(--c${hl.color.get(hl.cfg.main) ?? 0})"` : '';
+  return hl.main ? ` data-main style="${voiceVar(hl.cfg.main)}"` : '';
 };
 const lyricLine = (text, key = null, hl = null) => `<div class="ln lyr"${keyAttr(key, hl)}>${markedText(text, 0, key, hl)}</div>`;
 
@@ -381,11 +391,19 @@ const visibleLines = (lines, overrides) =>
  * Duración de una canción tal como se ve: { sec, est }. Si tiene duración puesta se usa esa
  * (ajustada en proporción si el cancionero o bolo oculta secciones); si no, se estima por la letra.
  */
+/** Segundos de instrumental (secciones con pausa) que se ven con estas secciones. */
+const pausesOf = (lines, overrides) => groupSections(lines).filter((g) => g.pause && !sectionHidden(g, overrides)).reduce((n, g) => n + g.pause, 0);
+const estimateWithPauses = (lines, overrides) => {
+  const t = estimateDuration(visibleLines(lines, overrides));
+  const p = pausesOf(lines, overrides);
+  return p ? Math.round((t + p) / 5) * 5 : t;
+};
+
 function songDuration(song, overrides) {
-  const shown = estimateDuration(visibleLines(song.lines, overrides));
+  const shown = estimateWithPauses(song.lines, overrides);
   if (!(song.duration > 0)) return { sec: shown, est: true };
   if (!overrides || !Object.keys(overrides).length) return { sec: song.duration, est: false };
-  const full = estimateDuration(visibleLines(song.lines));
+  const full = estimateWithPauses(song.lines);
   if (!full || shown === full) return { sec: song.duration, est: false };
   return { sec: Math.round((song.duration * shown) / full / 5) * 5, est: true };
 }
@@ -396,8 +414,9 @@ function totalText(durs) {
   return sec ? `${durs.some((d) => d.est) ? '≈ ' : ''}${formatLong(sec)}` : '';
 }
 
-/** Color de subrayador de un rol de voz. */
-const colorVar = (role) => `--mk:var(--c${role?.color ?? 0})`;
+/** Color de subrayador de la Voz n. */
+const voiceVar = (n) => `--mk:var(--c${voiceColor(n)})`;
+const voiceChip = (n, extra = '') => `<span class="vchip" style="${voiceVar(n)}">${esc(voiceName(n))}${extra}</span>`;
 
 /**
  * view.overrides: secciones ocultas/visibles en el cancionero actual.
@@ -417,8 +436,9 @@ function renderSheet(lines, ctx, collapsed, view = {}) {
         ? `<button class="icon-btn sm sec-vis" data-act="secvis" data-key="${esc(g.key)}" aria-pressed="${hidden}"
              aria-label="${hidden ? 'Mostrar' : 'Ocultar'} «${esc(g.label)}» en este cancionero">${hidden ? ICON.eyeOff : ICON.eye}</button>`
         : '';
-      return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}" data-sec="${gi}">
-        <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${hidden ? '<span class="sec-badge">oculta</span>' : ''}</button>${vis}</div>
+      const pause = g.pause ? `<span class="sec-badge pause" title="Instrumental: el teleprompter se para ${formatDuration(g.pause)}">${ICON.pause}${formatDuration(g.pause)}</span>` : '';
+      return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}${g.pause ? ' instr' : ''}" data-sec="${gi}"${g.pause ? ` data-pause="${g.pause}"` : ''}>
+        <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${pause}${hidden ? '<span class="sec-badge">oculta</span>' : ''}</button>${vis}</div>
         <div class="sec-body">${body}</div></section>`;
     })
     .join('');
@@ -1051,15 +1071,15 @@ function showBook(id) {
         const cur = book.groupId || '';
         choiceDialog({
           title: 'Grupo del cancionero',
-          message: '<p>Con grupo, el cancionero se ve como cada integrante (acordes, bajo, letra) y tiene voces: una principal por defecto y, si hace falta, un reparto propio por canción.</p>',
+          message: '<p>Con grupo, el cancionero se ve como cada integrante (acordes, bajo, letra, su voz subrayada) y puede decir quién canta la principal y cada voz en sus canciones.</p>',
           choices: [...[...state.groups].sort(byName).map((g) => ({ label: g.id === cur ? `✓ ${g.name}` : g.name, value: g.id })),
             { label: cur ? 'Sin grupo' : '✓ Sin grupo', value: '', kind: 'primary' }],
         }).then((v) => {
           if (v == null || v === cur) return;
           if (v) book.groupId = v; else delete book.groupId;
-          // La voz por defecto y los repartos propios eran del grupo anterior.
-          delete book.mainVoice;
-          delete book.voices;
+          // Quién canta qué era del grupo anterior.
+          delete book.mainSinger;
+          delete book.voiceMap;
           save(book);
           if (list.isConnected) draw();
         });
@@ -1071,15 +1091,15 @@ function showBook(id) {
       case 'bookmain': {
         const group = findGroup(book.groupId);
         if (!group) break;
-        const cur = book.mainVoice || '';
+        const cur = book.mainSinger || '';
         choiceDialog({
-          title: 'Voz principal por defecto',
-          message: `<p>La que lleva la melodía en las canciones de «${esc(book.name)}», salvo en las que se elija otra (en el visor, botón Voces). Quien la lleve ve toda la letra subrayada.</p>`,
-          choices: [...groupVoices(group).map((v) => ({ label: v.id === cur ? `✓ ${v.name}` : v.name, value: v.id })),
-            { label: cur ? 'Ninguna' : '✓ Ninguna', value: '', kind: 'primary' }],
+          title: 'Quién canta la principal',
+          message: `<p>En las canciones de «${esc(book.name)}», quien canta la voz principal (la que cada canción marca como principal), salvo donde se elija otra cosa (en el visor, botón Voces → Quién canta). Lo ve toda subrayada.</p>`,
+          choices: [...group.members.map((m) => ({ label: m.id === cur ? `✓ ${m.name}` : m.name, value: m.id })),
+            { label: cur ? 'Según cada canción' : '✓ Según cada canción', value: '', kind: 'primary' }],
         }).then((v) => {
           if (v == null || v === cur) return;
-          if (v) book.mainVoice = v; else delete book.mainVoice;
+          if (v) book.mainSinger = v; else delete book.mainSinger;
           save(book);
           if (list.isConnected) draw();
         });
@@ -1391,16 +1411,15 @@ function showGig(id) {
 // ---------- Grupos ----------
 
 const groupHref = (g) => `#/group/${encodeURIComponent(g.id)}`;
-const roleChip = (r) => `<span class="role-chip${r.kind === 'voice' ? ' voice' : ''}"${r.kind === 'voice' ? ` style="${colorVar(r)}"` : ''}>${esc(r.name)}</span>`;
+const roleChip = (r) => `<span class="role-chip">${esc(r.name)}</span>`;
 const roleChips = (group, ids) => ids.map((id) => roleOf(group, id)).filter(Boolean).map(roleChip).join('');
 
-/** Instrumento o voz del grupo: nombre, qué ve y, si es voz, su color de subrayador. */
+/** Instrumento o voz del grupo: nombre y qué ve. */
 function roleDialog(group, role = null) {
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'confirm form-dlg member-dlg';
     const kind = role?.kind || 'chords';
-    const color = role?.color ?? nextColor(groupRoles(group));
     dlg.innerHTML = `
       <form method="dialog">
         <h2>${role ? esc(role.name) : `Nuevo en «${esc(group.name)}»`}</h2>
@@ -1408,9 +1427,7 @@ function roleDialog(group, role = null) {
         <fieldset class="role-opts"><legend>Qué ve en las canciones</legend>
           <div class="role-row">${Object.entries(KINDS).map(([k, label]) => `<label class="role-opt"><input type="radio" name="kind" value="${k}"${k === kind ? ' checked' : ''}><span>${esc(label)}</span></label>`).join('')}</div>
         </fieldset>
-        <fieldset class="role-opts" id="colors"${kind === 'voice' ? '' : ' hidden'}><legend>Color del subrayador</legend>
-          <div class="role-row">${PALETTE.map((name, i) => `<label class="role-opt voice" style="--mk:var(--c${i})"><input type="radio" name="color" value="${i}"${i === color ? ' checked' : ''}><span>${esc(name)}</span></label>`).join('')}</div>
-        </fieldset>
+        <p class="muted small">«Voz»: canta. Qué voz de cada canción (Voz 1, Voz 2…) se dice en cada integrante (su voz habitual) o en la propia canción.</p>
         <div class="confirm-actions${role ? ' with-del' : ''}">
           ${role ? '<button class="btn danger-text" type="button" data-r="del">Quitar</button>' : ''}
           <button class="btn" type="button" data-r="cancel">Cancelar</button>
@@ -1419,10 +1436,9 @@ function roleDialog(group, role = null) {
       </form>`;
     document.body.append(dlg);
     const form = dlg.querySelector('form');
-    form.addEventListener('change', () => { dlg.querySelector('#colors').hidden = form.elements.kind.value !== 'voice'; });
     let result = null;
     form.addEventListener('submit', () => {
-      result = { name: form.elements.name.value.trim(), kind: form.elements.kind.value, color: Number(form.elements.color.value) };
+      result = { name: form.elements.name.value.trim(), kind: form.elements.kind.value };
     });
     dlg.addEventListener('click', (e) => {
       if (e.target.closest('[data-r=del]')) { result = { remove: true }; dlg.close(); }
@@ -1444,7 +1460,7 @@ function groupItem(g) {
 async function createGroup() {
   const v = await formDialog({ title: 'Nuevo grupo', fields: [{ name: 'name', label: 'Nombre', required: true, placeholder: 'Los del local' }], submitLabel: 'Crear' });
   if (!v?.name) return;
-  const group = { id: uid(), name: v.name, roles: defaultRoles(), members: [], voices: {}, createdAt: Date.now() };
+  const group = { id: uid(), name: v.name, roles: defaultRoles(), members: [], voiceModel: 2, createdAt: Date.now() };
   state.groups.push(group);
   save(group);
   go(groupHref(group));
@@ -1475,7 +1491,7 @@ function memberDialog(group, member = null) {
     const isMe = !!member && state.settings.me?.[group.id] === member.id;
     const dlg = document.createElement('dialog');
     dlg.className = 'confirm form-dlg member-dlg';
-    const roleBox = (r) => `<label class="role-opt${r.kind === 'voice' ? ' voice' : ''}"${r.kind === 'voice' ? ` style="${colorVar(r)}"` : ''}>
+    const roleBox = (r) => `<label class="role-opt">
         <input type="checkbox" name="role" value="${r.id}"${member?.roles.includes(r.id) ? ' checked' : ''}><span>${esc(r.name)}</span></label>`;
     dlg.innerHTML = `
       <form method="dialog">
@@ -1484,9 +1500,11 @@ function memberDialog(group, member = null) {
         <fieldset class="role-opts"><legend>Roles (puede tocar y cantar)</legend>
           ${groupRoles(group).length
             ? `<div class="role-row">${groupRoles(group).filter((r) => r.kind !== 'voice').map(roleBox).join('')}</div>
-               <div class="role-row">${groupVoices(group).map(roleBox).join('')}</div>`
+               <div class="role-row">${groupRoles(group).filter((r) => r.kind === 'voice').map(roleBox).join('')}</div>`
             : '<p class="muted small">El grupo aún no tiene instrumentos ni voces: añádelos en la página del grupo.</p>'}
         </fieldset>
+        <label class="form-field"><span>Su voz habitual</span><select name="voice">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${(member?.voice || 0) === n ? ' selected' : ''}>${n ? esc(voiceName(n)) : 'Ninguna'}</option>`).join('')}</select></label>
+        <p class="muted small">La que canta en las canciones si no se dice otra cosa (Voz 1, Voz 2… de cada canción).</p>
         <label class="check-row"><input type="checkbox" name="me"${isMe ? ' checked' : ''}><span>Soy yo (en este dispositivo veo las canciones como este integrante)</span></label>
         <div class="confirm-actions${member ? ' with-del' : ''}">
           ${member ? '<button class="btn danger-text" type="button" data-r="del">Quitar</button>' : ''}
@@ -1501,6 +1519,7 @@ function memberDialog(group, member = null) {
       result = {
         name: form.elements.name.value.trim(),
         roles: [...form.querySelectorAll('[name=role]:checked')].map((x) => x.value),
+        voice: Number(form.elements.voice.value) || 0,
         me: form.elements.me.checked,
       };
     });
@@ -1531,7 +1550,7 @@ function showGroup(id) {
       </details>
     </header>
     <main class="library">
-      <p class="hint book-hint">Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Las voces ven su parte subrayada en su color (la voz principal, toda la letra). Quien toca y canta ve sus acordes y su letra subrayada. Las voces se reparten en cada canción desde un bolo del grupo, con «Voces».</p>
+      <p class="hint book-hint">Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.</p>
       <h3 class="list-head">Instrumentos y voces</h3>
       <div class="role-chips role-list" id="roles"></div>
       <h3 class="list-head">Integrantes</h3>
@@ -1553,7 +1572,7 @@ function showGroup(id) {
       ? group.members.map((m) => `<li><button class="item" data-act="member" data-id="${esc(m.id)}">
           <span class="book-icon">${ICON.person}</span>
           <div class="song-meta"><div class="song-title">${esc(m.name)}${m.id === me ? ' <span class="badge">yo</span>' : ''}</div>
-            <div class="role-chips">${roleChips(group, m.roles) || '<span class="muted">Sin rol</span>'}</div></div>
+            <div class="role-chips">${roleChips(group, m.roles) || '<span class="muted">Sin rol</span>'}${m.voice ? voiceChip(m.voice) : ''}</div></div>
           <span class="chev-r">${ICON.edit}</span></button></li>`).join('')
       : '<li class="empty">Aún no hay integrantes.<br>Pulsa «Añadir integrante».</li>';
     const gigs = sortGigs(state.gigs.filter((g) => g.groupId === group.id));
@@ -1580,7 +1599,7 @@ function showGroup(id) {
         const roles = ownRoles();
         let id = norm(v.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rol';
         while (roles.some((r) => r.id === id)) id += '-';
-        roles.push({ id, name: v.name, kind: v.kind, ...(v.kind === 'voice' ? { color: v.color } : {}) });
+        roles.push({ id, name: v.name, kind: v.kind });
         save(group);
         draw();
         break;
@@ -1593,25 +1612,9 @@ function showGroup(id) {
         const roles = ownRoles();
         const r = roles.find((x) => x.id === role.id);
         const users = group.members.filter((m) => m.roles.includes(r.id));
-        const losesVoice = r.kind === 'voice' && (v.remove || v.kind !== 'voice');
-        if (v.remove || losesVoice) {
-          const what = [users.length ? `${users.map((m) => m.name).join(', ')} ${users.length === 1 ? 'deja' : 'dejan'} de tener este rol.` : '', losesVoice ? 'Se borrará su parte subrayada en todas las canciones del grupo y sus bolos.' : ''].filter(Boolean).join(' ');
-          if (what) {
-            const ok = await confirmDialog({ title: v.remove ? `¿Quitar «${r.name}»?` : `«${r.name}» deja de ser una voz`, message: `<p>${esc(what)}</p>`, confirmLabel: v.remove ? 'Quitar' : 'Cambiar' });
-            if (!ok) break;
-          }
-        }
-        if (losesVoice) {
-          for (const [sid, cfg] of Object.entries(group.voices || {})) group.voices[sid] = dropVoice(cfg, r.id);
-          for (const gig of state.gigs.filter((g) => g.groupId === group.id && g.voices)) {
-            for (const [sid, cfg] of Object.entries(gig.voices)) gig.voices[sid] = dropVoice(cfg, r.id);
-            save(gig);
-          }
-          for (const book of state.books.filter((x) => x.groupId === group.id && (x.voices || x.mainVoice === r.id))) {
-            for (const [sid, cfg] of Object.entries(book.voices || {})) book.voices[sid] = dropVoice(cfg, r.id);
-            if (book.mainVoice === r.id) delete book.mainVoice;
-            save(book);
-          }
+        if (v.remove && users.length) {
+          const ok = await confirmDialog({ title: `¿Quitar «${r.name}»?`, message: `<p>${esc(users.map((m) => m.name).join(', '))} ${users.length === 1 ? 'deja' : 'dejan'} de tener este rol.</p>`, confirmLabel: 'Quitar' });
+          if (!ok) break;
         }
         if (v.remove) {
           group.roles = roles.filter((x) => x !== r);
@@ -1619,8 +1622,7 @@ function showGroup(id) {
         } else if (v.name) {
           r.name = v.name;
           r.kind = v.kind;
-          if (v.kind === 'voice') r.color = v.color;
-          else delete r.color;
+          delete r.color;
         }
         save(group);
         draw();
@@ -1629,7 +1631,7 @@ function showGroup(id) {
       case 'add': {
         const v = await memberDialog(group);
         if (!v?.name) break;
-        const m = { id: uid(), name: v.name, roles: v.roles };
+        const m = { id: uid(), name: v.name, roles: v.roles, ...(v.voice ? { voice: v.voice } : {}) };
         group.members.push(m);
         apply(m, v);
         save(group);
@@ -1648,6 +1650,7 @@ function showGroup(id) {
           apply(m, { me: false });
         } else if (v.name) {
           Object.assign(m, { name: v.name, roles: v.roles });
+          if (v.voice) m.voice = v.voice; else delete m.voice;
           apply(m, v);
         } else break;
         save(group);
@@ -1707,10 +1710,17 @@ function sanitizeSong(s) {
     viewTranspose: Number(s.viewTranspose) || 0,
     ...(Number(s.duration) > 0 ? { duration: Math.round(Number(s.duration)) } : {}),
     ...(s.key && Number.isInteger(s.key.pc) && s.key.pc >= 0 && s.key.pc < 12 ? { key: { pc: s.key.pc, minor: !!s.key.minor } } : {}),
+    ...(sanitizeSongVoices(s.voices) ? { voices: sanitizeSongVoices(s.voices) } : {}),
     createdAt: Number(s.createdAt) || now,
     updatedAt: stampOf(s, now),
   };
 }
+
+/** Voces de la versión anterior (las pasa a las canciones migrateVoices, al llegar). */
+const legacy = (x) => ({
+  ...(x.voices && typeof x.voices === 'object' ? { voices: JSON.parse(JSON.stringify(x.voices)) } : {}),
+  ...(typeof x.mainVoice === 'string' && x.mainVoice ? { mainVoice: x.mainVoice } : {}),
+});
 
 function sanitizeBook(b) {
   const now = Date.now();
@@ -1722,8 +1732,9 @@ function sanitizeBook(b) {
       .map((e) => ({ songId: e.songId, sections: sectionsOf(e), ...toneOf(e) })),
     ...(b.transitions ? { transitions: true } : {}),
     ...(typeof b.groupId === 'string' && b.groupId ? { groupId: b.groupId } : {}),
-    ...(typeof b.mainVoice === 'string' && b.mainVoice ? { mainVoice: b.mainVoice } : {}),
-    ...(b.voices && typeof b.voices === 'object' ? { voices: sanitizeVoiceMap(b.voices, true) } : {}),
+    ...(typeof b.mainSinger === 'string' && b.mainSinger ? { mainSinger: b.mainSinger } : {}),
+    ...(sanitizeVoiceMap(b.voiceMap) ? { voiceMap: sanitizeVoiceMap(b.voiceMap) } : {}),
+    ...legacy(b),
     createdAt: Number(b.createdAt) || now,
     updatedAt: stampOf(b, now),
   };
@@ -1747,7 +1758,8 @@ function sanitizeGig(g) {
     }),
     ...(g.transitions ? { transitions: true } : {}),
     ...(typeof g.groupId === 'string' && g.groupId ? { groupId: g.groupId } : {}),
-    ...(g.voices && typeof g.voices === 'object' ? { voices: sanitizeVoiceMap(g.voices, true) } : {}),
+    ...(sanitizeVoiceMap(g.voiceMap) ? { voiceMap: sanitizeVoiceMap(g.voiceMap) } : {}),
+    ...legacy(g),
     createdAt: Number(g.createdAt) || now,
     updatedAt: stampOf(g, now),
   };
@@ -1760,7 +1772,8 @@ function sanitizeGroup(g) {
     name: String(g.name || 'Grupo'),
     ...(Array.isArray(g.roles) ? { roles: sanitizeRoles(g.roles) } : {}),
     members: sanitizeMembers(g.members, groupRoles({ roles: sanitizeRoles(g.roles) })),
-    voices: sanitizeVoiceMap(g.voices),
+    ...(sanitizeVoiceMap(g.voiceMap) ? { voiceMap: sanitizeVoiceMap(g.voiceMap) } : {}),
+    ...(g.voiceModel === 2 ? { voiceModel: 2 } : legacy(g)),
     createdAt: Number(g.createdAt) || now,
     updatedAt: stampOf(g, now),
   };
@@ -1829,6 +1842,7 @@ async function restoreBackup(data, fileName) {
       }
     }
   }
+  fixGroups(false);
   save();
   return result;
 }
@@ -2058,40 +2072,52 @@ async function chooseViewer(place) {
 }
 
 /**
- * Subrayador de voces de una canción en un bolo con grupo (null si no hay grupo).
- * El integrante ve subrayado lo suyo (todo, si lleva la voz principal); con «Todo» se ven
- * las partes de todas las voces, más discretas; editing: todas, para pintar.
+ * Subrayador de voces de una canción (null si no tiene voces). Las marcas son de la canción;
+ * qué voces son «mías» lo dice quién canta cada una en este sitio (grupo, cancionero, bolo).
+ * El integrante ve subrayado lo suyo (todo, si lleva la principal); con «Todo» se ven las
+ * partes de todas las voces, más discretas; editing: todas, para pintar.
  */
 function highlighter(song, place, who, editing = false) {
-  const group = place?.group;
-  if (!group) return null;
-  const { eff: cfg, scope } = voicesFor(song, place);
-  const mine = new Set(viewFor(who.roles).voices);
+  const cfg = songVoices(song);
+  if (!cfg.count && !editing) return null;
+  const mine = who.member && place?.group ? voicesOf(song, place, who.member.id) : new Set();
   return {
-    keys: lineKeys(song.lines), cfg, scope, editing, mine,
-    color: new Map(groupVoices(group).map((v) => [v.id, v.color])),
+    keys: lineKeys(song.lines), cfg, editing, mine,
     main: !!cfg.main && mine.has(cfg.main),
     all: !who.roles.length,
   };
 }
 
-/** Tira bajo la cabecera: quién mira, voz principal y, en bolos con grupo, el botón de voces. */
+const memberName = (group, id) => group?.members.find((m) => m.id === id)?.name;
+const singerNames = (group, ids) => ids.map((id) => memberName(group, id)).filter(Boolean).join(', ');
+
+/** Tira bajo la cabecera: quién mira, voz principal y el botón de voces. */
 function roleBar(place, { voicing = null, song = null, book = null } = {}) {
   const who = viewerOf(place);
   let note = '';
-  if (book && who.group && groupVoices(who.group).length) {
-    // En la lista del cancionero: su voz principal por defecto.
-    const def = roleOf(who.group, book.mainVoice);
-    note += `<button class="chip-btn" data-act="bookmain">${def ? `<span class="vchip" style="${colorVar(def)}">${esc(def.name)}</span>` : 'Ninguna'}<span>principal por defecto</span></button>`;
+  if (book && who.group) {
+    // En la lista del cancionero: quién canta la principal por defecto.
+    const name = memberName(who.group, book.mainSinger);
+    note += `<button class="chip-btn" data-act="bookmain"><span>Principal: <b>${esc(name || 'según la canción')}</b></span></button>`;
   }
-  if (song && who.group) {
-    const { eff: cfg } = voicesFor(song, place);
-    const main = roleOf(who.group, cfg.main);
-    if (main) note += `<span class="role-hint"><span class="vchip" style="${colorVar(main)}">${esc(main.name)}</span> principal</span>`;
-    const mine = viewFor(who.roles).voices.filter((v) => !voiceHasPart(cfg, v));
-    if (mine.length) note += `<span class="role-hint">Sin parte subrayada para ${esc(roleNames(who.group, mine))}</span>`;
+  if (song) {
+    const cfg = songVoices(song);
+    const singers = who.group ? singersFor(song, place) : new Map();
+    if (cfg.main) {
+      const names = singerNames(who.group, singers.get(cfg.main)?.ids || []);
+      note += `<span class="role-hint">${voiceChip(cfg.main)} principal${names ? ` · ${esc(names)}` : ''}</span>`;
+    }
+    if (who.member && cfg.count) {
+      const mine = [...voicesOf(song, place, who.member.id)];
+      const sings = who.roles.some((r) => r.kind === 'voice');
+      if (!mine.length && sings) note += '<span class="role-hint">No tienes voz asignada en esta canción</span>';
+      else if (mine.length) {
+        const empty = mine.filter((n) => !voiceHasPart(cfg, n));
+        note += `<span class="role-hint">Cantas ${mine.map((n) => voiceChip(n)).join(' ')}${empty.length ? ` (sin parte subrayada en ${empty.map(voiceName).join(', ')})` : ''}</span>`;
+      }
+    }
   }
-  const canVoice = voicing != null && who.group && groupVoices(who.group).length;
+  const canVoice = voicing != null;
   return `<div class="role-bar">
     <button class="chip-btn${who.roles.length ? ' on' : ''}" data-act="as">${ICON.person}<span>Ver como: <b>${esc(who.label)}</b></span></button>
     ${canVoice ? `<button class="chip-btn" data-act="voices" aria-pressed="${voicing}">${ICON.marker}<span>Voces</span></button>` : ''}
@@ -2099,54 +2125,86 @@ function roleBar(place, { voicing = null, song = null, book = null } = {}) {
   </div>`;
 }
 
-const SCOPES = ['group', 'book', 'gig'];
+/** Dónde se puede guardar quién canta cada voz en este sitio, del más general al más concreto. */
+const singerScopes = (place) => [
+  ...(place.group ? ['group'] : []),
+  ...(place.book && place.group && place.book.groupId === place.group.id ? ['book'] : []),
+  ...(place.gig && place.group ? ['gig'] : []),
+];
+const scopeTarget = (place, scope) => (scope === 'gig' ? place.gig : scope === 'book' ? place.book : place.group);
+const SCOPE_LABEL = { group: 'Grupo', book: 'Cancionero', gig: 'Este bolo' };
 
 /**
  * Barra para repartir las voces de la canción: con qué voz se pinta (o goma), cuál es la
- * principal y dónde se guarda (el grupo, el cancionero o solo este bolo).
+ * principal (las dos cosas son de la canción) y, con grupo, quién canta cada voz y dónde se guarda.
  */
-function voiceTools(song, place, pens) {
-  const { group, book, gig } = place;
-  const { cfg, scope, def } = voicesFor(song, place);
-  const voices = groupVoices(group);
-  const cur = scope || 'group';
-  const bookOk = !!(book && book.groupId === group.id);
-  const mains = def
-    ? [{ id: '', name: `Del cancionero (${roleOf(group, def)?.name})` }, { id: NO_MAIN, name: 'Ninguna' }, ...voices]
-    : [{ id: '', name: 'Ninguna' }, ...voices];
-  const sel = def ? cfg.main || '' : cfg.main === NO_MAIN ? '' : cfg.main || '';
-  const scopeBtn = (s, label, title) => `<button class="pen scope" data-act="vscope" data-s="${s}" aria-pressed="${cur === s}" title="${esc(title)}">${label}</button>`;
+function voiceTools(song, place, pens, scope) {
+  const cfg = songVoices(song);
+  const count = Math.max(cfg.count, 2);
+  const nums = Array.from({ length: count }, (_, i) => i + 1);
+  const scopes = singerScopes(place);
+  let who = '';
+  if (scopes.length) {
+    const singers = singersFor({ ...song, voices: { ...cfg, count } }, place);
+    who = `<div class="vt-row">
+      <span class="vt-label">Quién canta</span>
+      ${nums.map((n) => {
+        const { ids, from } = singers.get(n);
+        const names = singerNames(place.group, ids);
+        return `<button class="pen who" data-act="singers" data-n="${n}" style="${voiceVar(n)}" title="${from ? `Según ${esc(LAYER_NAMES[from])}` : 'Sin asignar'}">${esc(voiceName(n))}: <b>${esc(names || '—')}</b>${from && from === scope ? ' •' : ''}</button>`;
+      }).join('')}
+      <span class="seg" role="group" aria-label="Guardar quién canta en">
+        ${scopes.map((sc) => `<button class="pen scope" data-act="vscope" data-s="${sc}" aria-pressed="${sc === scope}" title="Guardar quién canta en ${esc(LAYER_NAMES[sc])}">${SCOPE_LABEL[sc]}</button>`).join('')}</span></div>`;
+  }
   return `<div class="vt-row" role="group" aria-label="Subrayar con">
-      ${voices.map((v) => `<button class="pen" data-act="pen" data-v="${esc(v.id)}" style="${colorVar(v)}" aria-pressed="${pens.has(v.id)}">${esc(v.name)}</button>`).join('')}
+      ${nums.map((n) => `<button class="pen" data-act="pen" data-v="${n}" style="${voiceVar(n)}" aria-pressed="${pens.has(n)}">${esc(voiceName(n))}</button>`).join('')}
+      ${count < 8 ? `<button class="pen add" data-act="addvoice" aria-label="Añadir una voz">${ICON.plus}</button>` : ''}
       <button class="pen eraser" data-act="pen" data-v="" aria-pressed="${!pens.size}">Goma</button>
       <button class="btn sm vt-done" data-act="voices">Hecho</button></div>
     <div class="vt-row">
-      <label class="vt-label">Principal <select id="vmain">${mains.map((v) => `<option value="${esc(v.id)}"${sel === v.id ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
-      <span class="seg" role="group" aria-label="Vale para">
-        ${scopeBtn('group', 'Grupo', `Para «${song.title}» en todo «${group.name}»`)}
-        ${bookOk ? scopeBtn('book', 'Cancionero', `Solo en el cancionero «${book.name}»`) : ''}
-        ${gig ? scopeBtn('gig', 'Solo este bolo', `Solo en el bolo «${gig.name}»`) : ''}</span></div>
-    <p class="vt-help">Elige una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras.</p>`;
+      <label class="vt-label">Principal <select id="vmain">${[{ n: '', name: 'Ninguna' }, ...nums.map((n) => ({ n, name: voiceName(n) }))].map((v) => `<option value="${v.n}"${(cfg.main || '') === v.n ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label></div>
+    ${who}
+    <p class="vt-help">El subrayado es de la canción y vale en cualquier grupo. Elige una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras.</p>`;
 }
 
-/** Pone el reparto de voces de la canción en su sitio (grupo, cancionero o bolo); con persist, lo guarda. */
-function storeVoices(song, place, scope, cfg, persist = true) {
-  const target = scope === 'gig' ? place.gig : scope === 'book' ? place.book : place.group;
-  const v = { ...target.voices };
-  // En el grupo, un reparto vacío sobra; en el cancionero o el bolo dice «aquí, sin nada».
-  if (scope === 'group' && isEmptyVoices(cfg)) delete v[song.id];
-  else v[song.id] = cfg;
-  target.voices = v;
-  if (persist) save(target);
-}
-
-/** Quita el reparto propio de la canción en el cancionero o el bolo (vuelve a heredar). */
-function dropOwnVoices(song, target) {
-  if (!target?.voices?.[song.id]) return;
-  const v = { ...target.voices };
-  delete v[song.id];
-  if (Object.keys(v).length) target.voices = v; else delete target.voices;
-  save(target);
+/** Quién canta la Voz n de la canción, guardado en el grupo, el cancionero o el bolo (scope). */
+function singersDialog(song, place, n, scope) {
+  const group = place.group;
+  const target = scopeTarget(place, scope);
+  const { ids, from } = singersFor({ ...song, voices: { ...songVoices(song), count: Math.max(n, songVoices(song).count) } }, place).get(n);
+  const own = Array.isArray(target.voiceMap?.[song.id]?.[n]);
+  const members = [...group.members].sort((a, b) => (a.voice === n ? -1 : 0) - (b.voice === n ? -1 : 0));
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm form-dlg member-dlg';
+    dlg.innerHTML = `
+      <form method="dialog">
+        <h2>${voiceChip(n)} en «${esc(song.title)}»</h2>
+        <p class="muted small">Se guarda en ${esc(scope === 'group' ? `el grupo «${group.name}»` : scope === 'book' ? `el cancionero «${target.name}»` : `el bolo «${target.name}»`)}.${from && !own ? ` Ahora sale de ${esc(LAYER_NAMES[from])}.` : ''}</p>
+        <fieldset class="role-opts"><legend>Quién la canta</legend>
+          <div class="role-row">${members.map((m) => `<label class="role-opt"><input type="checkbox" name="m" value="${esc(m.id)}"${ids.includes(m.id) ? ' checked' : ''}><span>${esc(m.name)}${m.voice ? ` <small class="muted">(${esc(voiceName(m.voice))})</small>` : ''}</span></label>`).join('') || '<p class="muted small">El grupo no tiene integrantes.</p>'}</div>
+        </fieldset>
+        <div class="confirm-actions${own ? ' with-del' : ''}">
+          ${own ? '<button class="btn" type="button" data-r="inherit">Como arriba</button>' : ''}
+          <button class="btn" type="button" data-r="cancel">Cancelar</button>
+          <button class="btn primary" type="submit">Guardar</button>
+        </div>
+      </form>`;
+    document.body.append(dlg);
+    const form = dlg.querySelector('form');
+    let result;
+    form.addEventListener('submit', () => { result = [...form.querySelectorAll('[name=m]:checked')].map((x) => x.value); });
+    dlg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-r=inherit]')) { result = null; dlg.close(); }
+      else if (e.target.closest('[data-r=cancel]') || e.target === dlg) { result = undefined; dlg.close(); }
+    });
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      if (result !== undefined) { setSingers(target, song.id, n, result); save(target); }
+      resolve(result !== undefined);
+    });
+    dlg.showModal();
+  });
 }
 
 const ownerLabel = (owner) => (state.gigs.includes(owner) ? `el bolo «${owner.name}»` : `el cancionero «${owner.name}»`);
@@ -2164,7 +2222,8 @@ function showViewer(id, seq = null, pos = -1) {
   const collapsed = new Set();
   let editingSections = false;
   let voicing = false;
-  let pens = null; // voces con las que se subraya a la vez (vacío = goma)
+  let pens = null; // voces (números) con las que se subraya a la vez (vacío = goma)
+  let singerScope = null; // dónde se guarda quién canta: 'group' | 'book' | 'gig'
   const from = handoff?.songId === song.id ? handoff : null;
   handoff = null;
   const contSeq = seq || songSeq(song);
@@ -2227,9 +2286,8 @@ function showViewer(id, seq = null, pos = -1) {
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     $('#rolebar').innerHTML = roleBar(place, { voicing, song });
     const who = viewerOf(place);
-    if (voicing && !who.group) voicing = false;
     $('#voicebar').hidden = !voicing;
-    if (voicing) $('#voicebar').innerHTML = voiceTools(song, place, pens);
+    if (voicing) $('#voicebar').innerHTML = voiceTools(song, place, pens, singerScope);
     sheet.classList.toggle('voicing', voicing);
     const role = voicing ? { chords: 'full', voices: [] } : viewFor(who.roles);
     sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, hl: highlighter(song, place, who, voicing) })
@@ -2283,38 +2341,37 @@ function showViewer(id, seq = null, pos = -1) {
         voicing = !voicing;
         if (voicing && pens == null) {
           const who = viewerOf(place);
-          const first = viewFor(who.roles).voices[0] || groupVoices(who.group)[0]?.id;
-          pens = new Set(first ? [first] : []);
+          const first = (who.member && voicesOf(song, place, who.member.id).values().next().value) || 1;
+          pens = new Set([first]);
+          singerScope = singerScopes(place).at(-1) || null;
         }
         draw();
         break;
-      case 'pen':
+      case 'pen': {
         // Las voces se suman o quitan de la selección; la goma la vacía.
-        if (!b.dataset.v) pens = new Set();
-        else if (pens.has(b.dataset.v)) pens.delete(b.dataset.v);
-        else pens.add(b.dataset.v);
-        draw();
-        break;
-      case 'vscope': {
-        const { cfg, scope } = voicesFor(song, place);
-        const cur = SCOPES.indexOf(scope || 'group');
-        const to = SCOPES.indexOf(b.dataset.s);
-        if (to > cur) storeVoices(song, place, b.dataset.s, cfg); // más concreto: copia el reparto actual
-        else if (to < cur) {
-          // Más general: se quitan los repartos propios por encima.
-          const drop = [...(cur >= 2 && to < 2 ? [place.gig] : []), ...(cur >= 1 && to < 1 && place.book?.voices?.[song.id] ? [place.book] : [])];
-          const names = drop.map((x) => (x === place.gig ? `este bolo` : `el cancionero «${x.name}» (en todos sus usos)`)).join(' y ');
-          const ok = await confirmDialog({
-            title: to === 0 ? 'Usar el reparto del grupo' : 'Usar el reparto del cancionero',
-            message: `<p>Se quitará el reparto de voces propio de ${esc(names)} para «${esc(song.title)}».</p>`,
-            confirmLabel: 'Quitar', danger: false,
-          });
-          if (!ok) break;
-          for (const x of drop) dropOwnVoices(song, x);
-        }
+        const v = Number(b.dataset.v);
+        if (!v) pens = new Set();
+        else if (pens.has(v)) pens.delete(v);
+        else pens.add(v);
         draw();
         break;
       }
+      case 'addvoice': {
+        const cfg = songVoices(song);
+        const n = Math.max(cfg.count, 2) + 1;
+        song.voices = { ...cfg, count: n };
+        save(song);
+        pens = new Set([n]);
+        draw();
+        break;
+      }
+      case 'vscope':
+        singerScope = b.dataset.s;
+        draw();
+        break;
+      case 'singers':
+        if (place.group && singerScope && await singersDialog(song, place, Number(b.dataset.n), singerScope) && sheet.isConnected) draw();
+        break;
       case 'sections': {
         if (voicing) { voicing = false; draw(); }
         editingSections = !editingSections;
@@ -2350,9 +2407,10 @@ function showViewer(id, seq = null, pos = -1) {
   // Voz principal.
   app.onchange = (e) => {
     if (e.target.id !== 'vmain') return;
-    if (!place.group) return;
-    const { cfg, scope } = voicesFor(song, place);
-    storeVoices(song, place, scope || 'group', { ...cfg, main: e.target.value || null });
+    const cfg = songVoices(song);
+    const main = Number(e.target.value) || null;
+    song.voices = { ...cfg, count: Math.max(cfg.count, main || 0, 2), main };
+    save(song);
     draw();
   };
 
@@ -2381,7 +2439,7 @@ function showViewer(id, seq = null, pos = -1) {
     }
     stroke.cfg = cfg;
     // Se ve al momento; se guarda al soltar.
-    storeVoices(song, place, voicesFor(song, place).scope || 'group', cfg, false);
+    song.voices = cfg;
     const y = window.scrollY;
     draw();
     window.scrollTo(0, y);
@@ -2390,9 +2448,9 @@ function showViewer(id, seq = null, pos = -1) {
     if (!voicing || e.button > 0) return;
     const wd = e.target.closest?.('.wd');
     if (!wd) return;
-    if (!place.group) return;
     e.preventDefault();
-    stroke = { cfg: voicesFor(song, place).cfg, erase: !pens?.size, on: null, done: new Set() };
+    const cur = songVoices(song);
+    stroke = { cfg: { ...cur, count: Math.max(cur.count, 2) }, erase: !pens?.size, on: null, done: new Set() };
     apply(wd);
   };
   const onMove = (e) => {
@@ -2402,7 +2460,8 @@ function showViewer(id, seq = null, pos = -1) {
   };
   const onUp = () => {
     if (!stroke) return;
-    storeVoices(song, place, voicesFor(song, place).scope || 'group', stroke.cfg);
+    song.voices = stroke.cfg;
+    save(song);
     stroke = null;
   };
   sheet.addEventListener('pointerdown', onDown);
@@ -2433,7 +2492,8 @@ function showContinuous(seq, startAt = 1) {
   const here = placeOf(gig, seq.kind === 'book' ? container : null);
   const from = handoff;
   handoff = null;
-  const durs = steps.map((st) => songDuration(st.song, st.entry?.sections).sec || 60);
+  // Tiempo de desplazamiento de cada canción: lo que dura menos sus instrumentales (ahí se para).
+  const durs = steps.map((st) => Math.max(10, (songDuration(st.song, st.entry?.sections).sec || 60) - pausesOf(st.song.lines, st.entry?.sections)));
   const collapsed = steps.map(() => new Set());
   document.title = `${container.name} · ChordBook`;
   app.innerHTML = `
@@ -2535,12 +2595,43 @@ function showContinuous(seq, startAt = 1) {
   let last = 0;
   let pos = 0;
   const atEnd = () => window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+  // Instrumental: cuando su cabecera llega a la altura de lectura, la hoja espera lo que dura
+  // (ajustado por el ritmo), con la cuenta atrás en la sección. Moverla a mano deja de esperar.
+  let hold = null; // { n, gi, end, left }
+  const holdSec = () => hold && sheet.querySelector(`.cont-song[data-n="${hold.n}"] .sec[data-sec="${hold.gi}"]`);
+  const showHold = (left) => {
+    const sec = holdSec();
+    if (!sec) return;
+    sec.classList.toggle('holding', left != null);
+    const badge = sec.querySelector('.sec-badge.pause');
+    if (badge) badge.lastChild.textContent = left != null ? formatDuration(Math.ceil(left / 1000)) : formatDuration(Number(sec.dataset.pause));
+  };
+  const endHold = () => { showHold(null); hold = null; };
+  const crossed = (y0, y1) => {
+    for (const sec of sheet.querySelectorAll('.sec[data-pause]')) {
+      const top = sec.getBoundingClientRect().top + window.scrollY;
+      if (top > y0 && top <= y1) return sec;
+    }
+    return null;
+  };
   const frame = (t) => {
     if (!playing) return;
     const dt = Math.min(0.1, (t - last) / 1000);
     last = t;
+    if (hold) {
+      if (Math.abs(window.scrollY - pos) > 3) endHold(); // se ha movido a mano
+      else if (t < hold.end) { showHold(hold.end - t); raf = requestAnimationFrame(frame); return; }
+      else endHold();
+    }
     if (Math.abs(window.scrollY - pos) > 3) pos = window.scrollY; // se ha movido a mano
+    const y0 = pos + innerHeight * 0.35;
     pos += pxPerSec() * dt;
+    const sec = crossed(y0, pos + innerHeight * 0.35);
+    if (sec) {
+      // Se para justo con la cabecera en la línea de lectura.
+      pos = sec.getBoundingClientRect().top + window.scrollY - innerHeight * 0.35;
+      hold = { n: Number(sec.closest('.cont-song').dataset.n), gi: Number(sec.dataset.sec), end: t + (Number(sec.dataset.pause) * 1000 * 100) / promptPct() };
+    }
     window.scrollTo(0, pos);
     if (atEnd()) return setPlaying(false);
     raf = requestAnimationFrame(frame);
@@ -2553,9 +2644,11 @@ function showContinuous(seq, startAt = 1) {
     playBtn.setAttribute('aria-pressed', String(on));
     playBtn.setAttribute('aria-label', on ? 'Pausar' : 'Desplazar automáticamente');
     document.body.classList.toggle('prompting', on);
+    if (hold && !on) hold.left = Math.max(0, hold.end - performance.now()); // en pausa, la cuenta atrás espera
     if (on) {
       pos = window.scrollY;
       last = performance.now();
+      if (hold) hold.end = last + (hold.left ?? 0);
       raf = requestAnimationFrame(frame);
     }
   };
@@ -2713,7 +2806,7 @@ function showEditor(id, from = null) {
       <div class="panes" data-tab="text">
         <section class="pane pane-text">
           <h3 class="pane-title">Texto</h3>
-          <p class="hint">Pega la canción tal cual (acordes encima de la letra) o en formato ChordPro. Se detecta qué es letra y qué son acordes, y se reescribe al formato estándar al pegar o al salir del cuadro. Para una sección escribe su nombre en una línea: <code>[Estribillo]</code> o <code>Verso 1:</code>.</p>
+          <p class="hint">Pega la canción tal cual (acordes encima de la letra) o en formato ChordPro. Se detecta qué es letra y qué son acordes, y se reescribe al formato estándar al pegar o al salir del cuadro. Para una sección escribe su nombre en una línea: <code>[Estribillo]</code> o <code>Verso 1:</code>. Para un instrumental en el que el teleprompter se pare, añade cuánto dura: <code>[Solo (0:20)]</code>.</p>
           <textarea id="f-text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"
             placeholder="[Estribillo]&#10;G         D&#10;Canta conmigo esta canción&#10;Em        C&#10;que nunca se acaba&#10;&#10;También vale: [G]Canta con[D]migo"></textarea>
           <div class="pane-actions"><button class="btn" data-act="convert">Convertir al formato estándar</button></div>
@@ -2778,7 +2871,10 @@ function showEditor(id, from = null) {
         const cls = ['row', `t-${l.type}`, pairTop && 'pair-top', pairBot && 'pair-bot', l.hidden && 'is-hidden',
           inHiddenSection && l.type !== 'section' && 'in-hidden'].filter(Boolean).join(' ');
         let body;
-        if (l.type === 'section') body = `<input class="sec-input" data-act="label" value="${esc(l.label)}" aria-label="Nombre de la sección">`;
+        if (l.type === 'section') {
+          body = `<div class="sec-edit"><input class="sec-input" data-act="label" value="${esc(l.label)}" aria-label="Nombre de la sección">
+            <label class="sec-pause" title="Instrumental: cuánto se para el teleprompter en esta sección (vacío: no se para)">${ICON.pause}<input data-act="pause" value="${l.pause ? formatDuration(l.pause) : ''}" placeholder="m:ss" inputmode="numeric" aria-label="Pausa de instrumental (m:ss)"></label></div>`;
+        }
         else if (l.type === 'chords') body = pairLine(l.items, null, c) || '<span class="muted">(sin acordes)</span>';
         else if (l.type === 'lyrics') body = lyricLine(l.text);
         else body = '<span class="muted small">Línea en blanco</span>';
@@ -2841,7 +2937,18 @@ function showEditor(id, from = null) {
       draft.lines[i] = convertLineType(draft.lines[i], t.value, ctx(false));
       refresh();
     } else if (t.dataset.act === 'label') {
-      draft.lines[i].label = t.value.trim() || 'Sección';
+      const { label, pause } = splitPause(t.value);
+      draft.lines[i].label = label || 'Sección';
+      if (pause) draft.lines[i].pause = pause;
+      t.value = draft.lines[i].label;
+      writeText();
+      if (pause) renderRows();
+    } else if (t.dataset.act === 'pause') {
+      const v = t.value.trim();
+      const sec = v ? parseDuration(/^\d+$/.test(v) ? `${v}s` : v) : 0;
+      if (v && !(sec > 0)) { toast('Escribe la pausa como m:ss o en segundos'); t.value = draft.lines[i].pause ? formatDuration(draft.lines[i].pause) : ''; return; }
+      if (sec) draft.lines[i].pause = Math.min(sec, 900); else delete draft.lines[i].pause;
+      t.value = sec ? formatDuration(draft.lines[i].pause) : '';
       writeText();
     }
   };
@@ -2976,7 +3083,7 @@ function compareDialog({ title, intro, snapshot, diffs, defaults, confirmLabel }
     song: (id) => find('songs', id)?.title || '(canción borrada)',
     book: (id) => find('books', id)?.name || '(cancionero borrado)',
     group: (id) => (id ? find('groups', id)?.name || '(grupo borrado)' : ''),
-    role: (gid, rid) => { const g = find('groups', gid); return g ? roleOf(g, rid)?.name : null; },
+    member: (gid, mid) => find('groups', gid)?.members?.find((m) => m.id === mid)?.name || null,
   };
   const order = { songs: 0, books: 1, gigs: 2, groups: 3 };
   const rows = [...diffs].sort((a, b) => order[a.collection] - order[b.collection]).map((d) => ({ d, info: describeDiff(d, names) }));

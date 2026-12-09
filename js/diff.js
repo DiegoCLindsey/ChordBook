@@ -49,9 +49,11 @@ const songText = (s) => serialize(s.lines || [], makeCtx(s.lines || [], 0, 'amer
 const tone = (t) => (t ? (t > 0 ? `+${t}` : `−${-t}`) : 'original');
 const list = (xs) => (xs.length ? xs.join(' · ') : '(vacío)');
 const KINDS = { songs: 'Canción', books: 'Cancionero', gigs: 'Bolo', groups: 'Grupo' };
-/** Resumen de un reparto de voces { songId: Voces }: «Canción (principal, 3 trozos)». */
-const voicesText = (map = {}, song) =>
-  list(Object.entries(map).map(([id, c]) => `${song(id)} (${[c.main ? 'principal' : '', `${Object.values(c.marks || {}).flat().length} trozos`].filter(Boolean).join(', ')})`).sort());
+/** Resumen de las voces de una canción: «3 voces, principal Voz 1, 12 trozos». */
+const songVoicesText = (v) => (v ? [v.count ? `${v.count} voces` : '', v.main ? `principal Voz ${v.main}` : '', `${Object.values(v.marks || {}).flat().length} trozos`].filter(Boolean).join(', ') : '—');
+/** Resumen de quién canta { songId: { n: [ids] } }: «Canción: Voz 1 Ana; Voz 2 Bea». */
+const singersText = (map = {}, song, member) =>
+  list(Object.entries(map).map(([id, slots]) => `${song(id)}: ${Object.entries(slots).map(([n, ids]) => `Voz ${n} ${ids.map(member).join('+') || 'nadie'}`).join('; ')}`).sort());
 
 /**
  * Qué cambia en una diferencia de diffLibraries (sync.js), para enseñarlo.
@@ -75,6 +77,7 @@ export function describe(d, names) {
       field('Artista', l.artist || '—', r.artist || '—');
       field('Duración', l.duration ? formatDuration(l.duration) : 'estimada', r.duration ? formatDuration(r.duration) : 'estimada');
       field('Tono', tone(l.viewTranspose), tone(r.viewTranspose));
+      field('Voces', songVoicesText(l.voices), songVoicesText(r.voices));
       const diff = lineDiff(songText(l), songText(r));
       if (diff.some((o) => o.op !== ' ')) lines = compact(diff);
       else if (JSON.stringify(l.lines) !== JSON.stringify(r.lines)) fields.push({ label: 'Letra', local: 'líneas ocultas o tipos distintos', remote: '' });
@@ -91,15 +94,17 @@ export function describe(d, names) {
       if (own) fields.push({ label: 'Tono o secciones', local: `distintos en ${own === 1 ? '1 canción' : `${own} canciones`}`, remote: '' });
       field('Pasillos', l.transitions ? 'sí' : 'no', r.transitions ? 'sí' : 'no');
       field('Grupo', names.group?.(l.groupId) || '—', names.group?.(r.groupId) || '—');
-      const mainOf = (b) => (b.mainVoice ? names.role?.(b.groupId, b.mainVoice) || 'una voz' : '—');
-      field('Voz principal', mainOf(l), mainOf(r));
-      field('Voces propias del cancionero', voicesText(l.voices, names.song), voicesText(r.voices, names.song));
+      const member = (b) => (id) => names.member?.(b.groupId, id) || '?';
+      field('Canta la principal', l.mainSinger ? member(l)(l.mainSinger) : '—', r.mainSinger ? member(r)(r.mainSinger) : '—');
+      field('Quién canta', singersText(l.voiceMap, names.song, member(l)), singersText(r.voiceMap, names.song, member(r)));
     } else if (d.collection === 'groups') {
       field('Nombre', l.name, r.name);
       const members = (g) => (g.members || []).map((m) => `${m.name}${m.roles?.length ? ` (${roleNames(g, m.roles)})` : ''}`);
       field('Integrantes', list(members(l)), list(members(r)));
       field('Instrumentos y voces', list(groupRoles(l).map((x) => x.name)), list(groupRoles(r).map((x) => x.name)));
-      field('Voces de las canciones', voicesText(l.voices, names.song), voicesText(r.voices, names.song));
+      field('Voces habituales', list((l.members || []).filter((m) => m.voice).map((m) => `${m.name}: Voz ${m.voice}`)), list((r.members || []).filter((m) => m.voice).map((m) => `${m.name}: Voz ${m.voice}`)));
+      const gm = (g) => (id) => g.members?.find((m) => m.id === id)?.name || '?';
+      field('Quién canta', singersText(l.voiceMap, names.song, gm(l)), singersText(r.voiceMap, names.song, gm(r)));
     } else {
       field('Nombre', l.name, r.name);
       field('Grupo', names.group?.(l.groupId) || '—', names.group?.(r.groupId) || '—');
@@ -110,7 +115,8 @@ export function describe(d, names) {
       const tones = (g) => (g.items || []).map((it) => (it.type === 'book' ? Object.entries(it.tones || {}) : Number.isFinite(it.transpose) ? [[it.songId, it.transpose]] : []))
         .flat().map(([id, t]) => `${names.song(id)} ${tone(t)}`).sort();
       field('Tonos propios', list(tones(l)), list(tones(r)));
-      field('Voces propias del bolo', voicesText(l.voices, names.song), voicesText(r.voices, names.song));
+      const member = (g) => (id) => names.member?.(g.groupId, id) || '?';
+      field('Quién canta (bolo)', singersText(l.voiceMap, names.song, member(l)), singersText(r.voiceMap, names.song, member(r)));
       field('Pasillos', l.transitions ? 'sí' : 'no', r.transitions ? 'sí' : 'no');
     }
   }

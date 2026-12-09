@@ -3,13 +3,14 @@
 // Modelo: una lista de líneas, cada una con `hidden` y un `type`:
 //   { type: 'chords',  items: [{ at, chord } | { at, text }] }  // `at` = columna sobre la letra
 //   { type: 'lyrics',  text }
-//   { type: 'section', label }
+//   { type: 'section', label, pause? }   pause: segundos de instrumental (el teleprompter espera)
 //   { type: 'blank' }
 // Una línea de acordes seguida de una de letra forman pareja (los acordes van sobre esa letra).
 //
 // Formato estándar (ChordPro): los acordes van entre corchetes dentro de la letra,
 // `[G]Hola mun[D]do`. Extensiones propias, compatibles con lectores ChordPro:
 //   {start_of_section: Nombre}           inicio de sección
+//   {start_of_section: Solo (0:20)}      sección instrumental: el teleprompter se para 20 s
 //   {start_of_hidden} … {end_of_hidden}  líneas ocultas
 //   {lyric: texto}                       fuerza que una línea sea letra
 
@@ -34,6 +35,22 @@ const DEFAULT_LABELS = {
 const SHORT_SECTIONS = { soc: 'chorus', sov: 'verse', sob: 'bridge', sot: 'tab', sog: 'grid' };
 const COMMENT_DIRECTIVES = new Set(['c', 'comment', 'ci', 'comment_italic', 'cb', 'comment_box', 'highlight']);
 
+const PAUSE_RE = /\s*\(\s*(\d{1,2}:\d{2}|\d{1,3}\s*(?:s|seg|"))\s*\)$/i;
+
+/**
+ * Separa la pausa de instrumental del nombre de una sección: «Solo (0:20)» → { label: 'Solo', pause: 20 }.
+ * Vale «(m:ss)», «(20s)» o «(20 seg)»; sin pausa, pause = 0.
+ */
+export function splitPause(label) {
+  const m = PAUSE_RE.exec(label);
+  if (!m) return { label: label.trim(), pause: 0 };
+  const sec = parseDuration(m[1].replace(/\s+/g, '').replace(/"$/, 's'));
+  return sec > 0 ? { label: label.slice(0, m.index).trim() || 'Instrumental', pause: Math.min(sec, 900) } : { label: label.trim(), pause: 0 };
+}
+
+/** Nombre de una sección tal como se escribe (con su pausa, si la tiene). */
+export const sectionText = (l) => `${l.label}${l.pause > 0 ? ` (${formatDuration(l.pause)})` : ''}`;
+
 /** Si la línea es un encabezado de sección en texto plano, devuelve su nombre. */
 export function sectionHeading(line) {
   const t = line.trim();
@@ -44,7 +61,8 @@ export function sectionHeading(line) {
     return parseChord(inner) ? null : inner;
   }
   const s = t.replace(/:$/, '').replace(/^\((.*)\)$/, '$1').trim();
-  return SECTION_RE.test(s) ? s : null;
+  const { label, pause } = splitPause(s);
+  return SECTION_RE.test(label) ? (pause ? s : label) : null;
 }
 
 /** Separa una línea en elementos con su columna; cuenta acordes y palabras que no lo son. */
@@ -138,7 +156,10 @@ export function parse(input) {
   const lines = [];
   let hidden = false;
   const push = (l) => lines.push({ ...l, hidden });
-  const section = (label) => push({ type: 'section', label: label.trim() || 'Sección' });
+  const section = (text) => {
+    const { label, pause } = splitPause(text);
+    push({ type: 'section', label: label || 'Sección', ...(pause ? { pause } : {}) });
+  };
 
   for (let raw of cleanText(input).split('\n')) {
     raw = raw.replace(/\t/g, TAB).trimEnd();
@@ -221,7 +242,7 @@ export function serialize(lines, ctx) {
       out.push(hidden ? '{start_of_hidden}' : '{end_of_hidden}');
     }
     if (l.type === 'blank') out.push('');
-    else if (l.type === 'section') out.push(`{start_of_section: ${l.label}}`);
+    else if (l.type === 'section') out.push(`{start_of_section: ${sectionText(l)}}`);
     else if (l.type === 'lyrics') out.push(needsLyricEscape(l.text) ? `{lyric: ${l.text}}` : l.text);
     else if (l.type === 'chords') {
       const n = lines[i + 1];
@@ -250,7 +271,7 @@ export function chordsToText(items, ctx, original = false) {
 function lineText(l, ctx) {
   if (l.type === 'chords') return chordsToText(l.items, ctx, true);
   if (l.type === 'lyrics') return l.text;
-  if (l.type === 'section') return l.label;
+  if (l.type === 'section') return sectionText(l);
   return '';
 }
 
@@ -261,8 +282,8 @@ export function convertLineType(l, type, ctx) {
   const hidden = !!l.hidden;
   if (type === 'lyrics') return { type, hidden, text };
   if (type === 'section') {
-    const label = text.trim().replace(/^\[(.*)\]$/, '$1').replace(/:$/, '').trim();
-    return { type, hidden, label: label || 'Sección' };
+    const { label, pause } = splitPause(text.trim().replace(/^\[(.*)\]$/, '$1').replace(/:$/, '').trim());
+    return { type, hidden, label: label || 'Sección', ...(pause ? { pause } : {}) };
   }
   if (type === 'chords') return { type, hidden, items: tokenizeChordLine(text).items };
   return { type: 'blank', hidden };
@@ -274,13 +295,13 @@ export function convertLineType(l, type, ctx) {
  * ("estribillo#2" es el segundo estribillo). Los cancioneros la usan para ocultar secciones.
  */
 export function groupSections(lines) {
-  const groups = [{ label: null, key: null, hidden: false, lines: [] }];
+  const groups = [{ label: null, key: null, hidden: false, pause: 0, lines: [] }];
   const seen = {};
   for (const l of lines) {
     if (l.type === 'section') {
       const base = l.label.trim().toLowerCase();
       seen[base] = (seen[base] || 0) + 1;
-      groups.push({ label: l.label, key: `${base}#${seen[base]}`, hidden: !!l.hidden, lines: [] });
+      groups.push({ label: l.label, key: `${base}#${seen[base]}`, hidden: !!l.hidden, pause: l.pause > 0 ? l.pause : 0, lines: [] });
     } else groups[groups.length - 1].lines.push(l);
   }
   return groups.filter((g, i) => i > 0 || g.lines.length);
