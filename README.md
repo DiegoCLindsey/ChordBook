@@ -51,21 +51,23 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
   estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
   secciones enteras sin borrarlas y se insertan secciones.
-- **Grupos**: pestaña «Grupos» de la portada. Cada grupo tiene integrantes y cada integrante
-  uno o varios roles: Guitarra, Teclado, Bajo, Batería, Voz 1–4. Un bolo se asocia a un grupo
-  (en «Nombre, fecha, lugar y grupo»; los nuevos toman el del último bolo). Con «Ver como»
-  (en el bolo, el visor y el modo continuo) cada uno ve la canción a su manera:
-  - guitarra y teclado: los acordes, tal cual;
-  - bajo: solo la nota que toca el bajo (`B♭sus9` → `B♭`; en `D/F♯`, `F♯`);
-  - voces (y batería): la letra sin acordes;
-  - las voces llevan marcadas con rotulador, en el color de su voz, las secciones que cantan.
-    Quien toca y canta ve sus acordes y además su letra marcada.
-
-  Qué voces cantan cada sección se marca en el visor con «Voces» (botones V1–V4 en cada
-  sección). Se guarda en la canción, así que vale para todos los bolos y grupos, y las
-  cabeceras de sección lo muestran a todos. Quién eres en cada grupo («Soy yo» en el
-  integrante o «Ver como») es un ajuste de cada dispositivo. Fuera de un bolo con grupo,
-  «Ver como» elige un rol suelto.
+- **Grupos**: pestaña «Grupos» de la portada. Cada grupo configura sus **instrumentos y
+  voces** (los nuevos empiezan con Guitarra, Bajo, Batería, Voz 1 y Voz 2; se añaden, renombran
+  o quitan tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en
+  `D/F♯`, `F♯`), *Solo letra* o *Voz*, con su color de subrayador. Cada integrante tiene uno o
+  varios roles. Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»; los nuevos
+  toman el del último bolo). Con «Ver como» (en el bolo, el visor y el modo continuo) cada uno
+  ve la canción a su manera; quien toca y canta ve sus acordes y su letra subrayada.
+- **Voces**: en un bolo con grupo, «Voces» en el visor abre el subrayador. Se elige una voz y
+  se toca o arrastra en horizontal sobre las palabras para subrayarlas (tocar lo ya
+  subrayado lo borra; también hay goma), y se indica la **voz principal**. La voz principal
+  ve toda la letra subrayada en su color; las demás, solo lo suyo; con «Todo» se ven las
+  partes de cada voz con un subrayado fino. El reparto es **del grupo** (vale para todos sus
+  bolos) y cada bolo puede tener el suyo con «Solo este bolo» («Grupo» vuelve al del grupo).
+  Las marcas van ligadas al texto de cada línea: si se cambia la letra de una línea, esa
+  línea pierde sus marcas. Quién eres en cada grupo («Soy yo» en el integrante o «Ver como»)
+  es un ajuste de cada dispositivo. Fuera de un bolo con grupo, «Ver como» elige entre
+  acordes, notas del bajo o solo letra.
 - **Copia de seguridad**: menú ⋮ → «Exportar copia (.json)». Un único `chordbook-AAAA-MM-DD.json`
   con todo: canciones, cancioneros, bolos, grupos y sus ajustes. «Importar…» acepta ese .json y
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no

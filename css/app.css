@@ -15,11 +15,13 @@
   --chip-fg-l: 0.42;
   --chip-fg-c: 0.16;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 14px rgb(0 0 0 / 0.05);
-  /* Color de cada voz (rotulador): Voz 1 amarillo, 2 verde, 3 rosa, 4 azul. */
-  --v1: #ffe45c;
-  --v2: #9bea9e;
-  --v3: #ffadd2;
-  --v4: #a6d8ff;
+  /* Colores de subrayador de las voces: amarillo, verde, rosa, azul, naranja, lila. */
+  --c0: #ffe45c;
+  --c1: #9bea9e;
+  --c2: #ffadd2;
+  --c3: #a6d8ff;
+  --c4: #ffc078;
+  --c5: #d0b3ff;
   --mk-alpha: 100%;
   color-scheme: light;
 }
@@ -40,10 +42,12 @@
   --chip-fg-l: 0.9;
   --chip-fg-c: 0.11;
   --shadow: none;
-  --v1: #c9a800;
-  --v2: #3f9a4a;
-  --v3: #c2457f;
-  --v4: #3d82c4;
+  --c0: #c9a800;
+  --c1: #3f9a4a;
+  --c2: #c2457f;
+  --c3: #3d82c4;
+  --c4: #d9731a;
+  --c5: #8a5cd6;
   --mk-alpha: 55%;
   color-scheme: dark;
 }
@@ -677,21 +681,47 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 /* ---------- Grupos, roles y voces ---------- */
 
 /* Su sección: la letra como pasada con rotulador del color de su voz. */
-.sec-body.mk .l, .sec-body.mk .lyr {
+/* Subrayador: su parte de la letra como pasada con rotulador del color de su voz. */
+.hl {
   background: linear-gradient(transparent 12%, color-mix(in srgb, var(--mk) var(--mk-alpha), transparent) 12% 92%, transparent 92%);
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
-.sec-body.mk .ln.lyr { display: table; }
-.sec-body.mk .chords-only .l { background: none; }
-.vchips { display: inline-flex; gap: 0.2rem; margin-left: auto; }
-.vchip, .vtog {
-  display: inline-grid; place-items: center; min-width: 1.9em; padding: 0.05em 0.35em; border-radius: 6px;
-  background: color-mix(in srgb, var(--mk) var(--mk-alpha), transparent); color: var(--text);
-  font-size: 0.85em; font-weight: 750; letter-spacing: 0; text-transform: none;
+/* Con «Todo»: las partes de cada voz, discretas. */
+.ul { text-decoration: underline 0.18em color-mix(in srgb, var(--mk), var(--text) 10%); text-underline-offset: 0.18em; text-decoration-skip-ink: none; }
+.vchip {
+  display: inline-grid; place-items: center; padding: 0.05em 0.45em; border-radius: 6px;
+  background: color-mix(in srgb, var(--mk) var(--mk-alpha), transparent); color: var(--text); font-weight: 700;
 }
-.vtogs { display: inline-flex; gap: 0.25rem; }
-.vtog { min-width: 2.4rem; height: 34px; border: 2px solid transparent; cursor: pointer; font-size: 0.85rem; background: var(--surface-2); color: var(--muted); }
-.vtog[aria-pressed='true'] { background: color-mix(in srgb, var(--mk) var(--mk-alpha), transparent); color: var(--text); border-color: color-mix(in srgb, var(--mk), var(--text) 25%); }
+/* Repartir voces: cada palabra se pinta tocándola o arrastrando en horizontal. */
+.sheet.voicing .wd { cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; border-radius: 3px; }
+.sheet.voicing .wd:hover { outline: 1px dashed var(--border); }
+.voice-tools {
+  position: sticky; top: 0; z-index: 5; display: grid; gap: 0.4rem;
+  padding: 0.5rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.voice-tools[hidden] { display: none; }
+.vt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.vt-label { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.82rem; font-weight: 650; color: var(--muted); }
+.pen {
+  min-height: 34px; padding: 0 0.7rem; border-radius: 999px; border: 2px solid transparent; cursor: pointer;
+  background: color-mix(in srgb, var(--mk, var(--surface-2)) var(--mk-alpha), transparent); color: var(--text); font-size: 0.88rem; font-weight: 650;
+}
+.pen.eraser, .pen.scope { --mk: var(--surface-2); background: var(--surface-2); }
+.pen[aria-pressed='true'] { border-color: var(--text); }
+.seg { display: inline-flex; gap: 0.25rem; margin-left: auto; }
+.pen.scope { min-height: 32px; font-size: 0.82rem; }
+.pen.scope[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.voice-tools select { height: 34px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); padding: 0 0.4rem; font-size: 0.9rem; font-weight: 400; }
+.vt-help { margin: 0; font-size: 0.78rem; color: var(--muted); }
+.vt-done { margin-left: auto; }
+/* La voz principal: toda la letra subrayada (en la línea entera, sin cortes entre palabras). */
+.ln[data-main].lyr { display: table; }
+.ln[data-main].lyr, .ln[data-main] .l {
+  background: linear-gradient(transparent 12%, color-mix(in srgb, var(--mk) var(--mk-alpha), transparent) 12% 92%, transparent 92%);
+}
+.role-list { gap: 0.4rem; margin-top: 0.6rem; font-size: 0.9rem; }
+.role-edit { padding: 0; border: 0; background: none; cursor: pointer; }
+.role-edit .role-chip { display: inline-flex; align-items: center; min-height: 34px; padding: 0 0.75rem; }
 .sec-head .sec-h.muted { cursor: default; flex: 1; }
 
 .role-bar {
@@ -736,9 +766,8 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
   background: var(--bg); color: var(--text); font-size: 1rem; font-weight: 400;
 }
 .member-dlg .confirm-actions .btn { min-width: 0; }
-.sec-head:has(.vtogs) { flex-wrap: wrap; row-gap: 0.35rem; }
-.sec-head:has(.vtogs) .sec-h { flex: 1 1 8rem; }
 /* Visor: el modo continuo, siempre a mano; en móviles estrechos el tema se cambia en la portada o en el modo continuo. */
 .bar .cont-btn { background: var(--accent); color: var(--accent-ink); border-radius: 12px; }
 .theme-wide { display: contents; }
 @media (max-width: 380px) { .theme-wide { display: none; } }
+@media (max-width: 400px) { .pen { padding: 0 0.55rem; font-size: 0.82rem; } .voice-tools { padding: 0.45rem 0.75rem; } }
