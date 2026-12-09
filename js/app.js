@@ -315,6 +315,7 @@ function studyPanel() {
           <button class="icon-btn sp-play" data-sp="toggle" id="sp-play" aria-label="Reproducir">${ICON.play}</button>
           <div class="sp-title"><b id="sp-t"></b><small id="sp-s"></small></div>
           <button class="icon-btn sm" data-sp="next" aria-label="Canción siguiente">${ICON.next}</button>
+          <button class="icon-btn sm" data-sp="min" id="sp-min" aria-pressed="false" aria-label="Plegar el reproductor" title="Plegar el reproductor (sigue sonando)">${ICON.chevron}</button>
           <button class="icon-btn sm sp-close" data-sp="close" aria-label="Cerrar el reproductor">${ICON.close}</button>
         </div>
         <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}</div>
@@ -665,6 +666,13 @@ function studyHead() {
   head.querySelector('[data-sp=prev]').disabled = i <= 0;
   head.querySelector('[data-sp=next]').disabled = i < 0 || i >= v.queue.length - 1;
   document.querySelector('#study [data-sp=auto]').setAttribute('aria-pressed', String(studyAuto()));
+  // Plegado: solo la cabecera (el reproductor sigue ahí, sin verse, y la música no se corta).
+  const min = !!state.settings.studyMin;
+  document.getElementById('study').classList.toggle('min', min);
+  const mn = document.getElementById('sp-min');
+  mn.setAttribute('aria-pressed', String(min));
+  mn.setAttribute('aria-label', min ? 'Desplegar el reproductor' : 'Plegar el reproductor');
+  mn.title = min ? 'Desplegar el reproductor' : 'Plegar el reproductor (sigue sonando)';
   const pb = document.getElementById('sp-play');
   pb.disabled = !audioOf(song);
   if (pb.dataset.on !== String(study.playing)) {
@@ -815,6 +823,7 @@ async function studyClick(e) {
     case 'prev': studyStep(-1); break;
     case 'next': studyStep(1); break;
     case 'auto': state.settings.studyAuto = !studyAuto(); persistLocal(); studyHead(); break;
+    case 'min': state.settings.studyMin = !state.settings.studyMin; persistLocal(); studyHead(); break;
     case 'marks': study.marking = !study.marking; studyMarks(); studyHead(); break;
     case 'msel': study.sel = b.closest('.spm-row').dataset.k; studyMarks(); break;
     case 'mark': case 'mseek': case 'mnudge': case 'mdel': {

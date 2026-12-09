@@ -889,6 +889,11 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .sp-frame iframe { display: block; border: 0; }
 .sp-none { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.6rem; border-radius: 12px; background: var(--surface-2); }
 .sp-none p { margin: 0; }
+/* Plegado: el iframe se queda (sin alto) para que la música siga; fuera el pie y las marcas. */
+.study.min .sp-frame { height: 0; min-height: 0 !important; margin-top: -0.35rem; }
+#sp-min svg { transition: transform 0.15s; }
+.study.min #sp-min svg { transform: rotate(180deg); }
+.study.min .sp-foot, .study.min .sp-box, .study.min .sp-none { display: none; }
 .sp-foot { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .sp-foot .chip-btn svg { width: 0.95rem; height: 0.95rem; }
 .sp-foot [data-sp=auto][aria-pressed=true] { border-color: var(--accent); color: var(--accent); }

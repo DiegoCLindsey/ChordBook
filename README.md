@@ -120,7 +120,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     estrechas (abajo); si el panel está abierto, lo cierra. En la lista, cada canción lleva
     su ▶ y la que suena se resalta; sigue con la siguiente al acabar y no se corta al abrir
     una canción. El reproductor tiene su propio botón ▶/pausa (además del de Spotify o
-    YouTube), más fácil de tocar en el móvil. Se recuerda qué canción tenía y por dónde iba:
+    YouTube), más fácil de tocar en el móvil, y ∨ para plegarlo: queda solo esa barra (la
+    música sigue y se recuerda plegado). Se recuerda qué canción tenía y por dónde iba:
     al recargar o volver a abrir la app, la lista (o el modo continuo) vuelve a esa canción y
     el ▶ sigue desde ahí («sigue en 1:05»). No arranca sola: el navegador pide un toque.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
