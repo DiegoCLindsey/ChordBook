@@ -5,6 +5,7 @@ import { serialize, formatDuration } from './chordpro.js';
 import { makeCtx } from './music.js';
 import { roleNames, groupRoles } from './roles.js';
 import { SCALES } from './fretboard.js';
+import { audioOf, audioSrc, SOURCES } from './audio.js';
 
 /** Diferencia línea a línea (LCS): [{ op: ' ' | '-' | '+', text }]. '-' solo en a, '+' solo en b. */
 export function lineDiff(a, b) {
@@ -81,9 +82,10 @@ export function describe(d, names) {
       field('Voces', songVoicesText(l.voices), songVoicesText(r.voices));
       const scale = (x) => (x.scale ? `${SCALES[x.scale.type]?.name || x.scale.type}${Number.isInteger(x.scale.root) ? ` (${x.scale.root})` : ''}` : 'por defecto');
       field('Escala', scale(l), scale(r));
-      const marks = (x) => { const n = x.sync?.track === x.spotify ? Object.keys(x.sync?.at || {}).length : 0; return n ? `${n} marcadas` : '—'; };
+      const marks = (x) => { const a = audioOf(x); const n = a && x.sync && (x.sync.track === a || `spotify:${x.sync.track}` === a) ? Object.keys(x.sync.at || {}).length : 0; return n ? `${n} marcadas` : '—'; };
       field('Secciones en el audio', marks(l), marks(r));
-      field('Spotify', l.spotify ? 'con enlace' : '—', r.spotify ? (r.spotify === l.spotify ? 'con enlace' : 'otro enlace') : '—');
+      const src = (x) => (audioOf(x) ? SOURCES[audioSrc(audioOf(x))] : '—');
+      field('Audio', src(l), audioOf(r) && audioOf(r) !== audioOf(l) && audioOf(l) ? `${src(r)} (otro enlace)` : src(r));
       const diff = lineDiff(songText(l), songText(r));
       if (diff.some((o) => o.op !== ' ')) lines = compact(diff);
       else if (JSON.stringify(l.lines) !== JSON.stringify(r.lines)) fields.push({ label: 'Letra', local: 'líneas ocultas o tipos distintos', remote: '' });
