@@ -9,6 +9,7 @@ import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
+import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap } from './roles.js';
 
 const app = document.getElementById('app');
@@ -263,13 +264,173 @@ document.addEventListener('visibilitychange', () => {
 function chordHtml(item, ctx, mode = 'full') {
   if (!item.chord) return `<span class="chip raw"><span class="ch">${esc(item.text)}</span></span>`;
   const p = chordParts(item.chord, ctx);
+  // Para la ayuda de mástil: el acorde tal como suena (ya transpuesto).
+  const data = ` data-cr="${p.root.pc}" data-cs="${esc(item.chord.suffix)}" data-cb="${p.bass ? p.bass.pc : ''}"`;
   if (mode === 'bass') {
     const n = p.bass || p.root;
-    return `<span class="chip"><span class="ch" style="--h:${hue(n.pc)}">${esc(n.name)}</span></span>`;
+    return `<span class="chip"${data}><span class="ch" style="--h:${hue(n.pc)}">${esc(n.name)}</span></span>`;
   }
-  let html = `<span class="chip"><span class="ch" style="--h:${hue(p.root.pc)}">${esc(p.root.name + p.suffix)}</span>`;
+  let html = `<span class="chip"${data}><span class="ch" style="--h:${hue(p.root.pc)}">${esc(p.root.name + p.suffix)}</span>`;
   if (p.bass) html += `<span class="ch bass" style="--h:${hue(p.bass.pc)}"><span class="sl">/</span>${esc(p.bass.name)}</span>`;
   return html + '</span>';
+}
+
+// ---------- Ayuda de mástil (pantallas anchas) ----------
+
+const AID_MIN = 900; // ancho mínimo de pantalla para el panel
+const AID_NAMES = { guitar: 'Guitarra', bass: 'Bajo' };
+const aidWide = () => window.matchMedia(`(min-width: ${AID_MIN}px)`).matches;
+const aidOn = () => !!AID_NAMES[state.settings.aid];
+const aidVariant = new Map(); // acorde → variante elegida (en esta sesión)
+
+/** Botón del pie que enciende o apaga la ayuda (solo se ve en pantallas anchas). */
+const aidBtn = () => `<button class="icon-btn aid-btn" data-act="aid" aria-pressed="${aidOn()}" aria-label="Ayuda de mástil: dónde están los acordes y las notas" title="Ayuda de mástil">${ICON.neck}</button>`;
+
+/** Encender o apagar la ayuda. Al encenderla, la del bajo para quien ve las notas del bajo. */
+function toggleAid(chordsMode) {
+  state.settings.aid = aidOn() ? '' : chordsMode === 'bass' ? 'bass' : 'guitar';
+  persistLocal();
+  document.querySelectorAll('[data-act=aid]').forEach((b) => b.setAttribute('aria-pressed', String(aidOn())));
+}
+
+/** Diálogo para elegir la escala de la canción (se guarda en su tono original). */
+function scaleDialog(song, ctx) {
+  const cur = songScale(song.scale, ctx.key, ctx.offset);
+  const dlg = document.createElement('dialog');
+  dlg.className = 'confirm form-dlg';
+  dlg.innerHTML = `
+    <form method="dialog">
+      <h2>Escala de «${esc(song.title)}»</h2>
+      <p class="muted small">Se ve en el mástil durante los instrumentales. Por defecto, la pentatónica del tono de la canción.</p>
+      <label class="form-field"><span>Nota</span><select name="root">${Array.from({ length: 12 }, (_, pc) => `<option value="${pc}"${pc === cur.root ? ' selected' : ''}>${esc(noteName(pc, ctx))}</option>`).join('')}</select></label>
+      <label class="form-field"><span>Escala</span><select name="type">${Object.entries(SCALES).map(([k, v]) => `<option value="${k}"${k === cur.type ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <div class="confirm-actions with-del">
+        ${song.scale ? '<button class="btn" type="button" data-r="default">Por defecto</button>' : ''}
+        <button class="btn" type="button" data-r="cancel">Cancelar</button>
+        <button class="btn primary" type="submit">Guardar</button>
+      </div>
+    </form>`;
+  document.body.append(dlg);
+  const form = dlg.querySelector('form');
+  return new Promise((resolve) => {
+    let changed = false;
+    form.addEventListener('submit', () => {
+      song.scale = { type: form.elements.type.value, root: mod12(Number(form.elements.root.value) - ctx.offset) };
+      changed = true;
+    });
+    dlg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-r=default]')) { delete song.scale; changed = true; dlg.close(); }
+      else if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close();
+    });
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      if (changed) save(song);
+      resolve(changed);
+    });
+    dlg.showModal();
+  });
+}
+
+/**
+ * Panel lateral con los acordes (guitarra) o las notas (bajo) que se ven en pantalla; tocar un
+ * acorde pasa a la siguiente variante. Durante un instrumental (o con «Escala»), la escala de
+ * la canción en el mástil. current() → { song, ctx, solo } (solo: se está en un instrumental).
+ */
+function mountAid(aside, sheet, current) {
+  let preview = false; // ver la escala a mano
+  let last = '';
+  let raf = 0;
+  let timer = 0; // al desplazarse, como mucho unas pocas veces por segundo
+  const chipKey = (c) => `${c.dataset.cr}|${c.dataset.cs}|${c.dataset.cb}`;
+  const visibleChords = () => {
+    const top = (document.querySelector('.bar')?.getBoundingClientRect().bottom || 0) + 4;
+    const bottom = (document.querySelector('.controls')?.getBoundingClientRect().top || innerHeight) - 4;
+    const seen = new Map();
+    for (const c of sheet.querySelectorAll('.chip[data-cr]')) {
+      const r = c.getBoundingClientRect();
+      if (r.bottom < top || r.top > bottom || !r.height) continue;
+      const k = chipKey(c);
+      if (!seen.has(k)) seen.set(k, { key: k, name: c.textContent, chord: { root: Number(c.dataset.cr), suffix: c.dataset.cs, bass: c.dataset.cb === '' ? null : Number(c.dataset.cb) } });
+      if (seen.size >= 12) break;
+    }
+    return [...seen.values()];
+  };
+  const card = (it, kind) => {
+    const vk = `${kind}:${it.key}`;
+    if (kind === 'guitar') {
+      const vs = guitarVoicings(it.chord);
+      if (!vs.length) return `<div class="aid-card none"><b>${esc(it.name)}</b><small>sin posición</small></div>`;
+      const i = (aidVariant.get(vk) || 0) % vs.length;
+      return `<button class="aid-card" data-aid="next" data-k="${esc(vk)}" data-n="${vs.length}" title="Otra posición">
+        <b style="--h:${hue(it.chord.root)}">${esc(it.name)}</b>${chordSvg(vs[i])}<small>${i + 1}/${vs.length}</small></button>`;
+    }
+    const i = (aidVariant.get(vk) || 0) % BASS_VARIANTS.length;
+    return `<button class="aid-card wide" data-aid="next" data-k="${esc(vk)}" data-n="${BASS_VARIANTS.length}" title="Cambiar: nota, nota y quinta o arpegio">
+      <b style="--h:${hue(it.chord.bass ?? it.chord.root)}">${esc(it.name)}</b>${neckSvg(BASS, bassNotes(it.chord, i), { frets: 12 })}<small>${BASS_VARIANTS[i]}</small></button>`;
+  };
+  const render = () => {
+    raf = 0;
+    timer = 0;
+    const show = aidOn() && aidWide();
+    document.body.classList.toggle('aid-on', show);
+    aside.hidden = !show;
+    if (!show) { last = ''; return; }
+    const kind = state.settings.aid;
+    const cur = current();
+    if (!cur?.song) return;
+    const scale = songScale(cur.song.scale, cur.ctx.key, cur.ctx.offset);
+    const scaleName = `${noteName(scale.root, cur.ctx)} ${SCALES[scale.type].name.toLowerCase()}`;
+    const solo = cur.solo && kind === 'guitar';
+    const showScale = solo || preview;
+    const items = showScale ? [] : visibleChords();
+    const sig = [kind, showScale, solo, cur.song.id, scale.root, scale.type, state.settings.notation, items.map((x) => x.key + x.name).join(','), [...aidVariant].join()].join('#');
+    if (sig === last) return;
+    last = sig;
+    const body = showScale
+      ? `<div class="aid-scale"><p class="aid-title">${solo ? 'Instrumental · ' : ''}<b>${esc(scaleName)}</b></p>
+          ${neckSvg(kind === 'bass' ? BASS : GUITAR, scaleNotes(scale.root, scale.type), { frets: 15, vertical: true, names: (pc) => noteName(pc, { ...cur.ctx, pretty: true }) })}</div>`
+      : items.length
+        ? `<div class="aid-cards">${items.map((it) => card(it, kind)).join('')}</div>`
+        : '<p class="aid-empty muted">No hay acordes a la vista.</p>';
+    aside.innerHTML = `
+      <div class="aid-head">
+        <span class="seg" role="group" aria-label="Instrumento">${Object.entries(AID_NAMES).map(([k, n]) => `<button class="pen scope" data-aid="kind" data-k="${k}" aria-pressed="${k === kind}">${n}</button>`).join('')}</span>
+        <button class="icon-btn sm" data-aid="off" aria-label="Cerrar la ayuda de mástil">${ICON.close}</button>
+      </div>
+      ${body}
+      <div class="aid-foot">
+        <button class="chip-btn" data-aid="preview" aria-pressed="${showScale}"${solo ? ' disabled' : ''}>${showScale && !solo ? 'Ver acordes' : 'Escala'}</button>
+        <button class="chip-btn" data-aid="edit" title="Cambiar la escala de la canción"><span>${esc(scaleName)}</span>${ICON.edit}</button>
+      </div>`;
+  };
+  const update = () => { if (!raf) raf = requestAnimationFrame(render); };
+  const onScroll = () => { if (!timer && !raf && aidOn()) timer = setTimeout(update, 150); };
+  const onClick = async (e) => {
+    const b = e.target.closest('[data-aid]');
+    if (!b) return;
+    const act = b.dataset.aid;
+    if (act === 'next') aidVariant.set(b.dataset.k, ((aidVariant.get(b.dataset.k) || 0) + 1) % Number(b.dataset.n));
+    else if (act === 'kind') { state.settings.aid = b.dataset.k; persistLocal(); }
+    else if (act === 'off') { state.settings.aid = ''; persistLocal(); document.querySelectorAll('[data-act=aid]').forEach((x) => x.setAttribute('aria-pressed', 'false')); }
+    else if (act === 'preview') preview = !preview;
+    else if (act === 'edit') { const cur = current(); if (cur?.song) await scaleDialog(cur.song, cur.ctx); }
+    last = '';
+    update();
+  };
+  aside.addEventListener('click', onClick);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', update);
+  update();
+  return {
+    update: (force = false) => { if (force) last = ''; update(); },
+    destroy: () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', update);
+      document.body.classList.remove('aid-on');
+    },
+  };
 }
 
 /**
@@ -1711,6 +1872,7 @@ function sanitizeSong(s) {
     ...(Number(s.duration) > 0 ? { duration: Math.round(Number(s.duration)) } : {}),
     ...(s.key && Number.isInteger(s.key.pc) && s.key.pc >= 0 && s.key.pc < 12 ? { key: { pc: s.key.pc, minor: !!s.key.minor } } : {}),
     ...(sanitizeSongVoices(s.voices) ? { voices: sanitizeSongVoices(s.voices) } : {}),
+    ...(s.scale && SCALES[s.scale.type] ? { scale: { type: s.scale.type, ...(Number.isInteger(s.scale.root) && s.scale.root >= 0 && s.scale.root < 12 ? { root: s.scale.root } : {}) } } : {}),
     createdAt: Number(s.createdAt) || now,
     updatedAt: stampOf(s, now),
   };
@@ -2262,6 +2424,7 @@ function showViewer(id, seq = null, pos = -1) {
     <div class="voice-tools" id="voicebar" hidden></div>
     <div id="rolebar"></div>
     <main class="sheet" id="sheet"></main>
+    <aside class="aid" id="aid" hidden aria-label="Ayuda de mástil"></aside>
     <footer class="controls${prev || next ? ' has-nav' : ''}">
       ${prev ? `<a class="icon-btn nav-btn" href="${prev.href}" aria-label="Anterior: ${esc(prev.s.title)}">${ICON.back}</a>` : ''}
       <div class="stepper" role="group" aria-label="Transposición">
@@ -2271,6 +2434,7 @@ function showViewer(id, seq = null, pos = -1) {
       </div>
       ${notationBtn()}
       ${accidentalsBtn()}
+      ${aidBtn()}
       <div class="stepper" role="group" aria-label="Tamaño de letra">
         <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
         <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
@@ -2280,6 +2444,7 @@ function showViewer(id, seq = null, pos = -1) {
 
   const sheet = $('#sheet');
   const tstep = step || { song, entry: null, owner: null };
+  let aid = null;
   const draw = () => {
     const off = stepOffset(tstep);
     const ctx = ctxFor(song.lines, off, true, song.key);
@@ -2298,7 +2463,9 @@ function showViewer(id, seq = null, pos = -1) {
     $('#tkey').textContent = ctx.hasKey ? keyLabel(ctx) : 'Tono';
     $('#toff').textContent = offText(off);
     $('#tkey').closest('button').title = toneLayers(tstep).map((l) => `${l.label}: ${l.own ? offText(l.value) : 'como arriba'}`).join('\n') + '\nToca para quitar el ajuste de aquí';
+    aid?.update(true);
   };
+  aid = mountAid($('#aid'), sheet, () => ({ song, ctx: ctxFor(song.lines, stepOffset(tstep), true, song.key), solo: false }));
   draw();
   refreshView = draw;
   requestWake();
@@ -2396,6 +2563,7 @@ function showViewer(id, seq = null, pos = -1) {
       case 'tdown': transpose(-1); break;
       case 'treset': setStepOffset(tstep, 0); draw(); break;
       case 'tuner': openTuner(); break;
+      case 'aid': toggleAid(viewFor(viewerOf(place).roles).chords); aid.update(true); break;
       case 'notation': toggleNotation(); draw(); break;
       case 'accidentals': cycleAccidentals(); draw(); break;
       case 'fup': font(2); break;
@@ -2469,6 +2637,7 @@ function showViewer(id, seq = null, pos = -1) {
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onUp);
   viewCleanup = () => {
+    aid.destroy();
     onUp();
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
@@ -2504,9 +2673,11 @@ function showContinuous(seq, startAt = 1) {
       ${themeBtn()}
     </header>
     <main class="sheet continuous" id="sheet"></main>
+    <aside class="aid" id="aid" hidden aria-label="Ayuda de mástil"></aside>
     <footer class="controls has-nav prompt-controls">
       ${notationBtn()}
       ${accidentalsBtn()}
+      ${aidBtn()}
       <div class="stepper" role="group" aria-label="Tamaño de letra">
         <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
         <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
@@ -2521,6 +2692,7 @@ function showContinuous(seq, startAt = 1) {
 
   const sheet = $('#sheet');
   const playBtn = $('[data-act=play]');
+  let aid = null;
   const draw = () => {
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     const who = viewerOf(here);
@@ -2545,6 +2717,7 @@ function showContinuous(seq, startAt = 1) {
     }).join('') + `<p class="cont-end">${seq.kind === 'gig' ? 'Fin del bolo' : seq.kind === 'book' ? 'Fin del cancionero' : 'Fin'}</p>`;
     $('#spd').textContent = `${promptPct()}%`;
     current();
+    aid?.update(true);
   };
 
   // Canción que se está viendo, en la cabecera.
@@ -2606,7 +2779,7 @@ function showContinuous(seq, startAt = 1) {
     const badge = sec.querySelector('.sec-badge.pause');
     if (badge) badge.lastChild.textContent = left != null ? formatDuration(Math.ceil(left / 1000)) : formatDuration(Number(sec.dataset.pause));
   };
-  const endHold = () => { showHold(null); hold = null; };
+  const endHold = () => { showHold(null); hold = null; aid.update(); };
   const crossed = (y0, y1) => {
     for (const sec of sheet.querySelectorAll('.sec[data-pause]')) {
       const top = sec.getBoundingClientRect().top + window.scrollY;
@@ -2631,6 +2804,7 @@ function showContinuous(seq, startAt = 1) {
       // Se para justo con la cabecera en la línea de lectura.
       pos = sec.getBoundingClientRect().top + window.scrollY - innerHeight * 0.35;
       hold = { n: Number(sec.closest('.cont-song').dataset.n), gi: Number(sec.dataset.sec), end: t + (Number(sec.dataset.pause) * 1000 * 100) / promptPct() };
+      aid.update();
     }
     window.scrollTo(0, pos);
     if (atEnd()) return setPlaying(false);
@@ -2663,6 +2837,11 @@ function showContinuous(seq, startAt = 1) {
     keepReading(() => sheet.style.setProperty('--fs', `${state.settings.fontSize}px`));
   };
 
+  aid = mountAid($('#aid'), sheet, () => {
+    // La canción que se lee (o la del instrumental en curso).
+    const st = steps[hold ? hold.n : reading()?.i ?? 0];
+    return st && { song: st.song, ctx: ctxFor(st.song.lines, stepOffset(st), true, st.song.key), solo: !!hold };
+  });
   draw();
   refreshView = () => keepReading(draw);
   requestWake();
@@ -2678,6 +2857,7 @@ function showContinuous(seq, startAt = 1) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('visibilitychange', onHide);
   viewCleanup = () => {
+    aid.destroy();
     setPlaying(false);
     window.removeEventListener('scroll', onScroll);
     document.removeEventListener('keydown', onKey);
@@ -2727,6 +2907,7 @@ function showContinuous(seq, startAt = 1) {
       case 'fdown': font(-2); break;
       case 'theme': toggleTheme(); break;
       case 'tuner': setPlaying(false); openTuner(); break;
+      case 'aid': toggleAid(viewFor(viewerOf(here).roles).chords); aid.update(true); break;
       case 'tone': {
         const st = steps[Number(b.dataset.n)];
         if (st) toneDialog(st, () => sheet.isConnected && keepReading(draw));
