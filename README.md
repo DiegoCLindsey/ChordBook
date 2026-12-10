@@ -82,7 +82,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   quien la canta no ve marcas en la letra (la canta entera), solo «Cantas Voz 1» arriba. Los
   demás ven lo suyo en su **color de realce** (en bloque, con letra oscura: amarillo por
   defecto; en oscuro, un amarillo muy vivo con letra negra), que cada uno elige en
-  «Realce», junto a «Cantas»; y quien canta sin tocar acordes lo ve **al doble de grande**.
+  «Realce», junto a «Cantas»; quien canta sin tocar acordes lo ve **al doble de grande**, y
+  quien además toca acordes lo ve **solo subrayado** en ese color, para que los acordes manden.
   Con «Todo» se ven las partes de cada voz (menos la principal) con un subrayado fino, en el
   color de cada voz; los colores de Voz 1, Voz 2… se cambian en el subrayador («Colores»).
   Realce y colores son de cada dispositivo.

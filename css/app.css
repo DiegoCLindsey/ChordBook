@@ -747,6 +747,12 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 }
 /* Lo que canta quien mira: en el color de realce, en bloque y con letra oscura. */
 .hl.rl { background: var(--rl); color: var(--rl-ink); border-radius: 3px; padding: 0 0.08em; }
+/* Si además toca acordes: solo un subrayado grueso en el color de realce, sin bloque. */
+.hl.rl.line {
+  background: none; color: inherit; padding: 0; border-radius: 0;
+  text-decoration: underline 0.22em color-mix(in srgb, var(--rl), var(--text) 12%);
+  text-underline-offset: 0.2em; text-decoration-skip-ink: none;
+}
 /* Voces sin acordes: su parte, al doble de tamaño. */
 .hl.big { font-size: 2em; line-height: 1.15; }
 /* Con «Todo»: las partes de cada voz, discretas. */
