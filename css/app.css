@@ -1059,3 +1059,11 @@ button.who { cursor: pointer; border-style: dashed; border-color: var(--border);
 .reh-opt-row { display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.4rem; }
 .reh-opt-row input { flex: 1; min-width: 0; height: 40px; padding: 0 0.5rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; }
 .reh-dlg textarea { width: 100%; padding: 0.5rem 0.6rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+
+/* ---------- Modo sesión ---------- */
+.session-code { font-weight: 800; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.session-code small { font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.session-qr { text-align: center; }
+.session-qr .qr-box { background: #fff; padding: 10px; border-radius: 12px; width: min(260px, 70vw); margin: 0.4rem auto 0.6rem; }
+.session-qr .qr-box svg { display: block; width: 100%; height: auto; }
+.session-qr .qr-code { font-size: 1.9rem; font-weight: 800; letter-spacing: 0.12em; margin: 0.2rem 0; font-variant-numeric: tabular-nums; }

@@ -274,6 +274,35 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
 - Los grupos online y lo que hay en ellos no van en la copia personal. Borrar un grupo
   online borra también lo de dentro.
 
+### Modo sesión (teleprompter compartido)
+
+Con «Google (ChordBook)» conectado, el menú ⋮ de un cancionero o un bolo tiene **«Modo
+sesión»**: abre la hoja continua de todo el repertorio y muestra un **código QR** (y el código
+de 6 letras, para compartir o copiar). Los demás se unen escaneándolo o con «Unirse a una
+sesión» en el menú ⋮ de la portada; no necesitan tener las canciones (van dentro de la sesión
+y no se guardan en su biblioteca).
+
+- **Todos a la par**: empezar, pausar, cambiar el ritmo o mover la hoja a mano en cualquier
+  dispositivo lo hace en todos. El avance va por el tiempo de cada canción (su duración o la
+  estimada), así que cada uno puede tener su tamaño de letra, notación y pantalla y aun así
+  van por la misma línea.
+- Solo se escribe en Firebase al empezar, pausar, mover o cambiar el ritmo; el avance lo
+  calcula cada dispositivo con un reloj común.
+- El chip del código muestra cuántos hay conectados. Quien la crea puede, al salir,
+  **terminarla para todos** (se borra) o solo salir.
+- Vive en `chordbook_sessions/{código}`; hace falta tener acceso a ChordBook.
+
+### Menos lecturas y escrituras en Firebase
+
+- La copia personal se guarda en partes estables (cada canción cae siempre en la misma) con
+  una huella por parte. Sincronizar sin cambios lee un solo documento; un cambio escribe solo
+  la parte que lo contiene, y otro dispositivo lee solo las partes que no tiene ya guardadas.
+  Las versiones anteriores de la app no leen este formato: hay que actualizar la app en todos
+  los dispositivos.
+- Los grupos online solo descargan lo que ha cambiado desde la última vez (lo borrado deja
+  una marca), en lugar de todo el grupo cada vez que se abre la app.
+- La comprobación de permisos de administración se hace como mucho cada 10 minutos.
+
 ### Dropbox
 
 1. <https://www.dropbox.com/developers/apps> → *Create app* → *Scoped access* → *App folder*.

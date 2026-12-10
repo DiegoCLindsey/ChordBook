@@ -258,8 +258,25 @@ export class SyncEngine {
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
         const changesAtStart = this.changes;
-        const remote = await this.provider.download();
+        // Con la revisión conocida, un proveedor puede contestar «sin cambios» sin bajar nada.
+        const remote = await this.provider.download(this.meta.rev ?? null);
         if (remote && remote.rev === this.meta.rev && !this.meta.dirty) break; // ya al día
+        if (remote?.unchanged) {
+          // La nube sigue como al sincronizar la última vez: lo de aquí ya lo incluye todo.
+          const local = this.read();
+          let rev;
+          try {
+            rev = await this.provider.upload(serializeLibrary(local), remote.rev);
+          } catch (e) {
+            if (e.conflict) continue;
+            throw e;
+          }
+          this.meta.rev = rev;
+          this.meta.base = baseOf(local);
+          this.conflict = null;
+          if (this.changes === changesAtStart) this.meta.dirty = false;
+          break;
+        }
 
         let local = this.read();
         let merged = local;

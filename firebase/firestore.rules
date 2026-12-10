@@ -13,9 +13,11 @@
 //                              admin?, edit? }], ..., emails, editors, admins } (las tres listas,
 //                              de correos en minúsculas, salen de members: para las reglas)
 //   chordbook_groups/{id}/items/{id}  canciones, cancioneros y bolos del grupo:
-//                              { kind: songs|books|gigs|rehearsals, json, by, updatedAt }
+//                              { kind: songs|books|gigs|rehearsals, json, by, updatedAt, deleted? }
+//                              (borrar deja { deleted: true }: así se lee solo lo cambiado)
 //   chordbook_groups/{id}/votes/{ensayo}__{quién}  respuesta a un ensayo propuesto:
 //                              { rid, voter (correo o 'm:<id>' si no tiene), answers: { opción: bool }, at }
+//   chordbook_sessions/{código}  modo sesión: { owner, title, setlist (JSON), state } y people/{correo}
 
 rules_version = '2';
 service cloud.firestore {
@@ -80,7 +82,7 @@ service cloud.firestore {
         allow read: if hasAccess() && myEmail() in groupData(gid).emails;
         allow delete: if hasAccess() && myEmail() in groupData(gid).editors;
         allow create, update: if hasAccess() && myEmail() in groupData(gid).editors
-          && request.resource.data.keys().hasOnly(['kind', 'json', 'by', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['kind', 'json', 'by', 'updatedAt', 'deleted'])
           && request.resource.data.kind in ['songs', 'books', 'gigs', 'rehearsals']
           && request.resource.data.json is string && request.resource.data.json.size() < 900000
           && request.resource.data.by == myEmail();
@@ -98,6 +100,23 @@ service cloud.firestore {
           && (request.resource.data.voter == myEmail() || myEmail() in groupData(gid).editors);
         allow delete: if hasAccess()
           && (resource.data.voter == myEmail() || myEmail() in groupData(gid).editors);
+      }
+    }
+
+    // Modo sesión (teleprompter compartido): quien tenga el código y acceso a ChordBook la ve y
+    // la mueve (solo el estado: pausa, posición, ritmo); la crea y la termina quien la abre.
+    // No se pueden listar: solo se entra sabiendo el código.
+    match /chordbook_sessions/{code} {
+      allow get: if hasAccess();
+      allow create: if hasAccess() && request.resource.data.owner == myEmail()
+        && request.resource.data.setlist is string && request.resource.data.setlist.size() < 900000;
+      allow update: if hasAccess()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']);
+      allow delete: if hasAccess() && resource.data.owner == myEmail();
+
+      match /people/{email} {
+        allow read: if hasAccess();
+        allow write: if hasAccess() && email == myEmail();
       }
     }
 
