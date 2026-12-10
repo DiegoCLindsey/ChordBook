@@ -202,10 +202,12 @@ button.stepper-val { cursor: pointer; }
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
 }
 .songs a:active { transform: scale(0.99); }
-.songs button.item {
+.songs button.item, .songs div.item {
   display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 66px; padding: 0.8rem 1rem; text-align: left; cursor: pointer;
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
 }
+.songs div.item { cursor: default; }
+.fab[hidden] { display: none; }
 .song-meta { flex: 1; min-width: 0; }
 .song-title { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .song-artist { color: var(--muted); font-size: 0.9rem; margin-top: 0.1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

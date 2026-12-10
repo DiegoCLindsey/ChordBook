@@ -9,6 +9,9 @@
 //   access/{correo}            lista blanca: { admin: bool, addedBy, addedAt }
 //   requests/{correo}          solicitudes de acceso pendientes: { by, group?, groupName?, at }
 //   users/{uid}/data/{doc}     biblioteca de cada cuenta (copia en la nube)
+//   chordbook_groups/{id}      grupos online: { name, roles, members: [{ id, name, roles, email,
+//                              admin?, edit? }], ..., emails, editors, admins } (las tres listas,
+//                              de correos en minúsculas, salen de members: para las reglas)
 
 rules_version = '2';
 service cloud.firestore {
@@ -22,10 +25,20 @@ service cloud.firestore {
     function accessDoc() { return /databases/$(database)/documents/access/$(myEmail()); }
     function hasAccess() { return signedIn() && exists(accessDoc()); }
     function isAdmin() { return hasAccess() && get(accessDoc()).data.admin == true; }
+    function groupData(id) { return get(/databases/$(database)/documents/chordbook_groups/$(id)).data; }
+    // Un grupo siempre tiene algún admin; los admins editan y quien edita es integrante.
+    function validGroup(d) {
+      return d.name is string && d.members is list
+        && d.emails is list && d.editors is list && d.admins is list
+        && d.admins.size() > 0 && d.emails.size() <= 60
+        && d.emails.hasAll(d.editors) && d.editors.hasAll(d.admins);
+    }
 
     // Lista blanca: cada uno puede ver si está; los administradores la gestionan.
     match /access/{email} {
       allow get: if signedIn() && email == myEmail();
+      // Quien tiene acceso puede comprobar si otro correo lo tiene (al invitarlo a un grupo).
+      allow get: if hasAccess();
       allow read: if isAdmin();
       allow create, update: if isAdmin()
         && email == email.lower()
@@ -36,10 +49,27 @@ service cloud.firestore {
     }
 
     // Solicitudes de acceso: cada uno puede ver si tiene una pendiente; los administradores
-    // las atienden. (En la fase 2, los admins de grupo podrán crearlas al invitar.)
+    // las atienden. Un admin de grupo la crea al poner en su grupo un correo sin acceso.
     match /requests/{email} {
       allow get: if signedIn() && email == myEmail();
       allow read, write: if isAdmin();
+      allow create, update: if hasAccess() && email == email.lower()
+        && request.resource.data.keys().hasOnly(['by', 'group', 'groupName', 'at'])
+        && request.resource.data.by == myEmail()
+        && request.resource.data.group is string
+        && myEmail() in groupData(request.resource.data.group).admins
+        && email in groupData(request.resource.data.group).emails;
+    }
+
+    // Grupos online: solo los ven sus integrantes. Los crea un administrador (que queda como
+    // admin del grupo); los admins del grupo lo cambian todo (integrantes, permisos) o lo borran.
+    match /chordbook_groups/{gid} {
+      allow read: if hasAccess() && myEmail() in resource.data.emails;
+      allow create: if isAdmin() && validGroup(request.resource.data)
+        && myEmail() in request.resource.data.admins;
+      allow update: if hasAccess() && myEmail() in resource.data.admins
+        && validGroup(request.resource.data);
+      allow delete: if hasAccess() && myEmail() in resource.data.admins;
     }
 
     // Biblioteca de cada cuenta: solo la propia y con acceso.

@@ -238,6 +238,23 @@ punto rojo y el número si hay solicitudes):
   administrador y quitar el acceso. Nadie puede quitarse a sí mismo. Quien pierde el acceso
   deja de sincronizar, pero conserva lo que tenga en su dispositivo.
 
+### Grupos online
+
+Con «Google (ChordBook)» conectado, un administrador puede crear un grupo **online**
+(«Nuevo grupo» → «Dónde: Online») o pasar a online uno que ya tenga (menú ⋮ del grupo →
+«Pasar a online», pide el correo de cada integrante). Vive en `chordbook_groups/{id}` y
+**solo lo ven sus integrantes**: cada uno tiene asociado el correo de su cuenta de Google y,
+al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir nada.
+
+- **Admin del grupo**: añade y quita integrantes, cambia instrumentos, nombre y permisos, y
+  puede borrar el grupo (desaparece para todos). Siempre queda al menos uno.
+- **Integrante con permiso de edición** («Puede editar») o **sin él** (solo ver).
+- Al poner un correo sin acceso a ChordBook: si quien lo pone es administrador, se le da
+  acceso; si es admin del grupo, se crea una solicitud que aparece en «Administración».
+- Los cambios llegan a los demás al momento mientras tienen la app abierta. Sin conexión
+  se ve la última copia; al desconectar la cuenta, los grupos online se quitan del dispositivo.
+- Los grupos online no van en la copia personal (ni se importan o borran desde un `.json`).
+
 ### Dropbox
 
 1. <https://www.dropbox.com/developers/apps> → *Create app* → *Scoped access* → *App folder*.
