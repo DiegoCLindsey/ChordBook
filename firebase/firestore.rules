@@ -13,7 +13,9 @@
 //                              admin?, edit? }], ..., emails, editors, admins } (las tres listas,
 //                              de correos en minúsculas, salen de members: para las reglas)
 //   chordbook_groups/{id}/items/{id}  canciones, cancioneros y bolos del grupo:
-//                              { kind: songs|books|gigs, json, by, updatedAt }
+//                              { kind: songs|books|gigs|rehearsals, json, by, updatedAt }
+//   chordbook_groups/{id}/votes/{ensayo}__{quién}  respuesta a un ensayo propuesto:
+//                              { rid, voter (correo o 'm:<id>' si no tiene), answers: { opción: bool }, at }
 
 rules_version = '2';
 service cloud.firestore {
@@ -79,9 +81,23 @@ service cloud.firestore {
         allow delete: if hasAccess() && myEmail() in groupData(gid).editors;
         allow create, update: if hasAccess() && myEmail() in groupData(gid).editors
           && request.resource.data.keys().hasOnly(['kind', 'json', 'by', 'updatedAt'])
-          && request.resource.data.kind in ['songs', 'books', 'gigs']
+          && request.resource.data.kind in ['songs', 'books', 'gigs', 'rehearsals']
           && request.resource.data.json is string && request.resource.data.json.size() < 900000
           && request.resource.data.by == myEmail();
+      }
+
+      // Respuestas a los ensayos: cada integrante, la suya (aunque solo pueda ver); quien edita,
+      // también la de otros (los que no tienen correo).
+      match /votes/{vid} {
+        allow read: if hasAccess() && myEmail() in groupData(gid).emails;
+        allow create, update: if hasAccess() && myEmail() in groupData(gid).emails
+          && request.resource.data.keys().hasOnly(['rid', 'voter', 'answers', 'at'])
+          && request.resource.data.rid is string && request.resource.data.voter is string
+          && request.resource.data.answers is map
+          && vid == request.resource.data.rid + '__' + request.resource.data.voter
+          && (request.resource.data.voter == myEmail() || myEmail() in groupData(gid).editors);
+        allow delete: if hasAccess()
+          && (resource.data.voter == myEmail() || myEmail() in groupData(gid).editors);
       }
     }
 

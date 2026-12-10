@@ -10,6 +10,7 @@ import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
+import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
@@ -146,6 +147,7 @@ kv.onExternalChange((keys) => {
     });
   };
   for (const c of COLLECTIONS) state[c] = reuse(state[c] || [], fresh[c] || []);
+  state.rehearsals = fresh.rehearsals;
   state.deleted = fresh.deleted;
   fixGroups();
   Object.assign(state.settings, fresh.settings);
@@ -1794,9 +1796,13 @@ function showHome(tab) {
       const items = [...state.groups]
         .filter((g) => !needle || norm(`${g.name} ${g.members.map((m) => m.name).join(' ')}`).includes(needle))
         .sort(byName);
-      list.innerHTML = items.length
+      const cal = state.groups.some((g) => g.shared) && !needle
+        ? `<li><a class="item" href="#/calendar"><span class="book-icon">${ICON.calendar}</span>
+            <div class="song-meta"><div class="song-title">Calendario</div><div class="song-artist">Bolos y ensayos de tus grupos online</div></div>
+            <span class="chev-r">${ICON.next}</span></a></li>` : '';
+      list.innerHTML = cal + (items.length
         ? items.map((g) => withDelete(groupItem(g), g.id, g.name)).join('')
-        : `<li class="empty">${state.groups.length ? 'No hay resultados.' : 'Aún no tienes grupos.<br>Crea tu grupo con sus integrantes y el rol de cada uno: cada cual verá la canción a su manera (acordes, bajo o su voz marcada).'}</li>`;
+        : `<li class="empty">${state.groups.length ? 'No hay resultados.' : 'Aún no tienes grupos.<br>Crea tu grupo con sus integrantes y el rol de cada uno: cada cual verá la canción a su manera (acordes, bajo o su voz marcada).'}</li>`);
       return;
     }
     if (gigs) {
@@ -2103,7 +2109,7 @@ function gigItem(g) {
   const setlist = gigSetlist(g);
   const n = setlist.length;
   const day = g.date ? `<span class="gig-day"><b>${esc(gigDate(g, { day: 'numeric' }))}</b><small>${esc(gigDate(g, { month: 'short' }).replace('.', ''))}</small></span>` : `<span class="book-icon">${ICON.mic}</span>`;
-  const when = g.date ? `${gigDate(g, { weekday: 'short' }).replace('.', '')} ${g.date.slice(0, 4)}` : '';
+  const when = g.date ? `${gigDate(g, { weekday: 'short' }).replace('.', '')} ${g.date.slice(0, 4)}${g.time ? ` · ${g.time}` : ''}` : '';
   const sub = [when, findGroup(g.groupId)?.name, g.place, plural(n, 'canción', 'canciones'), totalText(setlist.map((st) => songDuration(st.song, st.entry?.sections)))].filter(Boolean);
   return `<li><a class="item${isPast(g) ? ' past' : ''}" href="${gigHref(g)}">
     ${day}
@@ -2115,6 +2121,7 @@ const byName = (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base
 const gigFields = (g = {}) => [
   { name: 'name', label: 'Nombre', value: g.name, required: true, placeholder: 'Fiestas de San Juan' },
   { name: 'date', label: 'Fecha', type: 'date', value: g.date },
+  { name: 'time', label: 'Hora', type: 'time', value: g.time },
   { name: 'place', label: 'Lugar', value: g.place, placeholder: 'Opcional' },
   ...(!g.sharedIn && (state.groups.length || findGroup(g.groupId))
     ? [{ name: 'groupId', label: 'Grupo', type: 'select', value: findGroup(g.groupId) ? g.groupId : '',
@@ -2134,7 +2141,7 @@ function defaultGroupId() {
 async function createGig(groupId = defaultGroupId()) {
   const v = await formDialog({ title: 'Nuevo bolo', fields: gigFields({ groupId }), submitLabel: 'Crear' });
   if (!v?.name) return;
-  const gig = { id: uid(), name: v.name, date: v.date, place: v.place, items: [], createdAt: Date.now() };
+  const gig = { id: uid(), name: v.name, date: v.date, ...(TIME_RE.test(v.time) ? { time: v.time } : {}), place: v.place, items: [], createdAt: Date.now() };
   setGigGroup(gig, v.groupId);
   state.gigs.push(gig);
   save(gig);
@@ -2296,6 +2303,7 @@ function showGig(id) {
         const v = await formDialog({ title: 'Datos del bolo', fields: gigFields(gig) });
         if (v?.name && list.isConnected) {
           Object.assign(gig, { name: v.name, date: v.date, place: v.place });
+          if (TIME_RE.test(v.time)) gig.time = v.time; else delete gig.time;
           setGigGroup(gig, v.groupId);
           save(gig);
           document.title = `${gig.name} · ChordBook`;
@@ -2436,7 +2444,9 @@ function canEditIn(gid) {
   const m = myMember(findGroup(gid));
   return !!(m && (m.edit || m.admin));
 }
-const kindOf = (x) => ['songs', 'books', 'gigs'].find((c) => state[c].includes(x)) || null;
+/** Lo que puede haber en un grupo online (los ensayos, solo allí). */
+const ITEM_KINDS = ['songs', 'books', 'gigs', 'rehearsals'];
+const kindOf = (x) => ITEM_KINDS.find((c) => state[c].includes(x)) || null;
 
 // Lo último que dijo la nube de cada cosa de un grupo (para deshacer lo que no se puede guardar).
 const sharedCache = new Map();
@@ -2507,7 +2517,21 @@ const noEdit = (x) => {
   return true;
 };
 
-// Escucha lo que hay en cada grupo online (canciones, cancioneros, bolos).
+// Respuestas a los ensayos de cada grupo: { gid: [{ rid, voter, answers }] }. Con copia en el
+// dispositivo para verlas sin conexión.
+const VOTES_KEY = 'chordbook.votes';
+let votesBy = (() => { try { return JSON.parse(kv.get(VOTES_KEY)) || {}; } catch { return {}; } })();
+const voteWatchers = new Map();
+const votesOf = (r) => (votesBy[r.groupId] || []).filter((v) => v.rid === r.id);
+function applyVotes(gid, list) {
+  const next = list.filter((v) => v && typeof v.rid === 'string' && typeof v.voter === 'string').map(({ rid, voter, answers }) => ({ rid, voter, answers: answers || {} }));
+  if (JSON.stringify(next) === JSON.stringify(votesBy[gid] || [])) return;
+  votesBy = { ...votesBy, [gid]: next };
+  kv.set(VOTES_KEY, JSON.stringify(votesBy)).catch(() => {});
+  refreshView?.();
+}
+
+// Escucha lo que hay en cada grupo online (canciones, cancioneros, bolos, ensayos).
 const itemWatchers = new Map(); // gid → parar
 function watchItems() {
   const gids = new Set(state.groups.filter((g) => g.shared).map((g) => g.id));
@@ -2520,9 +2544,14 @@ function watchItems() {
     if (itemWatchers.has(gid) || !stopShared) continue;
     itemWatchers.set(gid, providers.firebase.items.watch(gid, (list) => { if (list) applyItems(gid, list); }));
   }
+  for (const gid of gids) {
+    if (voteWatchers.has(gid) || !stopShared) continue;
+    voteWatchers.set(gid, providers.firebase.votes.watch(gid, (list) => { if (list) applyVotes(gid, list); }));
+  }
+  for (const [gid, stop] of voteWatchers) if (!gids.has(gid)) { stop(); voteWatchers.delete(gid); delete votesBy[gid]; }
   // Lo de grupos de los que ya no soy (o al desconectar) se quita del dispositivo.
   let gone = false;
-  for (const c of ['songs', 'books', 'gigs']) {
+  for (const c of ITEM_KINDS) {
     const keep = state[c].filter((x) => !x.sharedIn || gids.has(x.sharedIn));
     if (keep.length !== state[c].length) { state[c] = keep; gone = true; }
   }
@@ -2531,8 +2560,8 @@ function watchItems() {
 
 function applyItems(gid, docs) {
   const mine = (c) => state[c].filter((x) => x.sharedIn === gid);
-  const before = JSON.stringify(['songs', 'books', 'gigs'].map(mine));
-  const incoming = { songs: [], books: [], gigs: [] };
+  const before = JSON.stringify(ITEM_KINDS.map(mine));
+  const incoming = Object.fromEntries(ITEM_KINDS.map((c) => [c, []]));
   for (const d of docs) {
     if (!incoming[d.kind]) continue;
     try {
@@ -2541,7 +2570,7 @@ function applyItems(gid, docs) {
       incoming[d.kind].push(x);
     } catch { /* documento roto: se ignora */ }
   }
-  for (const c of ['songs', 'books', 'gigs']) {
+  for (const c of ITEM_KINDS) {
     const ids = new Set(incoming[c].map((x) => x.id));
     const byId = new Map(state[c].map((x) => [x.id, x]));
     const next = state[c].filter((x) => x.sharedIn !== gid && !ids.has(x.id));
@@ -2551,7 +2580,7 @@ function applyItems(gid, docs) {
     }
     state[c] = next;
   }
-  if (JSON.stringify(['songs', 'books', 'gigs'].map(mine)) === before) return;
+  if (JSON.stringify(ITEM_KINDS.map(mine)) === before) return;
   persistLocal();
   refreshView?.();
 }
@@ -2645,6 +2674,7 @@ async function deleteGroup(group) {
   if (group.shared) {
     try {
       await providers.firebase.items.removeAll(group.id);
+      await providers.firebase.votes.removeFor(group.id);
       await providers.firebase.groups.remove(group.id);
     } catch (e) { toast(`No se pudo eliminar: ${e?.message || e}`); return false; }
   }
@@ -2731,6 +2761,7 @@ function showGroup(id) {
     </header>
     <main class="library">
       <p class="hint online-hint" id="online-hint" hidden></p>
+      <p class="cal-link" id="cal-link" hidden><a class="chip-btn" href="#/calendar/${encodeURIComponent(group.id)}">${ICON.calendar}<span>Calendario y ensayos</span></a></p>
       <p class="hint book-hint">Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.</p>
       <h3 class="list-head">Instrumentos y voces</h3>
       <div class="role-chips role-list" id="roles"></div>
@@ -2755,6 +2786,7 @@ function showGroup(id) {
     app.querySelector('[data-share]').hidden = group.shared || !canCreateOnline();
     const hint = $('#online-hint');
     hint.hidden = !group.shared;
+    $('#cal-link').hidden = !group.shared;
     hint.textContent = !group.shared ? '' : !myEmail() ? 'Grupo online: conéctate con «Google (ChordBook)» en «Copia en la nube» para ver sus cambios.'
       : can ? 'Grupo online: lo ven sus integrantes al entrar con su cuenta de Google. Tú lo administras.'
       : 'Grupo online: solo sus admins pueden cambiar integrantes e instrumentos.';
@@ -2902,6 +2934,353 @@ function showGroup(id) {
   };
 }
 
+// ---------- Calendario y ensayos (grupos online) ----------
+
+const calState = { y: null, m: null, day: null };
+const longDate = (d, opts = { weekday: 'long', day: 'numeric', month: 'long' }) => {
+  const t = new Date(`${d}T12:00:00`).toLocaleDateString('es-ES', opts);
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const findRehearsal = (id) => state.rehearsals.find((r) => r.id === id) || null;
+const rehearsalHref = (r) => `#/rehearsal/${encodeURIComponent(r.id)}`;
+
+/** Bolos y ensayos de unos grupos: [{ date, time, kind: 'gig'|'ok'|'tent', title, sub, href, group }]. */
+function calendarEvents(groups) {
+  const ids = new Set(groups.map((g) => g.id));
+  const out = [];
+  for (const g of state.gigs) {
+    if (!g.date || !ids.has(g.groupId)) continue;
+    out.push({ date: g.date, time: g.time || '', kind: 'gig', title: g.name, sub: [g.place].filter(Boolean).join(' · '), href: gigHref(g), group: findGroup(g.groupId) });
+  }
+  for (const r of state.rehearsals) {
+    const group = findGroup(r.groupId);
+    if (!group || !ids.has(r.groupId)) continue;
+    const st = rehearsalStatus(r, group, votesOf(r));
+    const title = r.title || 'Ensayo';
+    if (st.confirmed) {
+      out.push({ date: st.confirmed.date, time: st.confirmed.time, kind: 'ok', title, sub: [`hasta ${endTime(st.confirmed.time, r.duration)}`, r.place].filter(Boolean).join(' · '), href: rehearsalHref(r), group });
+    } else {
+      for (const o of st.options) out.push({ date: o.date, time: o.time, kind: 'tent', title: `${title} (propuesta)`, sub: `${o.yes.length} de ${st.people.length} pueden${o.no.length ? ` · ${o.no.length} no` : ''}`, href: rehearsalHref(r), group });
+    }
+  }
+  return out.sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
+}
+
+const KIND_LABEL = { gig: 'Bolo', ok: 'Ensayo', tent: 'Propuesta' };
+const eventItem = (e, showGroup) => `<li><a class="item ev ev-${e.kind}" href="${e.href}">
+    <span class="ev-time">${e.time ? esc(e.time) : '—'}</span>
+    <div class="song-meta"><div class="song-title"><span class="ev-kind">${KIND_LABEL[e.kind]}</span> ${esc(e.title)}</div>
+      <div class="song-artist">${[showGroup ? esc(e.group?.name || '') : '', esc(e.sub || '')].filter(Boolean).join(' · ')}</div></div>
+    <span class="chev-r">${ICON.next}</span></a></li>`;
+
+function showCalendar(only) {
+  document.title = 'Calendario · ChordBook';
+  const now = todayStr();
+  if (calState.y == null) { calState.y = +now.slice(0, 4); calState.m = +now.slice(5, 7) - 1; }
+  calState.day = null; // al entrar, «Próximamente»
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="${only && findGroup(only) ? groupHref(findGroup(only)) : '#/groups'}" aria-label="Volver">${ICON.back}</a>
+      <div class="bar-title"><div class="t">Calendario</div><div class="s">Bolos y ensayos</div></div>
+    </header>
+    <main class="library calendar">
+      <div class="cal-filter" id="calfilter" role="group" aria-label="Grupos"></div>
+      <div class="cal-nav">
+        <button class="icon-btn" data-act="prev" aria-label="Mes anterior">${ICON.back}</button>
+        <div class="cal-month" id="calmonth"></div>
+        <button class="icon-btn" data-act="next" aria-label="Mes siguiente">${ICON.next}</button>
+      </div>
+      <div class="cal-grid" id="calgrid"></div>
+      <div class="cal-legend"><span><i class="cal-dot gig"></i>Bolo</span><span><i class="cal-dot ok"></i>Ensayo</span><span><i class="cal-dot tent"></i>Propuesta</span></div>
+      <h3 class="list-head" id="calhead"></h3>
+      <ul class="songs" id="list"></ul>
+    </main>
+    <button class="fab" data-act="propose" hidden>${ICON.plus}<span>Proponer ensayo</span></button>`;
+
+  const draw = () => {
+    const all = state.groups.filter((g) => g.shared).sort(byName);
+    if (!all.length) {
+      $('main.calendar').innerHTML = `<p class="hint">El calendario es de los grupos online. ${myEmail() ? 'Aún no estás en ninguno.' : 'Conéctate con «Google (ChordBook)» en «Copia en la nube» para ver los tuyos.'}</p>`;
+      return;
+    }
+    const hidden = new Set(only ? all.filter((g) => g.id !== only).map((g) => g.id) : state.settings.calHidden || []);
+    const shown = all.filter((g) => !hidden.has(g.id));
+    $('#calfilter').innerHTML = all.length > 1 ? all.map((g) => `<button class="chip-btn" data-act="filter" data-id="${esc(g.id)}" aria-pressed="${!hidden.has(g.id)}">${esc(g.name)}</button>`).join('') : '';
+    const events = calendarEvents(shown);
+    const byDay = new Map();
+    for (const e of events) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
+    const first = `${calState.y}-${String(calState.m + 1).padStart(2, '0')}-01`;
+    $('#calmonth').textContent = longDate(first, { month: 'long', year: 'numeric' });
+    $('#calgrid').innerHTML = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<div class="cal-dow">${d}</div>`).join('')
+      + monthGrid(calState.y, calState.m).flat().map((d) => {
+        if (!d) return '<div class="cal-day empty"></div>';
+        const kinds = [...new Set((byDay.get(d) || []).map((e) => e.kind))];
+        return `<button class="cal-day${d === now ? ' today' : ''}${d === calState.day ? ' sel' : ''}${d < now ? ' past' : ''}" data-act="day" data-d="${d}" aria-label="${esc(longDate(d))}${kinds.length ? `: ${kinds.map((k) => KIND_LABEL[k]).join(', ')}` : ''}">
+          <span>${+d.slice(8)}</span><span class="cal-dots">${kinds.map((k) => `<i class="cal-dot ${k}"></i>`).join('')}</span></button>`;
+      }).join('');
+    const day = calState.day;
+    const list = day ? byDay.get(day) || [] : events.filter((e) => e.date >= now).slice(0, 30);
+    $('#calhead').textContent = day ? longDate(day) : 'Próximamente';
+    const multi = shown.length > 1;
+    $('#list').innerHTML = list.length
+      ? (day ? list.map((e) => eventItem(e, multi)) : list.map((e, i) => `${i === 0 || list[i - 1].date !== e.date ? `<li class="ev-date">${esc(longDate(e.date))}</li>` : ''}${eventItem(e, multi)}`)).join('')
+      : `<li class="empty">${day ? 'Nada este día.' : 'No hay nada programado.'}</li>`;
+    app.querySelector('[data-act=propose]').hidden = !shown.some((g) => canEditIn(g.id));
+  };
+  draw();
+  refreshView = draw;
+
+  app.onclick = async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    switch (b.dataset.act) {
+      case 'prev': case 'next': {
+        const t = calState.y * 12 + calState.m + (b.dataset.act === 'next' ? 1 : -1);
+        calState.y = Math.floor(t / 12); calState.m = t % 12; calState.day = null;
+        draw();
+        break;
+      }
+      case 'day':
+        calState.day = calState.day === b.dataset.d ? null : b.dataset.d;
+        draw();
+        break;
+      case 'filter': {
+        if (only) { only = null; }
+        const all = state.groups.filter((g) => g.shared).map((g) => g.id);
+        const hidden = new Set(state.settings.calHidden || []);
+        if (hidden.has(b.dataset.id)) hidden.delete(b.dataset.id); else hidden.add(b.dataset.id);
+        if (all.every((id) => hidden.has(id))) hidden.delete(b.dataset.id); // al menos uno
+        state.settings.calHidden = [...hidden];
+        persistLocal();
+        draw();
+        break;
+      }
+      case 'propose': {
+        const all = state.groups.filter((g) => g.shared && canEditIn(g.id));
+        const hidden = new Set(only ? all.filter((g) => g.id !== only).map((g) => g.id) : state.settings.calHidden || []);
+        const pick = all.filter((g) => !hidden.has(g.id));
+        const r = await rehearsalDialog(null, { groups: pick.length ? pick : all, date: calState.day && calState.day >= todayStr() ? calState.day : '' });
+        if (r) go(rehearsalHref(r));
+        break;
+      }
+    }
+  };
+}
+
+/** Proponer o cambiar un ensayo: grupo, opciones (día y hora), lugar, duración, repertorio y nota. */
+function rehearsalDialog(r, { groups = [], date = '' } = {}) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm form-dlg reh-dlg';
+    const opts = r ? sortOptions(r.options) : [{ id: uid(), date, time: '20:00' }];
+    const optRow = (o) => `<div class="reh-opt-row" data-id="${esc(o.id)}">
+        <input type="date" name="d" value="${esc(o.date)}" required aria-label="Día">
+        <input type="time" name="t" value="${esc(o.time)}" required aria-label="Hora">
+        <button type="button" class="icon-btn sm" data-r="delopt" aria-label="Quitar esta opción">${ICON.close}</button></div>`;
+    const repOptions = (gid) => [{ value: '', label: 'Ninguno' },
+      ...state.books.filter((b) => b.sharedIn === gid).sort(byName).map((b) => ({ value: `book:${b.id}`, label: `Cancionero: ${b.name}` })),
+      ...state.gigs.filter((g) => g.sharedIn === gid).sort(byName).map((g) => ({ value: `gig:${g.id}`, label: `Bolo: ${g.name}` }))];
+    const cur = r?.repertoire ? `${r.repertoire.type}:${r.repertoire.id}` : '';
+    const selectHtml = (gid) => repOptions(gid).map((o) => `<option value="${esc(o.value)}"${o.value === cur ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+    const firstGid = r ? r.groupId : groups[0]?.id;
+    dlg.innerHTML = `
+      <form method="dialog">
+        <h2>${r ? 'Ensayo' : 'Proponer ensayo'}</h2>
+        ${!r && groups.length > 1 ? `<label class="form-field"><span>Grupo</span><select name="group">${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select></label>` : ''}
+        <fieldset class="reh-opts"><legend>Opciones de día y hora</legend>
+          <div id="optrows">${opts.map(optRow).join('')}</div>
+          <button type="button" class="chip-btn" data-r="addopt">${ICON.plus}<span>Añadir otra opción</span></button>
+          <p class="muted small">Cada integrante marca las que puede. Se confirma la primera en la que puedan todos.</p>
+        </fieldset>
+        <label class="form-field"><span>Título</span><input name="title" value="${esc(r?.title || '')}" placeholder="Ensayo" autocomplete="off"></label>
+        <label class="form-field"><span>Lugar</span><input name="place" value="${esc(r?.place || '')}" placeholder="Opcional" autocomplete="off"></label>
+        <label class="form-field"><span>Duración</span><select name="duration">${[60, 90, 120, 150, 180, 240].map((m) => `<option value="${m}"${(r?.duration || 120) === m ? ' selected' : ''}>${m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`}</option>`).join('')}</select></label>
+        <label class="form-field"><span>Repertorio</span><select name="rep">${selectHtml(firstGid)}</select></label>
+        <label class="form-field"><span>Nota</span><textarea name="note" rows="2" placeholder="Opcional">${esc(r?.note || '')}</textarea></label>
+        <div class="confirm-actions">
+          <button class="btn" type="button" data-r="cancel">Cancelar</button>
+          <button class="btn primary" type="submit">${r ? 'Guardar' : 'Proponer'}</button>
+        </div>
+      </form>`;
+    document.body.append(dlg);
+    const form = dlg.querySelector('form');
+    form.elements.group?.addEventListener('change', () => { form.elements.rep.innerHTML = selectHtml(form.elements.group.value); });
+    let result = null;
+    form.addEventListener('submit', (e) => {
+      const rows = [...dlg.querySelectorAll('.reh-opt-row')].map((row) => ({ id: row.dataset.id, date: row.querySelector('[name=d]').value, time: row.querySelector('[name=t]').value }));
+      const options = rows.filter((o) => DATE_RE.test(o.date) && TIME_RE.test(o.time));
+      if (!options.length) { e.preventDefault(); toast('Pon al menos un día y una hora.'); return; }
+      const [type, id] = form.elements.rep.value.split(':');
+      result = {
+        groupId: r ? r.groupId : form.elements.group?.value || groups[0]?.id,
+        options,
+        title: form.elements.title.value.trim(),
+        place: form.elements.place.value.trim(),
+        duration: Number(form.elements.duration.value) || 120,
+        note: form.elements.note.value.trim(),
+        repertoire: type ? { type, id } : null,
+      };
+    });
+    dlg.addEventListener('click', (e) => {
+      if (e.target.closest('[data-r=addopt]')) {
+        const rows = dlg.querySelectorAll('.reh-opt-row');
+        const last = rows[rows.length - 1];
+        const wrap = document.createElement('div');
+        wrap.innerHTML = optRow({ id: uid(), date: last?.querySelector('[name=d]').value || date, time: last?.querySelector('[name=t]').value || '20:00' });
+        dlg.querySelector('#optrows').append(wrap.firstElementChild);
+      } else if (e.target.closest('[data-r=delopt]')) {
+        if (dlg.querySelectorAll('.reh-opt-row').length > 1) e.target.closest('.reh-opt-row').remove();
+      } else if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close();
+    });
+    dlg.addEventListener('close', () => {
+      dlg.remove();
+      if (!result) return resolve(null);
+      const group = findGroup(result.groupId);
+      if (!group || !canEditIn(group.id)) { toast('No tienes permiso de edición en ese grupo.'); return resolve(null); }
+      const { repertoire, ...rest } = result;
+      let target = r;
+      if (target) {
+        Object.assign(target, rest);
+        if (repertoire) target.repertoire = repertoire; else delete target.repertoire;
+      } else {
+        target = { id: uid(), ...rest, ...(repertoire ? { repertoire } : {}), members: group.members.map((m) => m.id), sharedIn: group.id, createdAt: Date.now() };
+        state.rehearsals.push(target);
+      }
+      save(target);
+      resolve(target);
+    });
+    dlg.showModal();
+  });
+}
+
+/** Mi respuesta (o la de alguien sin correo, si edito) a una opción de un ensayo. */
+async function setVote(r, member, optId, value) {
+  const voter = voterKey(member);
+  const list = votesBy[r.groupId] || [];
+  const old = list.find((v) => v.rid === r.id && v.voter === voter);
+  const answers = { ...old?.answers };
+  if (answers[optId] === value) delete answers[optId]; else answers[optId] = value; // tocar otra vez: sin responder
+  votesBy = { ...votesBy, [r.groupId]: [...list.filter((v) => v !== old), { rid: r.id, voter, answers }] };
+  refreshView?.();
+  try {
+    await providers.firebase.votes.set(r.groupId, r.id, voter, answers);
+  } catch (e) {
+    toast(e?.code === 'permission-denied' ? 'No puedes responder por esa persona.' : `No se pudo guardar la respuesta: ${e?.message || e}`);
+  }
+}
+
+function showRehearsal(id) {
+  if (!findRehearsal(id)) return go('#/calendar');
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" id="back" href="#/calendar" aria-label="Volver al calendario">${ICON.back}</a>
+      <div class="bar-title"><div class="t" id="rtitle"></div><div class="s" id="rinfo"></div></div>
+      <details class="menu" id="rmenu" hidden>
+        <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
+        <div class="menu-pop">
+          <button data-act="edit">Cambiar ensayo</button>
+          <button data-act="del" class="danger-text">Eliminar ensayo</button>
+        </div>
+      </details>
+    </header>
+    <main class="library rehearsal" id="rmain"></main>`;
+  const menu = $('#rmenu');
+  const draw = () => {
+    const r = findRehearsal(id);
+    if (!r) { toast('Ese ensayo ya no existe'); return go('#/calendar'); }
+    const group = findGroup(r.groupId);
+    const st = rehearsalStatus(r, group, votesOf(r));
+    const me = myMember(group);
+    const edit = canEditIn(r.groupId);
+    document.title = `${r.title || 'Ensayo'} · ChordBook`;
+    $('#back').href = `#/calendar/${encodeURIComponent(r.groupId)}`;
+    $('#rtitle').textContent = r.title || 'Ensayo';
+    $('#rinfo').textContent = group?.name || '';
+    menu.hidden = !edit;
+    const rep = r.repertoire && (r.repertoire.type === 'book' ? findBook(r.repertoire.id) : findGig(r.repertoire.id));
+    const repHref = rep && (r.repertoire.type === 'book' ? `#/book/${encodeURIComponent(rep.id)}` : gigHref(rep));
+    const mark = (m, o) => {
+      const a = o.yes.includes(m) ? 'yes' : o.no.includes(m) ? 'no' : 'pend';
+      const can = !m.email && edit; // quien edita responde por quien no tiene correo
+      const label = `${esc(m.name)}${m === me ? ' (tú)' : ''}`;
+      const sym = a === 'yes' ? '✓' : a === 'no' ? '✗' : '·';
+      return can
+        ? `<button class="who who-${a}" data-act="proxy" data-m="${esc(m.id)}" data-o="${esc(o.id)}" title="Responder por ${esc(m.name)}">${sym} ${label}</button>`
+        : `<span class="who who-${a}">${sym} ${label}</span>`;
+    };
+    $('#rmain').innerHTML = `
+      ${st.confirmed
+        ? `<p class="reh-banner ok">✓ Confirmado: <strong>${esc(longDate(st.confirmed.date).toLowerCase())}</strong>, de ${esc(st.confirmed.time)} a ${esc(endTime(st.confirmed.time, r.duration))}</p>`
+        : `<p class="reh-banner tent">Propuesta: se confirma cuando puedan todos (${st.people.length}) en alguna opción.</p>`}
+      <dl class="reh-info">
+        ${r.place ? `<dt>Lugar</dt><dd>${esc(r.place)}</dd>` : ''}
+        <dt>Duración</dt><dd>${r.duration % 60 ? `${Math.floor(r.duration / 60)} h ${r.duration % 60} min` : `${r.duration / 60} h`}</dd>
+        ${rep ? `<dt>Repertorio</dt><dd><a href="${repHref}">${esc(rep.name)}</a></dd>` : ''}
+        ${r.note ? `<dt>Nota</dt><dd class="reh-note">${esc(r.note)}</dd>` : ''}
+      </dl>
+      <h3 class="list-head">${st.confirmed ? 'Respuestas' : 'Opciones'}</h3>
+      <ul class="reh-opts-list">${st.options.map((o) => {
+        const mine = me && st.people.includes(me) ? (o.yes.includes(me) ? 'yes' : o.no.includes(me) ? 'no' : '') : null;
+        return `<li class="reh-opt${st.confirmed?.id === o.id ? ' chosen' : ''}${o.date < todayStr() ? ' past' : ''}" data-o="${esc(o.id)}">
+          <div class="reh-opt-head">
+            <div><div class="song-title">${esc(longDate(o.date))} · ${esc(o.time)}</div>
+              <div class="song-artist">${o.yes.length} de ${st.people.length} pueden${o.no.length ? ` · ${o.no.length} no` : ''}${o.pending.length ? ` · faltan ${o.pending.length}` : ''}</div></div>
+            ${mine !== null ? `<div class="vote-btns" role="group" aria-label="¿Puedes?">
+              <button class="btn sm${mine === 'yes' ? ' primary' : ''}" data-act="vote" data-v="1" aria-pressed="${mine === 'yes'}">Puedo</button>
+              <button class="btn sm${mine === 'no' ? ' danger-fill' : ''}" data-act="vote" data-v="0" aria-pressed="${mine === 'no'}">No puedo</button></div>` : ''}
+          </div>
+          <div class="who-list">${st.people.map((m) => mark(m, o)).join('')}</div>
+        </li>`;
+      }).join('')}</ul>
+      ${me && !st.people.includes(me) ? '<p class="hint">Entraste en el grupo después de proponerlo: tu respuesta no cuenta para este ensayo.</p>' : ''}`;
+  };
+  draw();
+  refreshView = draw;
+  app.onclick = async (e) => {
+    if (menu.open && !e.target.closest('.menu')) menu.open = false;
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const r = findRehearsal(id);
+    if (!r) return;
+    const group = findGroup(r.groupId);
+    switch (b.dataset.act) {
+      case 'vote': {
+        const me = myMember(group);
+        if (me) setVote(r, me, b.closest('[data-o]').dataset.o, b.dataset.v === '1');
+        break;
+      }
+      case 'proxy': {
+        const m = group?.members.find((x) => x.id === b.dataset.m);
+        if (!m) break;
+        const a = votesOf(r).find((v) => v.voter === voterKey(m))?.answers?.[b.dataset.o];
+        // · → ✓ → ✗ → ·
+        if (a === true) setVote(r, m, b.dataset.o, false);
+        else if (a === false) setVote(r, m, b.dataset.o, false); // quita el ✗
+        else setVote(r, m, b.dataset.o, true);
+        break;
+      }
+      case 'edit':
+        menu.open = false;
+        if (noEdit(r)) break;
+        await rehearsalDialog(r);
+        draw();
+        break;
+      case 'del': {
+        menu.open = false;
+        if (noEdit(r)) break;
+        const ok = await confirmDialog({ title: `¿Eliminar «${r.title || 'Ensayo'}»?`, message: '<p>Desaparece para todo el grupo, con sus respuestas.</p>', confirmLabel: 'Eliminar ensayo' });
+        if (!ok) break;
+        state.rehearsals = state.rehearsals.filter((x) => x !== r);
+        persistLocal();
+        removeItem(r);
+        providers.firebase.votes.removeFor(r.groupId, r.id).catch(() => {});
+        go(`#/calendar/${encodeURIComponent(r.groupId)}`);
+        break;
+      }
+    }
+  };
+}
+
 // ---------- Copia de seguridad (.json) e importación ----------
 
 function download(blob, name) {
@@ -2984,6 +3363,7 @@ function sanitizeGig(g) {
     id: validId(g.id),
     name: String(g.name || 'Bolo'),
     date: /^\d{4}-\d{2}-\d{2}$/.test(g.date) ? g.date : '',
+    ...(TIME_RE.test(g.time || '') ? { time: g.time } : {}),
     place: String(g.place || ''),
     items: (Array.isArray(g.items) ? g.items : []).flatMap((it) => {
       if (it?.type === 'book' && typeof it.bookId === 'string') {
@@ -3017,7 +3397,7 @@ function sanitizeGroup(g) {
   };
 }
 
-const SANITIZE = { songs: sanitizeSong, books: sanitizeBook, gigs: sanitizeGig, groups: sanitizeGroup };
+const SANITIZE = { songs: sanitizeSong, books: sanitizeBook, gigs: sanitizeGig, groups: sanitizeGroup, rehearsals: (r) => sanitizeRehearsal(r) };
 const COUNT_WORDS = { songs: ['canción', 'canciones'], books: ['cancionero', 'cancioneros'], gigs: ['bolo', 'bolos'], groups: ['grupo', 'grupos'] };
 const countText = (counts) =>
   COLLECTIONS.filter((c) => counts[c]).map((c) => plural(counts[c], ...COUNT_WORDS[c])).join(', ') || 'nada';
@@ -4817,6 +5197,8 @@ function route() {
     if (!gig) return go('#/gigs');
     showContinuous(gigSeq(gig), Number(sid) || 1);
   } else if (view === 'gig' && id) showGig(id);
+  else if (view === 'calendar') showCalendar(id || null);
+  else if (view === 'rehearsal' && id) showRehearsal(id);
   else if (view === 'edit' && id && sub === 'gig') {
     const gig = findGig(sid);
     showEditor(id, gig ? { back: `${gigHref(gig)}/play/${extra}`, exit: gigHref(gig) } : null);

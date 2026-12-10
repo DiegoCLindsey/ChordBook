@@ -185,6 +185,33 @@ export function firebaseProvider() {
     },
   };
 
+  /** Respuestas a los ensayos propuestos: chordbook_groups/{id}/votes/{ensayo}__{quién} = { rid, voter, answers }. */
+  const votesOf = (gid) => db().collection('chordbook_groups').doc(gid).collection('votes');
+  const votes = {
+    watch(gid, cb) {
+      let stop = null;
+      let stopped = false;
+      prepare().then((ok) => {
+        if (!ok || stopped) return;
+        stop = votesOf(gid).onSnapshot((snap) => cb(snap.docs.map((d) => d.data())), (e) => cb(null, e));
+      }).catch((e) => cb(null, e));
+      return () => { stopped = true; stop?.(); };
+    },
+    async set(gid, rid, voter, answers) {
+      await votesOf(gid).doc(`${rid}__${voter}`).set({ rid, voter, answers, at: firebase.firestore.FieldValue.serverTimestamp() });
+    },
+    /** Al borrar un ensayo (o el grupo), sus respuestas. */
+    async removeFor(gid, rid = null) {
+      const snap = await votesOf(gid).get();
+      const docs = snap.docs.filter((d) => !rid || d.data().rid === rid);
+      for (let i = 0; i < docs.length; i += 400) {
+        const batch = db().batch();
+        docs.slice(i, i + 400).forEach((d) => batch.delete(votesOf(gid).doc(d.id)));
+        await batch.commit();
+      }
+    },
+  };
+
   return {
     id: 'firebase',
     name: 'Google (ChordBook)',
@@ -198,6 +225,7 @@ export function firebaseProvider() {
     admin,
     groups,
     items,
+    votes,
     isConnected: () => !!user,
 
     async connect() {

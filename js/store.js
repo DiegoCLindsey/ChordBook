@@ -18,6 +18,8 @@ export function load() {
     gigs: Array.isArray(data.gigs) ? data.gigs : [],
     // Grupos: { id, name, members: [{ id, name, roles }] } (ver roles.js). Los bolos llevan groupId.
     groups: Array.isArray(data.groups) ? data.groups : [],
+    // Ensayos de los grupos online (ver calendar.js): solo viven en la nube, aquí la copia.
+    rehearsals: Array.isArray(data.rehearsals) ? data.rehearsals : [],
     // Borrados recientes { id: cuándo }, para que la sincronización no los resucite.
     deleted: data.deleted && typeof data.deleted === 'object' ? data.deleted : {},
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
