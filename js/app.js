@@ -82,11 +82,21 @@ function persistLocal() {
 
 /** Guarda un cambio en los datos: marca como modificados los objetos dados y lo sube a la nube. */
 function save(...touched) {
+  // Lo de un grupo online sin permiso de edición no se guarda: vuelve a como está en la nube.
+  const blocked = touched.filter((o) => o?.sharedIn && !canEditIn(o.sharedIn));
+  blocked.forEach(revertShared);
+  const ok = touched.filter((o) => o && !blocked.includes(o));
   const now = Date.now();
-  for (const o of touched) if (o) o.updatedAt = now;
+  for (const o of ok) o.updatedAt = now;
+  const moved = moveIntoGroups(ok);
   persistLocal();
   cloud.changed();
-  for (const o of touched) if (o?.shared) pushShared(o);
+  for (const o of ok) if (o.shared) pushShared(o); else if (o.sharedIn && !moved.has(o)) pushItem(o);
+  for (const o of moved) pushItem(o);
+  if (blocked.length) {
+    toast(`No tienes permiso de edición en «${findGroup(blocked[0].sharedIn)?.name || 'el grupo'}»: no se ha guardado.`);
+    refreshView?.();
+  }
 }
 
 /** Recuerda el borrado para que la sincronización no lo resucite desde otro dispositivo. */
@@ -108,10 +118,11 @@ function applyLibrary(lib) {
       return Object.assign(cur, it);
     });
   };
-  const shared = state.groups.filter((g) => g.shared);
-  const sharedIds = new Set(shared.map((g) => g.id));
+  // Lo online (grupos y lo que hay en ellos) no viene de la copia personal: se conserva.
   for (const c of COLLECTIONS) {
-    state[c] = reuse(state[c] || [], c === 'groups' ? [...(lib.groups || []).filter((g) => !sharedIds.has(g.id)), ...shared] : lib[c] || []);
+    const keep = (state[c] || []).filter(isOnline);
+    const ids = new Set(keep.map((x) => x.id));
+    state[c] = reuse(state[c] || [], [...(lib[c] || []).filter((x) => !ids.has(x.id)), ...keep]);
   }
   state.deleted = lib.deleted;
   fixGroups();
@@ -143,7 +154,7 @@ kv.onExternalChange((keys) => {
 
 const cloud = createCloud({
   // Los grupos online no van en la copia personal: viven en Firestore (ver watchShared).
-  read: () => { const lib = libraryOf(state); return { ...lib, groups: lib.groups.filter((g) => !g.shared) }; },
+  read: () => { const lib = libraryOf(state); return { ...lib, ...Object.fromEntries(COLLECTIONS.map((c) => [c, lib[c].filter((x) => !isOnline(x))])) }; },
   apply: applyLibrary,
   // La primera vez, si la nube ya tiene canciones, no se sube la de ejemplo sin tocar.
   firstSyncFilter: (local, remote) =>
@@ -1649,6 +1660,7 @@ const syncNote = () =>
 const names = (list) => list.map((x) => `«${esc(x.name)}»`).join(', ');
 
 async function deleteSong(song) {
+  if (noEdit(song)) return false;
   const inBooks = state.books.filter((b) => b.entries.some((e) => e.songId === song.id));
   const inGigs = state.gigs.filter((g) => g.items.some((it) => it.type === 'song' && it.songId === song.id));
   const where = [
@@ -1665,6 +1677,7 @@ async function deleteSong(song) {
   if (!ok) return false;
   state.songs = state.songs.filter((s) => s.id !== song.id);
   markDeleted(song.id);
+  if (song.sharedIn) removeItem(song);
   inBooks.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== song.id)));
   inGigs.forEach((g) => (g.items = g.items.filter((it) => !(it.type === 'song' && it.songId === song.id))));
   save(...inBooks, ...inGigs);
@@ -1674,6 +1687,7 @@ async function deleteSong(song) {
 
 /** Pide confirmación y elimina el cancionero (las canciones se quedan). Devuelve si se borró. */
 async function deleteBook(book) {
+  if (noEdit(book)) return false;
   const n = bookSongs(book).length;
   const inGigs = state.gigs.filter((g) => g.items.some((it) => it.type === 'book' && it.bookId === book.id));
   const ok = await confirmDialog({
@@ -1687,6 +1701,7 @@ async function deleteBook(book) {
   if (!ok) return false;
   state.books = state.books.filter((x) => x !== book);
   markDeleted(book.id);
+  if (book.sharedIn) removeItem(book);
   inGigs.forEach((g) => (g.items = g.items.filter((it) => !(it.type === 'book' && it.bookId === book.id))));
   save(...inGigs);
   toast(`Cancionero «${book.name}» eliminado`);
@@ -1695,6 +1710,7 @@ async function deleteBook(book) {
 
 /** Pide confirmación y elimina el bolo (sus canciones y cancioneros se quedan). */
 async function deleteGig(gig) {
+  if (noEdit(gig)) return false;
   const ok = await confirmDialog({
     title: `¿Eliminar el bolo «${gig.name}»?`,
     message: `<p>Se perderán su repertorio y los tonos y secciones propios de sus canciones sueltas.</p>
@@ -1705,6 +1721,7 @@ async function deleteGig(gig) {
   if (!ok) return false;
   state.gigs = state.gigs.filter((x) => x !== gig);
   markDeleted(gig.id);
+  if (gig.sharedIn) removeItem(gig);
   save();
   toast(`Bolo «${gig.name}» eliminado`);
   return true;
@@ -1847,6 +1864,9 @@ function showHome(tab) {
 }
 
 /** toneAttrs: en un cancionero o bolo, el tono es un botón (data-act="tone" más estos atributos) para cambiarlo. */
+/** Marca de lo que está en un grupo online. */
+const groupBadge = (x) => (x.sharedIn ? ` <span class="badge">${esc(findGroup(x.sharedIn)?.name || 'grupo')}</span>` : '');
+
 function songItem(s, href, extra = '', offset = s.viewTranspose || 0, overrides = undefined, toneAttrs = null) {
   const ctx = ctxFor(s.lines, offset, true, s.key);
   const label = ctx.hasKey ? keyLabel(ctx) : offText(offset);
@@ -1858,7 +1878,7 @@ function songItem(s, href, extra = '', offset = s.viewTranspose || 0, overrides 
     ? `<button class="key-chip key-btn${ctx.hasKey ? '' : ' plain'}"${style} data-act="tone" ${toneAttrs} aria-label="Tono de «${esc(s.title)}»: ${esc(label)}${offset ? ` (${esc(offText(offset))})` : ''}. Cambiar">${esc(label)}${ctx.hasKey && offset ? `<small>${esc(offText(offset))}</small>` : ''}</button>`
     : '';
   return `<li><a class="item${toneAttrs ? ' has-tone' : ''}" href="${href}">
-    <div class="song-meta"><div class="song-title">${esc(s.title)}</div>${s.artist || extra || dur ? `<div class="song-artist">${dur}${esc(s.artist || '')}${extra}</div>` : ''}</div>
+    <div class="song-meta"><div class="song-title">${esc(s.title)}${groupBadge(s)}</div>${s.artist || extra || dur ? `<div class="song-artist">${dur}${esc(s.artist || '')}${extra}</div>` : ''}</div>
     ${key}</a>${btn}</li>`;
 }
 
@@ -1866,7 +1886,7 @@ function bookItem(b) {
   const n = bookSongs(b).length;
   return `<li><a class="item" href="#/book/${encodeURIComponent(b.id)}">
     <span class="book-icon">${ICON.book}</span>
-    <div class="song-meta"><div class="song-title">${esc(b.name)}</div><div class="song-artist">${plural(n, 'canción', 'canciones')}</div></div>
+    <div class="song-meta"><div class="song-title">${esc(b.name)}${groupBadge(b)}</div><div class="song-artist">${plural(n, 'canción', 'canciones')}</div></div>
     <span class="chev-r">${ICON.next}</span></a></li>`;
 }
 
@@ -1961,6 +1981,7 @@ function showBook(id) {
         break;
       case 'bookgroup': {
         menu.open = false;
+        if (book.sharedIn) { toast(`Está en el grupo online «${findGroup(book.sharedIn)?.name || ''}»`); break; }
         const cur = book.groupId || '';
         choiceDialog({
           title: 'Grupo del cancionero',
@@ -2095,13 +2116,13 @@ const gigFields = (g = {}) => [
   { name: 'name', label: 'Nombre', value: g.name, required: true, placeholder: 'Fiestas de San Juan' },
   { name: 'date', label: 'Fecha', type: 'date', value: g.date },
   { name: 'place', label: 'Lugar', value: g.place, placeholder: 'Opcional' },
-  ...(state.groups.length || findGroup(g.groupId)
+  ...(!g.sharedIn && (state.groups.length || findGroup(g.groupId))
     ? [{ name: 'groupId', label: 'Grupo', type: 'select', value: findGroup(g.groupId) ? g.groupId : '',
         options: [{ value: '', label: 'Sin grupo' }, ...[...state.groups].sort(byName).map((x) => ({ value: x.id, label: x.name }))] }]
     : []),
 ];
 /** Grupo y del bolo, sin dejar la clave si no tiene. */
-const setGigGroup = (gig, groupId) => { if (groupId) gig.groupId = groupId; else delete gig.groupId; };
+const setGigGroup = (gig, groupId) => { if (gig.sharedIn) return; if (groupId) gig.groupId = groupId; else delete gig.groupId; };
 
 /** Para un bolo nuevo, el grupo del último bolo creado (o el único que haya). */
 function defaultGroupId() {
@@ -2387,6 +2408,7 @@ function watchShared() {
       persistLocal();
       refreshView?.();
     }
+    watchItems();
   }
 }
 
@@ -2401,7 +2423,135 @@ function applyShared(list) {
     if (cur) { for (const k of Object.keys(cur)) delete cur[k]; next.push(Object.assign(cur, it)); } else next.push(it);
   }
   state.groups = next;
+  watchItems();
   if (JSON.stringify(state.groups.filter((g) => g.shared)) === was) return;
+  persistLocal();
+  refreshView?.();
+}
+
+/** Grupo online o algo que está en uno: vive en Firestore, no en la copia personal. */
+function isOnline(x) { return !!(x?.shared || x?.sharedIn); }
+/** ¿Puedo crear, cambiar y borrar lo de ese grupo online? */
+function canEditIn(gid) {
+  const m = myMember(findGroup(gid));
+  return !!(m && (m.edit || m.admin));
+}
+const kindOf = (x) => ['songs', 'books', 'gigs'].find((c) => state[c].includes(x)) || null;
+
+// Lo último que dijo la nube de cada cosa de un grupo (para deshacer lo que no se puede guardar).
+const sharedCache = new Map();
+function revertShared(x) {
+  const json = sharedCache.get(x.id);
+  if (!json) return;
+  for (const k of Object.keys(x)) delete x[k];
+  Object.assign(x, JSON.parse(json), { sharedIn: x.sharedIn ?? JSON.parse(json).sharedIn });
+}
+
+/** Lo que va con algo al moverlo a un grupo: las canciones de un cancionero; los cancioneros y canciones de un bolo. */
+function withContents(x, c, out = new Map()) {
+  if (!x || out.has(x.id)) return out;
+  out.set(x.id, { x, c });
+  if (c === 'books') for (const e of x.entries) withContents(findSong(e.songId), 'songs', out);
+  if (c === 'gigs') for (const it of x.items) it.type === 'book' ? withContents(findBook(it.bookId), 'books', out) : withContents(findSong(it.songId), 'songs', out);
+  return out;
+}
+
+/**
+ * Un cancionero o bolo de un grupo online es del grupo, con todo lo que lleva: lo que aún sea
+ * personal se mueve allí (si puedo editar en él). Devuelve lo movido.
+ */
+function moveIntoGroups(touched) {
+  const moved = new Set();
+  let other = 0;
+  for (const o of touched) {
+    const c = kindOf(o);
+    if (c !== 'books' && c !== 'gigs') continue;
+    const gid = o.sharedIn || (findGroup(o.groupId)?.shared ? o.groupId : null);
+    if (!gid || !canEditIn(gid)) continue;
+    for (const { x } of withContents(o, c).values()) {
+      if (x.sharedIn === gid) continue;
+      if (x.sharedIn) { other++; continue; } // ya está en otro grupo online
+      x.sharedIn = gid;
+      delete x.demo;
+      state.deleted[x.id] = Date.now(); // fuera de la copia personal
+      moved.add(x);
+    }
+  }
+  if (moved.size) {
+    const g = findGroup([...moved][0].sharedIn);
+    const n = [...moved].filter((x) => kindOf(x) === 'songs').length;
+    toast(`Movido a «${g?.name}»${n ? ` (con ${plural(n, 'canción', 'canciones')})` : ''}: lo ven sus integrantes.${other ? ` ${other} ya estaba${other === 1 ? '' : 'n'} en otro grupo.` : ''}`);
+  }
+  return moved;
+}
+
+async function pushItem(x) {
+  const c = kindOf(x);
+  if (!c || !x.sharedIn) return;
+  const { sharedIn, ...data } = x;
+  try {
+    await providers.firebase.items.save(sharedIn, c, data);
+  } catch (e) {
+    if (e?.code === 'permission-denied') { revertShared(x); persistLocal(); refreshView?.(); }
+    toast(e?.code === 'permission-denied' ? 'No tienes permiso de edición en ese grupo.' : `No se pudo guardar en el grupo: ${e?.message || e}`);
+  }
+}
+
+/** Borrar algo de un grupo online (si se puede). */
+async function removeItem(x) {
+  try { await providers.firebase.items.remove(x.sharedIn, x.id); } catch (e) { toast(`No se pudo borrar del grupo: ${e?.message || e}`); }
+}
+const noEdit = (x) => {
+  if (!x?.sharedIn || canEditIn(x.sharedIn)) return false;
+  toast(`Solo puedes ver lo de «${findGroup(x.sharedIn)?.name || 'el grupo'}»: no tienes permiso de edición.`);
+  return true;
+};
+
+// Escucha lo que hay en cada grupo online (canciones, cancioneros, bolos).
+const itemWatchers = new Map(); // gid → parar
+function watchItems() {
+  const gids = new Set(state.groups.filter((g) => g.shared).map((g) => g.id));
+  for (const [gid, stop] of itemWatchers) {
+    if (gids.has(gid)) continue;
+    stop();
+    itemWatchers.delete(gid);
+  }
+  for (const gid of gids) {
+    if (itemWatchers.has(gid) || !stopShared) continue;
+    itemWatchers.set(gid, providers.firebase.items.watch(gid, (list) => { if (list) applyItems(gid, list); }));
+  }
+  // Lo de grupos de los que ya no soy (o al desconectar) se quita del dispositivo.
+  let gone = false;
+  for (const c of ['songs', 'books', 'gigs']) {
+    const keep = state[c].filter((x) => !x.sharedIn || gids.has(x.sharedIn));
+    if (keep.length !== state[c].length) { state[c] = keep; gone = true; }
+  }
+  if (gone) { persistLocal(); refreshView?.(); }
+}
+
+function applyItems(gid, docs) {
+  const mine = (c) => state[c].filter((x) => x.sharedIn === gid);
+  const before = JSON.stringify(['songs', 'books', 'gigs'].map(mine));
+  const incoming = { songs: [], books: [], gigs: [] };
+  for (const d of docs) {
+    if (!incoming[d.kind]) continue;
+    try {
+      const x = { ...SANITIZE[d.kind](JSON.parse(d.json)), sharedIn: gid };
+      sharedCache.set(x.id, JSON.stringify(x));
+      incoming[d.kind].push(x);
+    } catch { /* documento roto: se ignora */ }
+  }
+  for (const c of ['songs', 'books', 'gigs']) {
+    const ids = new Set(incoming[c].map((x) => x.id));
+    const byId = new Map(state[c].map((x) => [x.id, x]));
+    const next = state[c].filter((x) => x.sharedIn !== gid && !ids.has(x.id));
+    for (const it of incoming[c]) {
+      const cur = byId.get(it.id);
+      if (cur) { for (const k of Object.keys(cur)) delete cur[k]; next.push(Object.assign(cur, it)); } else next.push(it);
+    }
+    state[c] = next;
+  }
+  if (JSON.stringify(['songs', 'books', 'gigs'].map(mine)) === before) return;
   persistLocal();
   refreshView?.();
 }
@@ -2458,14 +2608,15 @@ async function shareGroup(group) {
   const mine = state.settings.me?.[group.id];
   const v = await formDialog({
     title: `Pasar «${group.name}» a online`,
-    fields: group.members.map((m) => ({ name: `e_${m.id}`, label: `Correo de ${m.name}`, type: 'email', required: true, value: m.id === mine ? myEmail() : m.email || '', placeholder: 'correo@gmail.com' })),
+    fields: group.members.map((m) => ({ name: `e_${m.id}`, label: `Correo de ${m.name}`, type: 'email', value: m.id === mine ? myEmail() : m.email || '', placeholder: 'En blanco: se pone luego' })),
     submitLabel: 'Pasar a online',
   });
   if (!v) return;
   const emails = group.members.map((m) => String(v[`e_${m.id}`] || '').trim().toLowerCase());
-  if (emails.some((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) return toast('Falta algún correo o no es válido.');
-  if (new Set(emails).size !== emails.length) return toast('Hay correos repetidos.');
-  group.members.forEach((m, i) => { m.email = emails[i]; delete m.admin; delete m.edit; });
+  if (emails.some((e) => e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) return toast('Algún correo no es válido.');
+  const given = emails.filter(Boolean);
+  if (new Set(given).size !== given.length) return toast('Hay correos repetidos.');
+  group.members.forEach((m, i) => { if (emails[i]) m.email = emails[i]; else delete m.email; delete m.admin; delete m.edit; });
   let me = group.members.find((m) => m.email === myEmail());
   if (!me) group.members.push((me = { id: uid(), name: myEmail().split('@')[0], roles: [], email: myEmail() }));
   Object.assign(me, { admin: true, edit: true });
@@ -2474,7 +2625,10 @@ async function shareGroup(group) {
   markDeleted(group.id); // fuera de la copia personal
   save(group);
   toast(`«${group.name}» ya es online`);
-  ensureAccess(group, emails);
+  ensureAccess(group, given);
+  // Sus bolos y cancioneros (con sus canciones) pasan al grupo.
+  const mineToo = [...state.gigs, ...state.books].filter((x) => x.groupId === group.id && !x.sharedIn);
+  if (mineToo.length) save(...mineToo);
 }
 
 async function deleteGroup(group) {
@@ -2484,12 +2638,15 @@ async function deleteGroup(group) {
   const ok = await confirmDialog({
     title: `¿Eliminar el grupo «${group.name}»?`,
     message: `${group.shared ? '<p>Es un grupo online: <strong>desaparece para todos sus integrantes</strong>.</p>' : ''}<p>Se perderán sus integrantes, instrumentos y el reparto de voces de sus canciones.${theirs ? ` Sus ${theirs} <strong>no</strong> se borran: se quedan sin grupo.` : ''}</p>
-      <p>Las canciones no se tocan.</p>${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
+      <p>${group.shared ? 'También se borran sus canciones, cancioneros y bolos online.' : 'Las canciones no se tocan.'}</p>${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
     confirmLabel: 'Eliminar grupo',
   });
   if (!ok) return false;
   if (group.shared) {
-    try { await providers.firebase.groups.remove(group.id); } catch (e) { toast(`No se pudo eliminar: ${e?.message || e}`); return false; }
+    try {
+      await providers.firebase.items.removeAll(group.id);
+      await providers.firebase.groups.remove(group.id);
+    } catch (e) { toast(`No se pudo eliminar: ${e?.message || e}`); return false; }
   }
   state.groups = state.groups.filter((x) => x !== group);
   markDeleted(group.id);
@@ -2521,10 +2678,10 @@ function memberDialog(group, member = null) {
         <label class="form-field"><span>Su voz habitual</span><select name="voice">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${(member?.voice || 0) === n ? ' selected' : ''}>${n ? esc(voiceName(n)) : 'Ninguna'}</option>`).join('')}</select></label>
         <p class="muted small">La que canta en las canciones si no se dice otra cosa (Voz 1, Voz 2… de cada canción).</p>
         ${online ? `
-        <label class="form-field"><span>Correo de su cuenta de Google</span><input type="email" name="email" value="${esc(member?.email || '')}" required autocomplete="off" placeholder="correo@gmail.com"></label>
+        <label class="form-field"><span>Correo de su cuenta de Google</span><input type="email" name="email" value="${esc(member?.email || '')}" autocomplete="off" placeholder="En blanco: no ve el grupo"></label>
         <label class="check-row"><input type="checkbox" name="edit"${member?.edit || member?.admin ? ' checked' : ''}><span>Puede editar (crear, cambiar y borrar lo del grupo)</span></label>
         <label class="check-row"><input type="checkbox" name="admin"${member?.admin ? ' checked' : ''}><span>Admin del grupo (gestiona integrantes y permisos)</span></label>
-        <p class="muted small">Verá el grupo al entrar en ChordBook con esa cuenta. Si aún no tiene acceso, se pide a un administrador.</p>`
+        <p class="muted small">Verá el grupo al entrar en ChordBook con esa cuenta (sin correo, no lo ve). Si aún no tiene acceso, se pide a un administrador.</p>`
         : `<label class="check-row"><input type="checkbox" name="me"${isMe ? ' checked' : ''}><span>Soy yo (en este dispositivo veo las canciones como este integrante)</span></label>`}
         <div class="confirm-actions${member ? ' with-del' : ''}">
           ${member ? '<button class="btn danger-text" type="button" data-r="del">Quitar</button>' : ''}
@@ -2611,7 +2768,7 @@ function showGroup(id) {
       ? group.members.map((m) => {
         const body = `<span class="book-icon">${ICON.person}</span>
           <div class="song-meta"><div class="song-title">${esc(m.name)}${m.id === me ? ' <span class="badge">yo</span>' : ''}${perm(m)}</div>
-            ${group.shared && m.email ? `<div class="song-artist">${esc(m.email)}</div>` : ''}
+            ${group.shared ? `<div class="song-artist">${m.email ? esc(m.email) : 'Sin correo: no ve el grupo'}</div>` : ''}
             <div class="role-chips">${roleChips(group, m.roles) || '<span class="muted">Sin rol</span>'}${m.voice ? voiceChip(m.voice) : ''}</div></div>`;
         return can
           ? `<li><button class="item" data-act="member" data-id="${esc(m.id)}">${body}<span class="chev-r">${ICON.edit}</span></button></li>`
@@ -2631,10 +2788,12 @@ function showGroup(id) {
     else if (state.settings.me?.[group.id] === m.id) { state.settings.me = { ...state.settings.me }; delete state.settings.me[group.id]; }
   };
   // Correo y permisos de un integrante de un grupo online (admin implica editar).
-  const online = (v) => (group.shared ? { email: v.email, ...(v.admin ? { admin: true, edit: true } : v.edit ? { edit: true } : {}) } : {});
+  const online = (v) => (group.shared ? { ...(v.email ? { email: v.email } : {}), ...(v.admin ? { admin: true, edit: true } : v.edit ? { edit: true } : {}) } : {});
   const okMember = (m, v) => {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email || '')) { toast('Ese correo no parece válido.'); return false; }
-    if (group.members.some((x) => x !== m && x.email === v.email)) { toast('Ese correo ya está en el grupo.'); return false; }
+    if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) { toast('Ese correo no parece válido.'); return false; }
+    if (v.email && group.members.some((x) => x !== m && x.email === v.email)) { toast('Ese correo ya está en el grupo.'); return false; }
+    if (!v.email && (v.admin || v.edit)) { toast('Para editar o ser admin hace falta su correo.'); return false; }
+    if (m && m.email === myEmail() && v.email !== myEmail()) { toast('No puedes cambiar tu propio correo: te quedarías fuera.'); return false; }
     if (m?.admin && !v.admin && !group.members.some((x) => x !== m && x.admin)) { toast('El grupo necesita al menos un admin.'); return false; }
     return true;
   };
@@ -2692,7 +2851,7 @@ function showGroup(id) {
         apply(m, v);
         save(group);
         draw();
-        if (group.shared) ensureAccess(group, [m.email]);
+        if (group.shared && m.email) ensureAccess(group, [m.email]);
         break;
       }
       case 'member': {
@@ -3901,6 +4060,7 @@ function guessTitle(lines) {
 function showEditor(id, from = null) {
   const existing = id ? findSong(id) : null;
   if (id && !existing) return go('#/');
+  if (noEdit(existing)) return go(from?.back || songHref(existing.id));
   const draft = existing
     ? structuredClone(existing)
     : { id: null, title: '', artist: '', lines: [], viewTranspose: 0 };

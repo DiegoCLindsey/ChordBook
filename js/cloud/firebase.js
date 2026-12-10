@@ -155,6 +155,36 @@ export function firebaseProvider() {
     },
   };
 
+  /** Lo que hay en cada grupo online: chordbook_groups/{id}/items/{id} = { kind, json, by, updatedAt }. */
+  const itemsOf = (gid) => db().collection('chordbook_groups').doc(gid).collection('items');
+  const items = {
+    /** cb(lista de { id, kind, json }) cada vez que cambia; cb(null, error) si falla. Devuelve cómo parar. */
+    watch(gid, cb) {
+      let stop = null;
+      let stopped = false;
+      prepare().then((ok) => {
+        if (!ok || stopped) return;
+        stop = itemsOf(gid).onSnapshot((snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), (e) => cb(null, e));
+      }).catch((e) => cb(null, e));
+      return () => { stopped = true; stop?.(); };
+    },
+    async save(gid, kind, data) {
+      await itemsOf(gid).doc(data.id).set({ kind, json: JSON.stringify(data), by: me(), updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    },
+    async remove(gid, id) {
+      await itemsOf(gid).doc(id).delete();
+    },
+    /** Antes de borrar un grupo, lo de dentro (Firestore no lo borra solo). */
+    async removeAll(gid) {
+      const snap = await itemsOf(gid).get();
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = db().batch();
+        snap.docs.slice(i, i + 400).forEach((d) => batch.delete(itemsOf(gid).doc(d.id)));
+        await batch.commit();
+      }
+    },
+  };
+
   return {
     id: 'firebase',
     name: 'Google (ChordBook)',
@@ -167,6 +197,7 @@ export function firebaseProvider() {
     checkAccess,
     admin,
     groups,
+    items,
     isConnected: () => !!user,
 
     async connect() {

@@ -12,6 +12,8 @@
 //   chordbook_groups/{id}      grupos online: { name, roles, members: [{ id, name, roles, email,
 //                              admin?, edit? }], ..., emails, editors, admins } (las tres listas,
 //                              de correos en minúsculas, salen de members: para las reglas)
+//   chordbook_groups/{id}/items/{id}  canciones, cancioneros y bolos del grupo:
+//                              { kind: songs|books|gigs, json, by, updatedAt }
 
 rules_version = '2';
 service cloud.firestore {
@@ -70,6 +72,17 @@ service cloud.firestore {
       allow update: if hasAccess() && myEmail() in resource.data.admins
         && validGroup(request.resource.data);
       allow delete: if hasAccess() && myEmail() in resource.data.admins;
+
+      // Lo del grupo: lo ven sus integrantes; lo crean, cambian y borran quienes tienen permiso de edición.
+      match /items/{iid} {
+        allow read: if hasAccess() && myEmail() in groupData(gid).emails;
+        allow delete: if hasAccess() && myEmail() in groupData(gid).editors;
+        allow create, update: if hasAccess() && myEmail() in groupData(gid).editors
+          && request.resource.data.keys().hasOnly(['kind', 'json', 'by', 'updatedAt'])
+          && request.resource.data.kind in ['songs', 'books', 'gigs']
+          && request.resource.data.json is string && request.resource.data.json.size() < 900000
+          && request.resource.data.by == myEmail();
+      }
     }
 
     // Biblioteca de cada cuenta: solo la propia y con acceso.
