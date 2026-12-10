@@ -10,6 +10,7 @@ import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
+import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
 import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
@@ -1327,14 +1328,14 @@ function renderSheet(lines, ctx, collapsed, view = {}) {
       const hidden = sectionHidden(g, view.overrides);
       if (hidden && !view.editing) return '';
       const body = renderLines(g.lines, ctx, role.chords, view.hl);
-      if (g.label == null) return `<div class="sec-body">${body}</div>`;
+      if (g.label == null) return `<div class="sec-body" data-gi="${gi}">${body}</div>`;
       const c = collapsed.has(gi);
       const vis = view.editing
         ? `<button class="icon-btn sm sec-vis" data-act="secvis" data-key="${esc(g.key)}" aria-pressed="${hidden}"
              aria-label="${hidden ? 'Mostrar' : 'Ocultar'} «${esc(g.label)}» en este cancionero">${hidden ? ICON.eyeOff : ICON.eye}</button>`
         : '';
       const pause = g.pause ? `<span class="sec-badge pause" title="Instrumental: el teleprompter se para ${formatDuration(g.pause)}">${ICON.pause}${formatDuration(g.pause)}</span>` : '';
-      return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}${g.pause ? ' instr' : ''}" data-sec="${gi}"${g.pause ? ` data-pause="${g.pause}"` : ''}>
+      return `<section class="sec${c ? ' collapsed' : ''}${hidden ? ' sec-off' : ''}${g.pause ? ' instr' : ''}" data-sec="${gi}" data-gi="${gi}"${g.pause ? ` data-pause="${g.pause}"` : ''}>
         <div class="sec-head"><button class="sec-h" data-act="sec" aria-expanded="${!c}"><span class="chev">${ICON.chevron}</span><span>${esc(g.label)}</span>${pause}${hidden ? '<span class="sec-badge">oculta</span>' : ''}</button>${vis}</div>
         <div class="sec-body">${body}</div></section>`;
     })
@@ -1679,7 +1680,7 @@ async function deleteSong(song) {
   if (!ok) return false;
   state.songs = state.songs.filter((s) => s.id !== song.id);
   markDeleted(song.id);
-  if (song.sharedIn) removeItem(song);
+  if (song.sharedIn) removeItem(song, 'songs');
   inBooks.forEach((b) => (b.entries = b.entries.filter((e) => e.songId !== song.id)));
   inGigs.forEach((g) => (g.items = g.items.filter((it) => !(it.type === 'song' && it.songId === song.id))));
   save(...inBooks, ...inGigs);
@@ -1703,7 +1704,7 @@ async function deleteBook(book) {
   if (!ok) return false;
   state.books = state.books.filter((x) => x !== book);
   markDeleted(book.id);
-  if (book.sharedIn) removeItem(book);
+  if (book.sharedIn) removeItem(book, 'books');
   inGigs.forEach((g) => (g.items = g.items.filter((it) => !(it.type === 'book' && it.bookId === book.id))));
   save(...inGigs);
   toast(`Cancionero «${book.name}» eliminado`);
@@ -1723,7 +1724,7 @@ async function deleteGig(gig) {
   if (!ok) return false;
   state.gigs = state.gigs.filter((x) => x !== gig);
   markDeleted(gig.id);
-  if (gig.sharedIn) removeItem(gig);
+  if (gig.sharedIn) removeItem(gig, 'gigs');
   save();
   toast(`Bolo «${gig.name}» eliminado`);
   return true;
@@ -1751,6 +1752,7 @@ function showHome(tab) {
           <button data-act="export">Exportar copia (.json)</button>
           <button data-act="tuner">Afinador</button>
           <a href="#/admin" data-admin hidden>Administración</a>
+          <button data-act="joinsession">Unirse a una sesión</button>
           <button data-act="bigui" role="menuitemcheckbox" aria-checked="${bigOn()}">Interfaz grande</button>
           <button data-act="install" hidden>Instalar app</button>
         </div>
@@ -1843,6 +1845,7 @@ function showHome(tab) {
     else if (act === 'notation') { toggleNotation(); draw(); }
     else if (act === 'export') { menu.open = false; exportBackup(); }
     else if (act === 'tuner') { menu.open = false; openTuner(); }
+    else if (act === 'joinsession') { menu.open = false; joinSessionDialog(); }
     else if (act === 'bigui') { menu.open = false; setBig(!bigOn()); b.setAttribute('aria-checked', String(bigOn())); }
     else if (act === 'install') { menu.open = false; offerInstall(); }
     else if (act === 'import') { menu.open = false; file.click(); }
@@ -1914,6 +1917,7 @@ function showBook(id) {
         <div class="menu-pop">
           <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!book.transitions}">Sugerir pasillos</button>
           <button data-act="bookgroup">Grupo…</button>
+          <button data-act="session">Modo sesión (teleprompter compartido)</button>
           <button data-act="rename">Renombrar cancionero</button>
           <button data-act="delbook" class="danger-text">Eliminar cancionero</button>
         </div>
@@ -2037,6 +2041,10 @@ function showBook(id) {
         if (name) { book.name = name; save(book); draw(); }
         break;
       }
+      case 'session':
+        menu.open = false;
+        startSession(bookSeq(book));
+        break;
       case 'delbook':
         menu.open = false;
         deleteBook(book).then((ok) => ok && go('#/books'));
@@ -2164,6 +2172,7 @@ function showGig(id) {
         <div class="menu-pop">
           <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!gig.transitions}">Sugerir pasillos</button>
           <button data-act="tuner">Afinador</button>
+          <button data-act="session">Modo sesión (teleprompter compartido)</button>
           <button data-act="editgig">Nombre, fecha, lugar y grupo</button>
           <button data-act="delgig" class="danger-text">Eliminar bolo</button>
         </div>
@@ -2311,6 +2320,10 @@ function showGig(id) {
         }
         break;
       }
+      case 'session':
+        menu.open = false;
+        startSession(gigSeq(gig));
+        break;
       case 'delgig':
         menu.open = false;
         deleteGig(gig).then((ok) => ok && go('#/gigs'));
@@ -2450,6 +2463,8 @@ const kindOf = (x) => ITEM_KINDS.find((c) => state[c].includes(x)) || null;
 
 // Lo último que dijo la nube de cada cosa de un grupo (para deshacer lo que no se puede guardar).
 const sharedCache = new Map();
+// Lo que hay guardado de los grupos es lo último que llegó de la nube.
+for (const c of ['songs', 'books', 'gigs', 'rehearsals']) for (const x of state[c] || []) if (x.sharedIn) sharedCache.set(x.id, JSON.stringify(x));
 function revertShared(x) {
   const json = sharedCache.get(x.id);
   if (!json) return;
@@ -2501,6 +2516,7 @@ async function pushItem(x) {
   const { sharedIn, ...data } = x;
   try {
     await providers.firebase.items.save(sharedIn, c, data);
+    sharedCache.set(x.id, JSON.stringify(x));
   } catch (e) {
     if (e?.code === 'permission-denied') { revertShared(x); persistLocal(); refreshView?.(); }
     toast(e?.code === 'permission-denied' ? 'No tienes permiso de edición en ese grupo.' : `No se pudo guardar en el grupo: ${e?.message || e}`);
@@ -2508,8 +2524,8 @@ async function pushItem(x) {
 }
 
 /** Borrar algo de un grupo online (si se puede). */
-async function removeItem(x) {
-  try { await providers.firebase.items.remove(x.sharedIn, x.id); } catch (e) { toast(`No se pudo borrar del grupo: ${e?.message || e}`); }
+async function removeItem(x, kind) {
+  try { await providers.firebase.items.remove(x.sharedIn, x.id, kind); } catch (e) { toast(`No se pudo borrar del grupo: ${e?.message || e}`); }
 }
 const noEdit = (x) => {
   if (!x?.sharedIn || canEditIn(x.sharedIn)) return false;
@@ -2542,7 +2558,10 @@ function watchItems() {
   }
   for (const gid of gids) {
     if (itemWatchers.has(gid) || !stopShared) continue;
-    itemWatchers.set(gid, providers.firebase.items.watch(gid, (list) => { if (list) applyItems(gid, list); }));
+    // Desde la última vez: solo lo cambiado (si aquí no hay nada del grupo, todo).
+    const have = ITEM_KINDS.some((c) => state[c].some((x) => x.sharedIn === gid));
+    const since = have ? itemsSince[gid] || 0 : 0;
+    itemWatchers.set(gid, providers.firebase.items.watch(gid, since, (list) => { if (list) applyItems(gid, list, !since); }));
   }
   for (const gid of gids) {
     if (voteWatchers.has(gid) || !stopShared) continue;
@@ -2555,14 +2574,28 @@ function watchItems() {
     const keep = state[c].filter((x) => !x.sharedIn || gids.has(x.sharedIn));
     if (keep.length !== state[c].length) { state[c] = keep; gone = true; }
   }
-  if (gone) { persistLocal(); refreshView?.(); }
+  for (const gid of Object.keys(itemsSince)) if (!gids.has(gid) && stopShared) { delete itemsSince[gid]; gone = true; }
+  if (gone) { persistLocal(); saveSince(); refreshView?.(); }
 }
 
-function applyItems(gid, docs) {
+// Hasta cuándo tengo lo de cada grupo (hora del servidor, ms): al abrir, solo se lee lo posterior.
+const SINCE_KEY = 'chordbook.itemsSince';
+const itemsSince = (() => { try { return JSON.parse(kv.get(SINCE_KEY)) || {}; } catch { return {}; } })();
+const saveSince = () => kv.set(SINCE_KEY, JSON.stringify(itemsSince)).catch(() => {});
+
+/**
+ * Lo que llega de un grupo. full: es todo lo que hay (lo que no venga, ya no está); si no, solo
+ * lo cambiado desde la última vez (los borrados llegan como { deleted: true }).
+ */
+function applyItems(gid, docs, full) {
   const mine = (c) => state[c].filter((x) => x.sharedIn === gid);
   const before = JSON.stringify(ITEM_KINDS.map(mine));
   const incoming = Object.fromEntries(ITEM_KINDS.map((c) => [c, []]));
+  const gone = new Set();
+  let newest = itemsSince[gid] || 0;
   for (const d of docs) {
+    if (!d.pending && d.ms > newest) newest = d.ms;
+    if (d.deleted) { gone.add(d.id); continue; }
     if (!incoming[d.kind]) continue;
     try {
       const x = { ...SANITIZE[d.kind](JSON.parse(d.json)), sharedIn: gid };
@@ -2570,10 +2603,11 @@ function applyItems(gid, docs) {
       incoming[d.kind].push(x);
     } catch { /* documento roto: se ignora */ }
   }
+  if (newest !== itemsSince[gid]) { itemsSince[gid] = newest; saveSince(); }
   for (const c of ITEM_KINDS) {
     const ids = new Set(incoming[c].map((x) => x.id));
     const byId = new Map(state[c].map((x) => [x.id, x]));
-    const next = state[c].filter((x) => x.sharedIn !== gid && !ids.has(x.id));
+    const next = state[c].filter((x) => !ids.has(x.id) && !(x.sharedIn === gid && (full || gone.has(x.id))));
     for (const it of incoming[c]) {
       const cur = byId.get(it.id);
       if (cur) { for (const k of Object.keys(cur)) delete cur[k]; next.push(Object.assign(cur, it)); } else next.push(it);
@@ -2934,6 +2968,356 @@ function showGroup(id) {
   };
 }
 
+// ---------- Modo sesión: teleprompter compartido (ver session.js) ----------
+
+const sessionUrl = (code) => `${location.origin}${location.pathname}#/session/${code}`;
+const fbReady = () => cloud.provider?.id === 'firebase' && providers.firebase.isConnected();
+let sessionQrOnOpen = null; // al crearla, se enseña el QR nada más entrar
+
+/** Crea una sesión con el repertorio (las canciones van dentro: no hace falta tenerlas para unirse). */
+async function startSession(seq) {
+  if (!fbReady()) return toast('El modo sesión necesita «Google (ChordBook)» conectado (en «Copia en la nube»).');
+  if (!seq.steps.length) return toast('No hay canciones que tocar.');
+  const container = seq.container;
+  const group = findGroup(container.groupId);
+  const steps = seq.steps.map((st) => {
+    const { sharedIn, ...song } = st.song;
+    return { song, sections: st.entry?.sections || null, off: stepOffset(st), from: seq.kind === 'gig' && st.owner !== container ? st.owner?.name || '' : '' };
+  });
+  const setlist = JSON.stringify({ v: 1, title: container.name, kind: seq.kind, steps, group: group ? { ...group } : null });
+  if (setlist.length > 880000) return toast('El repertorio es demasiado grande para una sesión.');
+  const fb = providers.firebase;
+  for (let tries = 0; tries < 5; tries++) {
+    const code = makeCode();
+    try {
+      await fb.sessions.create(code, { title: container.name, ownerName: myMember(group)?.name || fb.email.split('@')[0], groupId: group?.id || '', setlist, state: { playing: false, c: 0, pct: promptPct() } });
+      sessionQrOnOpen = code;
+      return go(`#/session/${code}`);
+    } catch (e) {
+      if (e?.code !== 'permission-denied' || tries === 4) return toast(`No se pudo crear la sesión: ${e?.message || e}`);
+    }
+  }
+}
+
+async function joinSessionDialog() {
+  const v = await formDialog({ title: 'Unirse a una sesión', fields: [{ name: 'code', label: 'Código (o escanea su QR con la cámara)', required: true, placeholder: 'ABC234' }], submitLabel: 'Entrar' });
+  if (!v) return;
+  const code = normCode(v.code);
+  if (!CODE_RE.test(code)) return toast('Ese código no es válido: son 6 letras y números.');
+  go(`#/session/${code}`);
+}
+
+async function sessionQrDialog(code, people = []) {
+  const { default: qrcode } = await import('./vendor/qrcode.js');
+  const url = sessionUrl(code);
+  const qr = qrcode(0, 'M');
+  qr.addData(url);
+  qr.make();
+  const dlg = document.createElement('dialog');
+  dlg.className = 'confirm session-qr';
+  dlg.innerHTML = `
+    <h2>Únete a la sesión</h2>
+    <div class="qr-box">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
+    <p class="qr-code" aria-label="Código">${code.split('').join(' ')}</p>
+    <p class="muted small">Escanea el QR con la cámara, o en ChordBook: menú ⋮ → «Unirse a una sesión» y este código.</p>
+    ${people.length ? `<p class="small"><strong>${plural(people.length, 'persona', 'personas')}:</strong> ${esc(people.map((p) => p.name || p.email).join(', '))}</p>` : ''}
+    <div class="confirm-actions">
+      <button class="btn" data-r="copy">${navigator.share ? 'Compartir' : 'Copiar enlace'}</button>
+      <button class="btn primary" data-r="close">Listo</button>
+    </div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-r=close]') || e.target === dlg) dlg.close();
+    else if (e.target.closest('[data-r=copy]')) {
+      try {
+        if (navigator.share) await navigator.share({ title: 'Sesión de ChordBook', text: `Código ${code}`, url });
+        else { await navigator.clipboard.writeText(url); toast('Enlace copiado'); }
+      } catch { /* cancelado */ }
+    }
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+
+function showSession(code) {
+  document.title = 'Sesión · ChordBook';
+  if (!CODE_RE.test(code)) { toast('Ese código de sesión no es válido.'); return go('#/'); }
+  if (!fbReady()) {
+    app.innerHTML = `
+      <header class="bar"><a class="icon-btn" href="#/" aria-label="Volver">${ICON.back}</a>
+        <div class="bar-title"><div class="t">Sesión ${esc(code)}</div></div></header>
+      <main class="library"><p class="hint">Para entrar en la sesión, conéctate con «Google (ChordBook)» en «Copia en la nube» (hace falta que un administrador te haya dado acceso).</p>
+        <p><a class="btn primary" href="#/sync">Ir a «Copia en la nube»</a> <a class="btn" href="#/session/${esc(code)}">Ya estoy conectado</a></p></main>`;
+    return;
+  }
+  const fb = providers.firebase;
+  app.innerHTML = `
+    <header class="bar">
+      <button class="icon-btn" data-act="exit" aria-label="Salir de la sesión">${ICON.back}</button>
+      <div class="bar-title"><div class="t" id="stitle">Sesión</div><div class="s" id="cur">Conectando…</div></div>
+      <button class="chip-btn session-code" data-act="qr" aria-label="Código de la sesión y QR"><span id="scode">${esc(code)}</span><small id="speople"></small></button>
+      ${themeBtn()}
+    </header>
+    <main class="sheet continuous session" id="sheet"></main>
+    <footer class="controls prompt-controls">
+      ${notationBtn()}
+      ${accidentalsBtn()}
+      <div class="stepper" role="group" aria-label="Tamaño de letra">
+        <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
+        <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
+      </div>
+      <div class="stepper prompt" role="group" aria-label="Teleprompter compartido">
+        <button class="icon-btn" data-act="sdown" aria-label="Más despacio (−10 %), para todos">${ICON.minus}</button>
+        <button class="icon-btn play" data-act="play" aria-pressed="false" aria-label="Empezar (para todos)">${ICON.play}</button>
+        <span class="stepper-val"><span id="spd">100%</span><small>ritmo</small></span>
+        <button class="icon-btn" data-act="sup" aria-label="Más deprisa (+10 %), para todos">${ICON.plus}</button>
+      </div>
+    </footer>`;
+
+  const sheet = $('#sheet');
+  const playBtn = $('[data-act=play]');
+  let set = null; // { title, steps, group }
+  let steps = [];
+  let here = null;
+  let tl = { segs: [], total: 0 };
+  let shared = null; // { playing, c, at, pct }
+  let offset = 0; // reloj del servidor − el de aquí (ms)
+  let owner = '';
+  let people = [];
+  let collapsed = [];
+  const now = () => Date.now() + offset;
+  const current = () => clockAt(shared, now(), tl.total);
+
+  const draw = () => {
+    if (!set) return;
+    sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
+    const who = viewerOf(here);
+    const role = viewFor(who.roles);
+    sheet.innerHTML = roleBar(here) + steps.map((st, i) => {
+      const ctx = ctxFor(st.song.lines, st.off, true, st.song.key);
+      const label = ctx.hasKey ? keyLabel(ctx) : offText(st.off);
+      return `<article class="cont-song" data-n="${i}" id="song-${i + 1}">
+        <div class="cont-top">
+          <div class="cont-head"><span class="num">${i + 1}</span>
+            <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${[durText(songDuration(st.song, st.entry.sections)), esc(st.song.artist || '')].filter(Boolean).join(' · ')}${st.from ? `<span class="badge">${esc(st.from)}</span>` : ''}</span></span></div>
+          <span class="key-chip${ctx.hasKey ? '' : ' plain'}"${ctx.hasKey ? ` style="--h:${hue(ctx.key.pc)}"` : ''}>${esc(label)}</span>
+        </div>
+        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry.sections, role, hl: highlighter(st.song, here, who) })}
+      </article>`;
+    }).join('') + '<p class="cont-end">Fin de la sesión</p>';
+    lastY = -1;
+    follow(true);
+  };
+
+  // Dónde está cada sección en la hoja de este dispositivo.
+  const anchors = () => [...sheet.querySelectorAll('.cont-song [data-gi]')];
+  const docTop = (el) => el.getBoundingClientRect().top + window.scrollY;
+  const yOf = (c) => {
+    const p = positionAt(tl, c);
+    const list = anchors();
+    const k = list.findIndex((el) => Number(el.closest('.cont-song').dataset.n) === p.i && Number(el.dataset.gi) === p.gi);
+    if (k < 0) return null;
+    const top = docTop(list[k]);
+    const next = list[k + 1] || sheet.querySelector('.cont-end');
+    const end = next ? docTop(next) : top + list[k].getBoundingClientRect().height;
+    return { y: top + p.f * (end - top), p, el: list[k] };
+  };
+  const cOfReading = () => {
+    const y = window.scrollY + innerHeight * 0.35;
+    const list = anchors();
+    let k = -1;
+    list.forEach((el, j) => { if (docTop(el) <= y) k = j; });
+    if (k < 0) return 0;
+    const top = docTop(list[k]);
+    const next = list[k + 1] || sheet.querySelector('.cont-end');
+    const end = next ? docTop(next) : top + 1;
+    return pointOf(tl, Number(list[k].closest('.cont-song').dataset.n), Number(list[k].dataset.gi), (y - top) / Math.max(1, end - top));
+  };
+
+  let lastY = -1; // lo último que puso la sesión (para distinguir lo que se mueve a mano)
+  let dragging = false;
+  let settleTimer = 0;
+  let holdEl = null;
+  const showHold = (el, left) => {
+    if (holdEl && holdEl !== el) { holdEl.classList.remove('holding'); holdEl = null; }
+    if (!el || !left) return;
+    holdEl = el;
+    el.classList.add('holding');
+    const badge = el.querySelector('.sec-badge.pause');
+    if (badge) badge.lastChild.textContent = formatDuration(Math.ceil(left));
+  };
+  /** Pone la hoja donde va la sesión (force: aunque no avance). */
+  const follow = (force = false) => {
+    if (!set || !shared || dragging) return;
+    if (!shared.playing && !force) return;
+    const at = yOf(current());
+    if (!at) return;
+    const target = Math.max(0, Math.round(at.y - innerHeight * 0.35));
+    showHold(at.el, at.p.left);
+    if (Math.abs(window.scrollY - target) >= 1) window.scrollTo(0, target);
+    lastY = window.scrollY;
+    const st = steps[at.p.i];
+    $('#cur').textContent = st ? `${at.p.i + 1}/${steps.length} · ${st.song.title}` : '';
+  };
+  let raf = 0;
+  let endSent = false;
+  const frame = () => {
+    raf = requestAnimationFrame(frame);
+    if (!shared?.playing) return;
+    follow();
+    if (current() >= tl.total && !endSent) { endSent = true; publish({ playing: false, c: tl.total }); }
+  };
+
+  const paintControls = () => {
+    const on = !!shared?.playing;
+    playBtn.innerHTML = on ? ICON.pause : ICON.play;
+    playBtn.setAttribute('aria-pressed', String(on));
+    playBtn.setAttribute('aria-label', on ? 'Pausar (para todos)' : 'Seguir (para todos)');
+    document.body.classList.toggle('prompting', on);
+    $('#spd').textContent = `${shared?.pct || 100}%`;
+  };
+  /** Cambia el estado para todos (aquí, al momento). */
+  const publish = (patch) => {
+    const next = { playing: !!shared?.playing, c: current(), pct: shared?.pct || 100, ...patch };
+    if (next.playing) endSent = false;
+    shared = { ...next, at: now() };
+    paintControls();
+    follow(true);
+    fb.sessions.setState(code, next).catch((e) => toast(`No se pudo avisar a la sesión: ${e?.message || e}`));
+  };
+
+  const onSnap = (snap, err) => {
+    if (err || !snap) { if (err) toast(`Sesión: ${err.message || err}`); return; }
+    if (!snap.exists) {
+      toast(set ? 'La sesión ha terminado.' : 'Esa sesión no existe o ya terminó.');
+      return go('#/');
+    }
+    const d = snap.data;
+    if (!set) {
+      try {
+        set = JSON.parse(d.setlist);
+      } catch { toast('La sesión está dañada.'); return go('#/'); }
+      owner = d.owner;
+      const g = set.group ? findGroup(set.group.id) || { ...sanitizeGroup(set.group), shared: !!set.group.shared } : null;
+      here = { gig: null, book: null, group: g };
+      steps = set.steps.map((st) => ({ song: sanitizeSong(st.song), entry: { sections: st.sections || undefined }, off: Number(st.off) || 0, from: st.from || '' }));
+      collapsed = steps.map(() => new Set());
+      tl = buildTimeline(steps.map((st) => ({
+        lines: st.song.lines,
+        dur: Math.max(10, (songDuration(st.song, st.entry.sections).sec || 60) - pausesOf(st.song.lines, st.entry.sections)),
+        hidden: (g2) => sectionHidden(g2, st.entry.sections),
+      })));
+      document.title = `${set.title} · Sesión · ChordBook`;
+      $('#stitle').textContent = set.title;
+      app.querySelector('[data-act=exit]').dataset.owner = String(owner === fb.email);
+      draw();
+      if (sessionQrOnOpen === code) { sessionQrOnOpen = null; sessionQrDialog(code, people); }
+    }
+    // Lo propio (aún sin hora del servidor) ya está aplicado.
+    if (snap.pending && d.state?.by === fb.email) return;
+    const st = d.state || {};
+    shared = { playing: !!st.playing, c: Number(st.c) || 0, pct: Number(st.pct) || 100, at: fb.millis(st.at) || now() };
+    if (shared.playing) endSent = false;
+    paintControls();
+    follow(true);
+  };
+  const stopWatch = fb.sessions.watch(code, onSnap);
+  const stopPeople = fb.sessions.people(code, (list) => {
+    people = list;
+    $('#speople').textContent = list.length ? ` · ${list.length}` : '';
+  });
+  fb.sessions.join(code, myMember(here?.group)?.name || fb.email.split('@')[0]).then((o) => { offset = o; follow(true); }).catch(() => {});
+  raf = requestAnimationFrame(frame);
+  requestWake();
+
+  // Mover la hoja a mano: al soltarla, todos van ahí.
+  const onScroll = () => {
+    if (lastY < 0 || Math.abs(window.scrollY - lastY) <= 4) return;
+    dragging = true;
+    clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      dragging = false;
+      publish({ c: cOfReading() });
+    }, 700);
+  };
+  const onKey = (e) => {
+    if (e.target.closest?.('input, textarea')) return;
+    if (e.key === ' ' || e.key === 'k') { e.preventDefault(); publish({ playing: !shared?.playing }); }
+    else if (e.key === '+' || e.key === 'ArrowRight') speed(1);
+    else if (e.key === '-' || e.key === 'ArrowLeft') speed(-1);
+  };
+  const keepPlace = (change) => { change(); lastY = -1; follow(true); lastY = window.scrollY; };
+  const speed = (d) => publish({ pct: Math.min(PROMPT_MAX, Math.max(PROMPT_MIN, (shared?.pct || 100) + d * 10)) });
+  window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('keydown', onKey);
+  addEventListener('resize', onResize);
+  function onResize() { keepPlace(() => {}); }
+  refreshView = () => keepPlace(draw);
+  viewCleanup = () => {
+    cancelAnimationFrame(raf);
+    clearTimeout(settleTimer);
+    stopWatch();
+    stopPeople();
+    fb.sessions.leave(code).catch(() => {});
+    document.body.classList.remove('prompting');
+    window.removeEventListener('scroll', onScroll);
+    document.removeEventListener('keydown', onKey);
+    removeEventListener('resize', onResize);
+  };
+
+  app.onclick = async (e) => {
+    const inSheet = !!e.target.closest('#sheet');
+    if (shared?.playing && inSheet && !e.target.closest('.role-bar')) {
+      e.preventDefault();
+      publish({ playing: false });
+      return;
+    }
+    const b = e.target.closest('[data-act]');
+    if (!b) {
+      if (inSheet && set) publish({ playing: true, c: cOfReading() });
+      return;
+    }
+    switch (b.dataset.act) {
+      case 'play': publish({ playing: !shared?.playing }); break;
+      case 'sup': speed(1); break;
+      case 'sdown': speed(-1); break;
+      case 'fup': case 'fdown':
+        state.settings.fontSize = Math.min(40, Math.max(12, state.settings.fontSize + (b.dataset.act === 'fup' ? 2 : -2)));
+        persistLocal();
+        keepPlace(() => sheet.style.setProperty('--fs', `${state.settings.fontSize}px`));
+        break;
+      case 'notation': toggleNotation(); refreshView(); break;
+      case 'accidentals': cycleAccidentals(); refreshView(); break;
+      case 'theme': toggleTheme(); break;
+      case 'qr': sessionQrDialog(code, people); break;
+      case 'as': chooseViewer(here).then((changed) => changed && sheet.isConnected && refreshView()); break;
+      case 'sec': {
+        const sec = b.closest('.sec');
+        const n = Number(b.closest('.cont-song').dataset.n);
+        const gi = Number(sec.dataset.sec);
+        keepPlace(() => {
+          if (sec.classList.toggle('collapsed')) collapsed[n].add(gi); else collapsed[n].delete(gi);
+          b.setAttribute('aria-expanded', String(!sec.classList.contains('collapsed')));
+        });
+        break;
+      }
+      case 'exit': {
+        if (owner === fb.email) {
+          const v = await choiceDialog({
+            title: 'Salir de la sesión',
+            message: '<p>La abriste tú. ¿La terminas para todos o solo sales?</p>',
+            choices: [{ label: 'Cancelar', value: null }, { label: 'Terminar para todos', value: 'end', kind: 'danger' }, { label: 'Solo salir', value: 'leave', kind: 'primary' }],
+          });
+          if (!v) break;
+          if (v === 'end') await fb.sessions.end(code).catch((err) => toast(`No se pudo terminar: ${err?.message || err}`));
+        }
+        go('#/');
+        break;
+      }
+    }
+  };
+}
+
 // ---------- Calendario y ensayos (grupos online) ----------
 
 const calState = { y: null, m: null, day: null };
@@ -3272,7 +3656,7 @@ function showRehearsal(id) {
         if (!ok) break;
         state.rehearsals = state.rehearsals.filter((x) => x !== r);
         persistLocal();
-        removeItem(r);
+        removeItem(r, 'rehearsals');
         providers.firebase.votes.removeFor(r.groupId, r.id).catch(() => {});
         go(`#/calendar/${encodeURIComponent(r.groupId)}`);
         break;
@@ -5014,7 +5398,7 @@ function syncAdminItem() {
 let adminCheckedAt = -Infinity;
 async function checkAdmin(force = false) {
   watchShared();
-  if (!force && performance.now() - adminCheckedAt < 60000) return syncAdminItem();
+  if (!force && performance.now() - adminCheckedAt < 600000) return syncAdminItem();
   adminCheckedAt = performance.now();
   const fb = providers.firebase;
   if (!fb.configured || cloud.provider?.id !== 'firebase') { adminInfo = null; return syncAdminItem(); }
@@ -5198,6 +5582,7 @@ function route() {
     showContinuous(gigSeq(gig), Number(sid) || 1);
   } else if (view === 'gig' && id) showGig(id);
   else if (view === 'calendar') showCalendar(id || null);
+  else if (view === 'session' && id) showSession(normCode(id));
   else if (view === 'rehearsal' && id) showRehearsal(id);
   else if (view === 'edit' && id && sub === 'gig') {
     const gig = findGig(sid);
