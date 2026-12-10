@@ -1,0 +1,54 @@
+// Reglas de Firestore del proyecto de ChordBook (chordbook-4b905).
+// Se publican a mano: Firebase Console → Firestore Database → Reglas → pegar → Publicar.
+//
+// Primer administrador (una sola vez, después de publicar estas reglas):
+//   Firestore → Datos → colección «access» → documento con tu correo de Google en minúsculas
+//   como ID → campo «admin» (booleano) = true. Lo demás se gestiona desde ChordBook.
+//
+// Colecciones:
+//   access/{correo}            lista blanca: { admin: bool, addedBy, addedAt }
+//   requests/{correo}          solicitudes de acceso pendientes: { by, group?, groupName?, at }
+//   users/{uid}/data/{doc}     biblioteca de cada cuenta (copia en la nube)
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function accessDoc() { return /databases/$(database)/documents/access/$(myEmail()); }
+    function hasAccess() { return signedIn() && exists(accessDoc()); }
+    function isAdmin() { return hasAccess() && get(accessDoc()).data.admin == true; }
+
+    // Lista blanca: cada uno puede ver si está; los administradores la gestionan.
+    match /access/{email} {
+      allow get: if signedIn() && email == myEmail();
+      allow read: if isAdmin();
+      allow create, update: if isAdmin()
+        && email == email.lower()
+        && request.resource.data.keys().hasOnly(['admin', 'addedBy', 'addedAt'])
+        && request.resource.data.admin is bool;
+      // Nadie se quita a sí mismo (así siempre queda al menos quien administra).
+      allow delete: if isAdmin() && email != myEmail();
+    }
+
+    // Solicitudes de acceso: cada uno puede ver si tiene una pendiente; los administradores
+    // las atienden. (En la fase 2, los admins de grupo podrán crearlas al invitar.)
+    match /requests/{email} {
+      allow get: if signedIn() && email == myEmail();
+      allow read, write: if isAdmin();
+    }
+
+    // Biblioteca de cada cuenta: solo la propia y con acceso.
+    match /users/{uid}/data/{document=**} {
+      allow read, write: if hasAccess() && request.auth.uid == uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
