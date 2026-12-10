@@ -6,6 +6,7 @@
 // Firestore (firebase/firestore.rules) lo hacen cumplir en el servidor.
 //
 // La biblioteca de cada cuenta va a users/{uid}/data/chordbook (troceada si es grande).
+// Los grupos online van a chordbook_groups/{id}: solo los ven sus integrantes (por correo).
 // La sesión de Firebase se renueva sola: no caduca ni pide reconectar.
 
 import { CLOUD_CONFIG } from '../cloud-config.js';
@@ -110,6 +111,50 @@ export function firebaseProvider() {
     },
   };
 
+  /** Lista de correos de un grupo para las reglas: todos, los que editan y los admins. */
+  const groupLists = (g) => {
+    const ms = (g.members || []).filter((m) => validEmail(m.email));
+    const uniq = (xs) => [...new Set(xs.map((m) => normEmail(m.email)))];
+    return { emails: uniq(ms), editors: uniq(ms.filter((m) => m.admin || m.edit)), admins: uniq(ms.filter((m) => m.admin)) };
+  };
+
+  /** Grupos online (los de los que formo parte). */
+  const groups = {
+    /** Llama a cb(lista de grupos) cada vez que cambian; cb(null, error) si falla. Devuelve cómo parar. */
+    watch(cb) {
+      let stopped = false;
+      let unsubAuth = null;
+      let unsubSnap = null;
+      prepare().then((ok) => {
+        if (!ok || stopped) return;
+        unsubAuth = app.auth().onAuthStateChanged((u) => {
+          unsubSnap?.();
+          unsubSnap = null;
+          if (!u) return;
+          unsubSnap = db().collection('chordbook_groups').where('emails', 'array-contains', normEmail(u.email))
+            .onSnapshot((snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), (e) => cb(null, e));
+        });
+      }).catch((e) => cb(null, e));
+      return () => { stopped = true; unsubSnap?.(); unsubAuth?.(); };
+    },
+    async save(g) {
+      const { shared, ...data } = g;
+      const clean = JSON.parse(JSON.stringify(data)); // sin undefined (Firestore no los admite)
+      await db().collection('chordbook_groups').doc(g.id).set({ ...clean, ...groupLists(g), by: me() });
+    },
+    async remove(id) {
+      await db().collection('chordbook_groups').doc(id).delete();
+    },
+    /** ¿Ese correo puede entrar en ChordBook? */
+    async hasAccess(email) {
+      return (await db().collection('access').doc(normEmail(email)).get()).exists;
+    },
+    /** Pide al administrador acceso para alguien de un grupo (lo crea un admin del grupo). */
+    async requestAccess(email, g) {
+      await db().collection('requests').doc(normEmail(email)).set({ by: me(), group: g.id, groupName: g.name, at: firebase.firestore.FieldValue.serverTimestamp() });
+    },
+  };
+
   return {
     id: 'firebase',
     name: 'Google (ChordBook)',
@@ -121,6 +166,7 @@ export function firebaseProvider() {
     prepare,
     checkAccess,
     admin,
+    groups,
     isConnected: () => !!user,
 
     async connect() {

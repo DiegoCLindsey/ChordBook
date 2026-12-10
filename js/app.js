@@ -86,6 +86,7 @@ function save(...touched) {
   for (const o of touched) if (o) o.updatedAt = now;
   persistLocal();
   cloud.changed();
+  for (const o of touched) if (o?.shared) pushShared(o);
 }
 
 /** Recuerda el borrado para que la sincronización no lo resucite desde otro dispositivo. */
@@ -107,7 +108,11 @@ function applyLibrary(lib) {
       return Object.assign(cur, it);
     });
   };
-  for (const c of COLLECTIONS) state[c] = reuse(state[c] || [], lib[c] || []);
+  const shared = state.groups.filter((g) => g.shared);
+  const sharedIds = new Set(shared.map((g) => g.id));
+  for (const c of COLLECTIONS) {
+    state[c] = reuse(state[c] || [], c === 'groups' ? [...(lib.groups || []).filter((g) => !sharedIds.has(g.id)), ...shared] : lib[c] || []);
+  }
   state.deleted = lib.deleted;
   fixGroups();
   persistLocal();
@@ -137,7 +142,8 @@ kv.onExternalChange((keys) => {
 });
 
 const cloud = createCloud({
-  read: () => libraryOf(state),
+  // Los grupos online no van en la copia personal: viven en Firestore (ver watchShared).
+  read: () => { const lib = libraryOf(state); return { ...lib, groups: lib.groups.filter((g) => !g.shared) }; },
   apply: applyLibrary,
   // La primera vez, si la nube ya tiene canciones, no se sube la de ejemplo sin tocar.
   firstSyncFilter: (local, remote) =>
@@ -2345,17 +2351,130 @@ function groupItem(g) {
   const n = g.members.length;
   return `<li><a class="item" href="${groupHref(g)}">
     <span class="book-icon">${ICON.users}</span>
-    <div class="song-meta"><div class="song-title">${esc(g.name)}</div><div class="song-artist">${n ? `${plural(n, 'integrante', 'integrantes')} · ${esc(g.members.map((m) => m.name).join(', '))}` : 'Sin integrantes'}</div></div>
+    <div class="song-meta"><div class="song-title">${esc(g.name)}${g.shared ? ' <span class="badge">online</span>' : ''}</div><div class="song-artist">${n ? `${plural(n, 'integrante', 'integrantes')} · ${esc(g.members.map((m) => m.name).join(', '))}` : 'Sin integrantes'}</div></div>
     <span class="chev-r">${ICON.next}</span></a></li>`;
 }
 
+// ---------- Grupos online (Firebase de ChordBook) ----------
+// Un grupo online (shared: true) vive en chordbook_groups/{id}: lo ven solo sus integrantes,
+// cada uno con el correo de su cuenta de Google. Los admins del grupo lo cambian; los demás
+// lo ven. Aquí se guarda una copia para verlo sin conexión.
+
+const myEmail = () => (cloud.provider?.id === 'firebase' && providers.firebase.isConnected() ? providers.firebase.email : '');
+/** Mi integrante en un grupo online (por el correo de la cuenta conectada). */
+const myMember = (g) => (g?.shared ? g.members.find((m) => m.email && m.email === myEmail()) || null : null);
+/** ¿Puedo cambiar el grupo (integrantes, instrumentos, nombre)? Los de este dispositivo, siempre. */
+const canManage = (g) => !g?.shared || !!myMember(g)?.admin;
+/** Un administrador de ChordBook conectado puede crear grupos online. */
+const canCreateOnline = () => !!myEmail() && !!adminInfo?.admin;
+/** Integrante que «soy yo» en un grupo: el elegido en este dispositivo o, en uno online, el de mi correo. */
+function meId(g) {
+  const chosen = state.settings.me?.[g.id];
+  return chosen ?? myMember(g)?.id ?? null;
+}
+
+let stopShared = null;
+/** Escucha los grupos online de la cuenta conectada (o deja de hacerlo y los quita si se desconecta). */
+function watchShared() {
+  const on = cloud.provider?.id === 'firebase' && providers.firebase.configured;
+  if (on && !stopShared) {
+    stopShared = providers.firebase.groups.watch((list) => { if (list) applyShared(list); });
+  } else if (!on && stopShared) {
+    stopShared();
+    stopShared = null;
+    if (state.groups.some((g) => g.shared)) {
+      state.groups = state.groups.filter((g) => !g.shared);
+      persistLocal();
+      refreshView?.();
+    }
+  }
+}
+
+function applyShared(list) {
+  const was = JSON.stringify(state.groups.filter((g) => g.shared));
+  const incoming = list.map((d) => ({ ...sanitizeGroup(d), shared: true }));
+  const ids = new Set(incoming.map((g) => g.id));
+  const byId = new Map(state.groups.map((g) => [g.id, g]));
+  const next = state.groups.filter((g) => !g.shared && !ids.has(g.id));
+  for (const it of incoming) {
+    const cur = byId.get(it.id);
+    if (cur) { for (const k of Object.keys(cur)) delete cur[k]; next.push(Object.assign(cur, it)); } else next.push(it);
+  }
+  state.groups = next;
+  if (JSON.stringify(state.groups.filter((g) => g.shared)) === was) return;
+  persistLocal();
+  refreshView?.();
+}
+
+async function pushShared(g) {
+  try {
+    await providers.firebase.groups.save(g);
+  } catch (e) {
+    toast(e?.code === 'permission-denied' ? `No puedes cambiar «${g.name}»: solo sus admins.` : `No se pudo guardar «${g.name}» en la nube: ${e?.message || e}`);
+  }
+}
+
+/** Tras poner correos en un grupo online: a quien no tiene acceso a ChordBook se le da (si soy administrador) o se pide. */
+async function ensureAccess(g, emails) {
+  const fb = providers.firebase;
+  const pending = [];
+  for (const e of emails) {
+    if (!e || e === myEmail()) continue;
+    try {
+      if (await fb.groups.hasAccess(e)) continue;
+      if (adminInfo?.admin) await fb.admin.add(e, false);
+      else { await fb.groups.requestAccess(e, g); pending.push(e); }
+    } catch (err) { toast(`No se pudo comprobar el acceso de ${e}: ${err?.message || err}`); }
+  }
+  if (pending.length) toast(`${pending.join(', ')} aún no ${pending.length === 1 ? 'tiene' : 'tienen'} acceso a ChordBook: se ha pedido a un administrador.`);
+}
+
 async function createGroup() {
-  const v = await formDialog({ title: 'Nuevo grupo', fields: [{ name: 'name', label: 'Nombre', required: true, placeholder: 'Los del local' }], submitLabel: 'Crear' });
+  const online = canCreateOnline();
+  const v = await formDialog({
+    title: 'Nuevo grupo',
+    fields: [
+      { name: 'name', label: 'Nombre', required: true, placeholder: 'Los del local' },
+      ...(online ? [
+        { name: 'where', label: 'Dónde', type: 'select', value: 'online', options: [{ value: 'online', label: 'Online: lo ven sus integrantes' }, { value: 'local', label: 'Solo en este dispositivo' }] },
+        { name: 'me', label: 'Tu nombre en el grupo', placeholder: 'Opcional' },
+      ] : []),
+    ],
+    submitLabel: 'Crear',
+  });
   if (!v?.name) return;
   const group = { id: uid(), name: v.name, roles: defaultRoles(), members: [], voiceModel: 2, createdAt: Date.now() };
+  if (online && v.where === 'online') {
+    group.shared = true;
+    group.members.push({ id: uid(), name: v.me || myEmail().split('@')[0], roles: [], email: myEmail(), admin: true, edit: true });
+  }
   state.groups.push(group);
   save(group);
   go(groupHref(group));
+}
+
+/** Pasa un grupo de este dispositivo a online: hace falta el correo de cada integrante. */
+async function shareGroup(group) {
+  const mine = state.settings.me?.[group.id];
+  const v = await formDialog({
+    title: `Pasar «${group.name}» a online`,
+    fields: group.members.map((m) => ({ name: `e_${m.id}`, label: `Correo de ${m.name}`, type: 'email', required: true, value: m.id === mine ? myEmail() : m.email || '', placeholder: 'correo@gmail.com' })),
+    submitLabel: 'Pasar a online',
+  });
+  if (!v) return;
+  const emails = group.members.map((m) => String(v[`e_${m.id}`] || '').trim().toLowerCase());
+  if (emails.some((e) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) return toast('Falta algún correo o no es válido.');
+  if (new Set(emails).size !== emails.length) return toast('Hay correos repetidos.');
+  group.members.forEach((m, i) => { m.email = emails[i]; delete m.admin; delete m.edit; });
+  let me = group.members.find((m) => m.email === myEmail());
+  if (!me) group.members.push((me = { id: uid(), name: myEmail().split('@')[0], roles: [], email: myEmail() }));
+  Object.assign(me, { admin: true, edit: true });
+  group.shared = true;
+  if (state.settings.me) delete state.settings.me[group.id]; // en online, yo soy el de mi correo
+  markDeleted(group.id); // fuera de la copia personal
+  save(group);
+  toast(`«${group.name}» ya es online`);
+  ensureAccess(group, emails);
 }
 
 async function deleteGroup(group) {
@@ -2364,11 +2483,14 @@ async function deleteGroup(group) {
   const theirs = [n && plural(n, 'bolo', 'bolos'), nb && plural(nb, 'cancionero', 'cancioneros')].filter(Boolean).join(' y ');
   const ok = await confirmDialog({
     title: `¿Eliminar el grupo «${group.name}»?`,
-    message: `<p>Se perderán sus integrantes, instrumentos y el reparto de voces de sus canciones.${theirs ? ` Sus ${theirs} <strong>no</strong> se borran: se quedan sin grupo.` : ''}</p>
+    message: `${group.shared ? '<p>Es un grupo online: <strong>desaparece para todos sus integrantes</strong>.</p>' : ''}<p>Se perderán sus integrantes, instrumentos y el reparto de voces de sus canciones.${theirs ? ` Sus ${theirs} <strong>no</strong> se borran: se quedan sin grupo.` : ''}</p>
       <p>Las canciones no se tocan.</p>${syncNote()}<p><strong>No se puede deshacer.</strong></p>`,
     confirmLabel: 'Eliminar grupo',
   });
   if (!ok) return false;
+  if (group.shared) {
+    try { await providers.firebase.groups.remove(group.id); } catch (e) { toast(`No se pudo eliminar: ${e?.message || e}`); return false; }
+  }
   state.groups = state.groups.filter((x) => x !== group);
   markDeleted(group.id);
   if (state.settings.me?.[group.id]) { delete state.settings.me[group.id]; }
@@ -2380,7 +2502,8 @@ async function deleteGroup(group) {
 /** Alta o edición de un integrante: nombre, roles y si es quien usa este dispositivo. */
 function memberDialog(group, member = null) {
   return new Promise((resolve) => {
-    const isMe = !!member && state.settings.me?.[group.id] === member.id;
+    const isMe = !!member && meId(group) === member.id;
+    const online = !!group.shared;
     const dlg = document.createElement('dialog');
     dlg.className = 'confirm form-dlg member-dlg';
     const roleBox = (r) => `<label class="role-opt">
@@ -2397,7 +2520,12 @@ function memberDialog(group, member = null) {
         </fieldset>
         <label class="form-field"><span>Su voz habitual</span><select name="voice">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<option value="${n}"${(member?.voice || 0) === n ? ' selected' : ''}>${n ? esc(voiceName(n)) : 'Ninguna'}</option>`).join('')}</select></label>
         <p class="muted small">La que canta en las canciones si no se dice otra cosa (Voz 1, Voz 2… de cada canción).</p>
-        <label class="check-row"><input type="checkbox" name="me"${isMe ? ' checked' : ''}><span>Soy yo (en este dispositivo veo las canciones como este integrante)</span></label>
+        ${online ? `
+        <label class="form-field"><span>Correo de su cuenta de Google</span><input type="email" name="email" value="${esc(member?.email || '')}" required autocomplete="off" placeholder="correo@gmail.com"></label>
+        <label class="check-row"><input type="checkbox" name="edit"${member?.edit || member?.admin ? ' checked' : ''}><span>Puede editar (crear, cambiar y borrar lo del grupo)</span></label>
+        <label class="check-row"><input type="checkbox" name="admin"${member?.admin ? ' checked' : ''}><span>Admin del grupo (gestiona integrantes y permisos)</span></label>
+        <p class="muted small">Verá el grupo al entrar en ChordBook con esa cuenta. Si aún no tiene acceso, se pide a un administrador.</p>`
+        : `<label class="check-row"><input type="checkbox" name="me"${isMe ? ' checked' : ''}><span>Soy yo (en este dispositivo veo las canciones como este integrante)</span></label>`}
         <div class="confirm-actions${member ? ' with-del' : ''}">
           ${member ? '<button class="btn danger-text" type="button" data-r="del">Quitar</button>' : ''}
           <button class="btn" type="button" data-r="cancel">Cancelar</button>
@@ -2412,7 +2540,8 @@ function memberDialog(group, member = null) {
         name: form.elements.name.value.trim(),
         roles: [...form.querySelectorAll('[name=role]:checked')].map((x) => x.value),
         voice: Number(form.elements.voice.value) || 0,
-        me: form.elements.me.checked,
+        me: !online && form.elements.me.checked,
+        ...(online ? { email: form.elements.email.value.trim().toLowerCase(), edit: form.elements.edit.checked, admin: form.elements.admin.checked } : {}),
       };
     });
     dlg.addEventListener('click', (e) => {
@@ -2425,9 +2554,10 @@ function memberDialog(group, member = null) {
 }
 
 function showGroup(id) {
-  const group = findGroup(id);
+  let group = findGroup(id);
   if (!group) return go('#/groups');
   document.title = `${group.name} · ChordBook`;
+  const manage = () => canManage(group);
   app.innerHTML = `
     <header class="bar">
       <a class="icon-btn" href="#/groups" aria-label="Volver a grupos">${ICON.back}</a>
@@ -2435,13 +2565,15 @@ function showGroup(id) {
       <details class="menu">
         <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
         <div class="menu-pop">
-          <button data-act="rename">Cambiar nombre</button>
+          <button data-act="rename" data-manage>Cambiar nombre</button>
           <button data-act="newgig">Nuevo bolo de este grupo</button>
-          <button data-act="delgroup" class="danger-text">Eliminar grupo</button>
+          <button data-act="share" data-share hidden>Pasar a online</button>
+          <button data-act="delgroup" class="danger-text" data-manage>Eliminar grupo</button>
         </div>
       </details>
     </header>
     <main class="library">
+      <p class="hint online-hint" id="online-hint" hidden></p>
       <p class="hint book-hint">Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.</p>
       <h3 class="list-head">Instrumentos y voces</h3>
       <div class="role-chips role-list" id="roles"></div>
@@ -2450,22 +2582,41 @@ function showGroup(id) {
       <h3 class="list-head" id="gigs-head" hidden>Bolos</h3>
       <ul class="songs" id="gigs"></ul>
     </main>
-    <button class="fab" data-act="add">${ICON.plus}<span>Añadir integrante</span></button>`;
+    <button class="fab" data-act="add" data-manage>${ICON.plus}<span>Añadir integrante</span></button>`;
 
   const list = $('#list');
   const menu = $('details.menu');
   const draw = () => {
+    // Si llega de la nube otra versión (o desaparece porque ya no soy del grupo):
+    const fresh = findGroup(id);
+    if (!fresh) { toast(`Ya no estás en «${group.name}»`); return go('#/groups'); }
+    group = fresh;
+    const can = manage();
     $('#gname').textContent = group.name;
-    $('#ginfo').textContent = plural(group.members.length, 'integrante', 'integrantes');
-    const me = state.settings.me?.[group.id];
-    $('#roles').innerHTML = groupRoles(group).map((r) => `<button class="role-edit" data-act="role" data-id="${esc(r.id)}" title="${esc(KINDS[r.kind])}">${roleChip(r)}</button>`).join('')
-      + `<button class="chip-btn" data-act="addrole">${ICON.plus}<span>Añadir</span></button>`;
+    $('#ginfo').textContent = `${group.shared ? 'Online · ' : ''}${plural(group.members.length, 'integrante', 'integrantes')}`;
+    for (const el of app.querySelectorAll('[data-manage]')) el.hidden = !can;
+    app.querySelector('[data-share]').hidden = group.shared || !canCreateOnline();
+    const hint = $('#online-hint');
+    hint.hidden = !group.shared;
+    hint.textContent = !group.shared ? '' : !myEmail() ? 'Grupo online: conéctate con «Google (ChordBook)» en «Copia en la nube» para ver sus cambios.'
+      : can ? 'Grupo online: lo ven sus integrantes al entrar con su cuenta de Google. Tú lo administras.'
+      : 'Grupo online: solo sus admins pueden cambiar integrantes e instrumentos.';
+    const me = meId(group);
+    $('#roles').innerHTML = groupRoles(group).map((r) => can
+      ? `<button class="role-edit" data-act="role" data-id="${esc(r.id)}" title="${esc(KINDS[r.kind])}">${roleChip(r)}</button>`
+      : `<span class="role-edit" title="${esc(KINDS[r.kind])}">${roleChip(r)}</span>`).join('')
+      + (can ? `<button class="chip-btn" data-act="addrole">${ICON.plus}<span>Añadir</span></button>` : '');
+    const perm = (m) => (!group.shared ? '' : m.admin ? ' <span class="badge">admin</span>' : m.edit ? ' <span class="badge">edita</span>' : '');
     list.innerHTML = group.members.length
-      ? group.members.map((m) => `<li><button class="item" data-act="member" data-id="${esc(m.id)}">
-          <span class="book-icon">${ICON.person}</span>
-          <div class="song-meta"><div class="song-title">${esc(m.name)}${m.id === me ? ' <span class="badge">yo</span>' : ''}</div>
-            <div class="role-chips">${roleChips(group, m.roles) || '<span class="muted">Sin rol</span>'}${m.voice ? voiceChip(m.voice) : ''}</div></div>
-          <span class="chev-r">${ICON.edit}</span></button></li>`).join('')
+      ? group.members.map((m) => {
+        const body = `<span class="book-icon">${ICON.person}</span>
+          <div class="song-meta"><div class="song-title">${esc(m.name)}${m.id === me ? ' <span class="badge">yo</span>' : ''}${perm(m)}</div>
+            ${group.shared && m.email ? `<div class="song-artist">${esc(m.email)}</div>` : ''}
+            <div class="role-chips">${roleChips(group, m.roles) || '<span class="muted">Sin rol</span>'}${m.voice ? voiceChip(m.voice) : ''}</div></div>`;
+        return can
+          ? `<li><button class="item" data-act="member" data-id="${esc(m.id)}">${body}<span class="chev-r">${ICON.edit}</span></button></li>`
+          : `<li><div class="item">${body}</div></li>`;
+      }).join('')
       : '<li class="empty">Aún no hay integrantes.<br>Pulsa «Añadir integrante».</li>';
     const gigs = sortGigs(state.gigs.filter((g) => g.groupId === group.id));
     $('#gigs-head').hidden = !gigs.length;
@@ -2475,8 +2626,17 @@ function showGroup(id) {
   refreshView = draw;
 
   const apply = (m, v) => {
+    if (group.shared) return; // en online, «yo» es el integrante de mi correo
     if (v.me) state.settings.me = { ...state.settings.me, [group.id]: m.id };
     else if (state.settings.me?.[group.id] === m.id) { state.settings.me = { ...state.settings.me }; delete state.settings.me[group.id]; }
+  };
+  // Correo y permisos de un integrante de un grupo online (admin implica editar).
+  const online = (v) => (group.shared ? { email: v.email, ...(v.admin ? { admin: true, edit: true } : v.edit ? { edit: true } : {}) } : {});
+  const okMember = (m, v) => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email || '')) { toast('Ese correo no parece válido.'); return false; }
+    if (group.members.some((x) => x !== m && x.email === v.email)) { toast('Ese correo ya está en el grupo.'); return false; }
+    if (m?.admin && !v.admin && !group.members.some((x) => x !== m && x.admin)) { toast('El grupo necesita al menos un admin.'); return false; }
+    return true;
   };
   app.onclick = async (e) => {
     if (menu.open && !e.target.closest('.menu')) menu.open = false;
@@ -2486,6 +2646,7 @@ function showGroup(id) {
     const ownRoles = () => (group.roles = groupRoles(group).map((r) => ({ ...r })));
     switch (b.dataset.act) {
       case 'addrole': {
+        if (!manage()) break;
         const v = await roleDialog(group);
         if (!v?.name) break;
         const roles = ownRoles();
@@ -2497,6 +2658,7 @@ function showGroup(id) {
         break;
       }
       case 'role': {
+        if (!manage()) break;
         const role = roleOf(group, b.dataset.id);
         if (!role) break;
         const v = await roleDialog(group, role);
@@ -2521,34 +2683,48 @@ function showGroup(id) {
         break;
       }
       case 'add': {
+        if (!manage()) break;
         const v = await memberDialog(group);
         if (!v?.name) break;
-        const m = { id: uid(), name: v.name, roles: v.roles, ...(v.voice ? { voice: v.voice } : {}) };
+        if (group.shared && !okMember(null, v)) break;
+        const m = { id: uid(), name: v.name, roles: v.roles, ...(v.voice ? { voice: v.voice } : {}), ...online(v) };
         group.members.push(m);
         apply(m, v);
         save(group);
         draw();
+        if (group.shared) ensureAccess(group, [m.email]);
         break;
       }
       case 'member': {
+        if (!manage()) break;
         const m = group.members.find((x) => x.id === b.dataset.id);
         if (!m) break;
         const v = await memberDialog(group, m);
         if (!v) break;
+        const before = m.email;
         if (v.remove) {
-          const ok = await confirmDialog({ title: `¿Quitar a ${m.name} de «${group.name}»?`, message: '', confirmLabel: 'Quitar' });
+          if (group.shared && m.admin && !group.members.some((x) => x !== m && x.admin)) { toast('El grupo necesita al menos un admin.'); break; }
+          const ok = await confirmDialog({ title: `¿Quitar a ${m.name} de «${group.name}»?`, message: group.shared ? '<p>Dejará de ver el grupo.</p>' : '', confirmLabel: 'Quitar' });
           if (!ok) break;
           group.members = group.members.filter((x) => x !== m);
           apply(m, { me: false });
         } else if (v.name) {
+          if (group.shared && !okMember(m, v)) break;
           Object.assign(m, { name: v.name, roles: v.roles });
           if (v.voice) m.voice = v.voice; else delete m.voice;
+          if (group.shared) { delete m.admin; delete m.edit; Object.assign(m, online(v)); }
           apply(m, v);
         } else break;
         save(group);
         draw();
+        if (group.shared && m.email && m.email !== before && !v.remove) ensureAccess(group, [m.email]);
         break;
       }
+      case 'share':
+        menu.open = false;
+        await shareGroup(group);
+        draw();
+        break;
       case 'rename': {
         menu.open = false;
         const v = await formDialog({ title: 'Nombre del grupo', fields: [{ name: 'name', label: 'Nombre', value: group.name, required: true }] });
@@ -2696,6 +2872,9 @@ async function restoreBackup(data, fileName) {
   const raw = parseLibrary(data);
   const lib = {};
   for (const c of COLLECTIONS) lib[c] = raw[c].filter((x) => x && typeof x === 'object' && (c !== 'songs' || Array.isArray(x.lines))).map(SANITIZE[c]);
+  // Los grupos online no se importan ni se borran desde una copia: viven en la nube.
+  const shared = state.groups.filter((g) => g.shared);
+  lib.groups = lib.groups.filter((g) => !shared.some((x) => x.id === g.id));
   const counts = Object.fromEntries(COLLECTIONS.map((c) => [c, lib[c].length]));
   const when = Number(data.exportedAt || data.savedAt);
   const choice = await choiceDialog({
@@ -2713,7 +2892,7 @@ async function restoreBackup(data, fileName) {
   const now = Date.now();
   const result = { added: 0, updated: 0, removed: 0 };
   if (choice === 'replace') {
-    const keep = new Set(COLLECTIONS.flatMap((c) => lib[c].map((x) => x.id)));
+    const keep = new Set([...COLLECTIONS.flatMap((c) => lib[c].map((x) => x.id)), ...shared.map((g) => g.id)]);
     const gone = Object.fromEntries(COLLECTIONS.map((c) => [c, state[c].filter((x) => !keep.has(x.id)).length]));
     if (Object.values(gone).some(Boolean)) {
       const ok = await confirmDialog({
@@ -2726,7 +2905,7 @@ async function restoreBackup(data, fileName) {
     for (const c of COLLECTIONS) {
       for (const x of state[c]) if (!keep.has(x.id)) { markDeleted(x.id); result.removed++; }
       // Con la fecha de ahora: lo restaurado prevalece al sincronizar con la nube.
-      state[c] = lib[c].map((x) => ({ ...x, updatedAt: now }));
+      state[c] = [...lib[c].map((x) => ({ ...x, updatedAt: now })), ...(c === 'groups' ? shared : [])];
       result.added += lib[c].length;
     }
     for (const id of keep) delete state.deleted[id];
@@ -2941,7 +3120,7 @@ function placeOf(gig, owner = null) {
  */
 function viewerOf(place) {
   const group = place?.group || null;
-  const member = group?.members.find((m) => m.id === state.settings.me?.[group.id]) || null;
+  const member = group ? group.members.find((m) => m.id === meId(group)) || null : null;
   if (member) return { group, member, roles: member.roles.map((id) => roleOf(group, id)).filter(Boolean), label: memberText(group, member) };
   const g = GENERIC.find((x) => x.id === state.settings.viewMode);
   return { group, member: null, roles: g ? [g] : [], label: g ? g.name : 'Todo' };
@@ -2967,6 +3146,8 @@ async function chooseViewer(place) {
   if (v == null) return false;
   state.settings.me = { ...state.settings.me };
   if (group) delete state.settings.me[group.id];
+  // En un grupo online, sin elegir a nadie soy el de mi correo: «Todo» o una vista suelta se recuerdan con ''.
+  if (group?.shared && !v.startsWith('m:')) state.settings.me[group.id] = '';
   state.settings.viewMode = '';
   if (v.startsWith('m:')) state.settings.me[group.id] = v.slice(2);
   else if (v.startsWith('g:')) state.settings.viewMode = v.slice(2);
@@ -4292,6 +4473,7 @@ function syncAdminItem() {
 /** Al abrir la app (o conectar), comprueba si la cuenta es de administrador y cuántas solicitudes hay. */
 let adminCheckedAt = -Infinity;
 async function checkAdmin(force = false) {
+  watchShared();
   if (!force && performance.now() - adminCheckedAt < 60000) return syncAdminItem();
   adminCheckedAt = performance.now();
   const fb = providers.firebase;
@@ -4524,5 +4706,6 @@ try {
 } catch (e) {
   setTimeout(() => toast(e.message || String(e)), 0);
 }
+watchShared();
 route();
 initPwa({ toast, updateReady: showUpdateBar });

@@ -234,6 +234,10 @@ export function sanitizeMembers(list, roles) {
       name: String(m.name || 'Integrante'),
       roles: [...new Set((Array.isArray(m.roles) ? m.roles : []).filter((id) => ok.has(id)))],
       ...(isVoice(m.voice) ? { voice: m.voice } : {}),
+      // Grupos online: el correo de su cuenta y sus permisos en el grupo.
+      ...(typeof m.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email.trim()) ? { email: m.email.trim().toLowerCase() } : {}),
+      ...(m.admin === true ? { admin: true } : {}),
+      ...(m.edit === true ? { edit: true } : {}),
     }));
 }
 
