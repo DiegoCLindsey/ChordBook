@@ -21,8 +21,8 @@ export const KINDS = {
   plain: 'Solo letra',
   voice: 'Voz',
 };
-/** Colores de subrayador (índices de --c0…--c5 en el CSS). */
-export const PALETTE = ['Amarillo', 'Verde', 'Rosa', 'Azul', 'Naranja', 'Lila'];
+/** Colores de subrayador (índices de --c0…--c7 en el CSS; los de realce, --r0…--r7). */
+export const PALETTE = ['Amarillo', 'Verde', 'Rosa', 'Azul', 'Naranja', 'Lila', 'Rojo', 'Turquesa'];
 
 /** Roles de un grupo nuevo. */
 export const defaultRoles = () => [
@@ -101,8 +101,16 @@ export function songVoices(song) {
   return { count: Math.min(count, MAX_VOICES), main: Number.isInteger(v.main) ? v.main : null, marks };
 }
 export const voiceName = (n) => `Voz ${n}`;
-/** Color de subrayador de la Voz n (índice de --c0…--c5). */
-export const voiceColor = (n) => (Math.max(1, n) - 1) % PALETTE.length;
+// Colores elegidos para cada voz en este dispositivo ({ [n]: índice de PALETTE }).
+let chosen = {};
+export const setVoiceColors = (map) => { chosen = map && typeof map === 'object' ? map : {}; };
+/** Color por defecto de la Voz n (Voz 1 amarillo, Voz 2 verde…). */
+export const defaultVoiceColor = (n) => (Math.max(1, n) - 1) % PALETTE.length;
+/** Color de subrayador de la Voz n (índice de --c0…--c7): el elegido o el de por defecto. */
+export const voiceColor = (n) => {
+  const c = chosen[n];
+  return Number.isInteger(c) && c >= 0 && c < PALETTE.length ? c : defaultVoiceColor(n);
+};
 
 const LAYERS = ['gig', 'book', 'main', 'group', 'member'];
 export const LAYER_NAMES = { gig: 'el bolo', book: 'el cancionero', main: 'la principal del cancionero', group: 'el grupo', member: 'su voz habitual' };

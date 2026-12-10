@@ -15,14 +15,27 @@
   --chip-fg-l: 0.42;
   --chip-fg-c: 0.16;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 4px 14px rgb(0 0 0 / 0.05);
-  /* Colores de subrayador de las voces: amarillo, verde, rosa, azul, naranja, lila. */
+  /* Colores de subrayador de las voces: amarillo, verde, rosa, azul, naranja, lila, rojo, turquesa. */
   --c0: #ffe45c;
   --c1: #9bea9e;
   --c2: #ffadd2;
   --c3: #a6d8ff;
   --c4: #ffc078;
   --c5: #d0b3ff;
+  --c6: #ffa0a0;
+  --c7: #8ee6dc;
   --mk-alpha: 100%;
+  /* Realce: la parte de quien mira, en bloque con letra oscura (los mismos ocho colores, vivos). */
+  --r0: #ffe45c;
+  --r1: #8fe895;
+  --r2: #ffa3cc;
+  --r3: #9dd3ff;
+  --r4: #ffb866;
+  --r5: #cdb0ff;
+  --r6: #ff9494;
+  --r7: #7ee3d6;
+  --rl: var(--r0);
+  --rl-ink: #141416;
   color-scheme: light;
 }
 [data-theme='dark'] {
@@ -48,7 +61,18 @@
   --c3: #3d82c4;
   --c4: #d9731a;
   --c5: #8a5cd6;
+  --c6: #c44545;
+  --c7: #23948a;
   --mk-alpha: 55%;
+  /* En oscuro, el realce va en colores muy luminosos con letra negra: contraste máximo. */
+  --r0: #ffd60a;
+  --r1: #5cf27a;
+  --r2: #ff7ac0;
+  --r3: #5cc8ff;
+  --r4: #ff9f1c;
+  --r5: #c49bff;
+  --r6: #ff6b6b;
+  --r7: #3ff0dc;
   color-scheme: dark;
 }
 
@@ -701,6 +725,10 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
   background: linear-gradient(transparent 12%, color-mix(in srgb, var(--mk) var(--mk-alpha), transparent) 12% 92%, transparent 92%);
   -webkit-box-decoration-break: clone; box-decoration-break: clone;
 }
+/* Lo que canta quien mira: en el color de realce, en bloque y con letra oscura. */
+.hl.rl { background: var(--rl); color: var(--rl-ink); border-radius: 3px; padding: 0 0.08em; }
+/* Voces sin acordes: su parte, al doble de tamaño. */
+.hl.big { font-size: 2em; line-height: 1.15; }
 /* Con «Todo»: las partes de cada voz, discretas. */
 .ul { text-decoration: underline 0.18em color-mix(in srgb, var(--mk), var(--text) 10%); text-underline-offset: 0.18em; text-decoration-skip-ink: none; }
 .vchip {
@@ -729,11 +757,18 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .voice-tools select { height: 34px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); padding: 0 0.4rem; font-size: 0.9rem; font-weight: 400; }
 .vt-help { margin: 0; font-size: 0.78rem; color: var(--muted); }
 .vt-done { margin-left: auto; }
-/* La voz principal: toda la letra subrayada (en la línea entera, sin cortes entre palabras). */
-.ln[data-main].lyr { display: table; }
-.ln[data-main].lyr, .ln[data-main] .l {
-  background: linear-gradient(transparent 12%, color-mix(in srgb, var(--mk) var(--mk-alpha), transparent) 12% 92%, transparent 92%);
+/* Elegir colores (voces y realce). */
+.color-dlg { width: min(440px, calc(calc(100vw / var(--k, 1)) - 2rem)); }
+.sw-row { display: grid; gap: 0.3rem; margin: 0.6rem 0; }
+.sw-label { font-size: 0.85rem; font-weight: 650; color: var(--muted); }
+.sw-list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.sw {
+  width: 36px; height: 36px; border-radius: 9px; border: 2px solid transparent; cursor: pointer; font-size: 0.85rem;
+  background: color-mix(in srgb, var(--sw) var(--mk-alpha), transparent); color: var(--text); font-weight: 750; font-size: 0.95rem;
 }
+.sw.sw-r { background: var(--sw); color: var(--rl-ink); }
+.sw[aria-checked='true'] { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg) inset; }
+.rl-dot { width: 0.95em; height: 0.95em; border-radius: 4px; background: var(--rl); border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); }
 .role-list { gap: 0.4rem; margin-top: 0.6rem; font-size: 0.9rem; }
 .role-edit { padding: 0; border: 0; background: none; cursor: pointer; }
 .role-edit .role-chip { display: inline-flex; align-items: center; min-height: 34px; padding: 0 0.75rem; }

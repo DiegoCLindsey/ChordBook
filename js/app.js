@@ -13,7 +13,7 @@ import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
-import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap } from './roles.js';
+import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap } from './roles.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -195,6 +195,72 @@ function applyTheme() {
   });
 }
 darkQuery.addEventListener?.('change', applyTheme);
+
+/** Colores de cada voz y de realce (de este dispositivo): variables en la raíz, sin redibujar. */
+const realceIdx = () => (Number.isInteger(state.settings.realce) ? state.settings.realce : 0);
+function applyColors() {
+  setVoiceColors(state.settings.voiceColors);
+  const root = document.documentElement.style;
+  for (let n = 1; n <= 8; n++) root.setProperty(`--v${n}`, `var(--c${voiceColor(n)})`);
+  root.setProperty('--rl', `var(--r${realceIdx()})`);
+}
+
+/**
+ * Elegir colores en la paleta. rows: [{ label, get(), set(i) }]; kind 'c' (voces) o 'r' (realce).
+ * Cambia al tocar (se ve al momento detrás del diálogo).
+ */
+function colorDialog({ title, message = '', rows, kind }) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'confirm color-dlg';
+  const draw = () => `
+    <h2>${esc(title)}</h2>
+    ${message ? `<div class="confirm-msg">${message}</div>` : ''}
+    ${rows.map((r, ri) => `<div class="sw-row">${r.label ? `<span class="sw-label">${esc(r.label)}</span>` : ''}<div class="sw-list" role="radiogroup" aria-label="${esc(r.label || title)}">
+      ${PALETTE.map((name, i) => `<button class="sw${kind === 'r' ? ' sw-r' : ''}" role="radio" data-row="${ri}" data-i="${i}" style="--sw:var(--${kind}${i})" aria-checked="${r.get() === i}" aria-label="${esc(name)}" title="${esc(name)}">${kind === 'r' ? 'Aa' : ''}</button>`).join('')}
+    </div></div>`).join('')}
+    <div class="confirm-actions"><button class="btn primary" data-done autofocus>Hecho</button></div>`;
+  dlg.innerHTML = draw();
+  document.body.append(dlg);
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('.sw');
+    if (b) {
+      rows[Number(b.dataset.row)].set(Number(b.dataset.i));
+      persistLocal();
+      applyColors();
+      dlg.innerHTML = draw();
+      dlg.querySelector(`.sw[data-row="${b.dataset.row}"][data-i="${b.dataset.i}"]`)?.focus();
+    } else if (e.target.closest('[data-done]') || e.target === dlg) dlg.close();
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+function realceDialog() {
+  colorDialog({
+    title: 'Color de realce',
+    message: '<p>Así se marca lo que cantas tú (se recuerda en este dispositivo).</p>',
+    kind: 'r',
+    rows: [{ label: '', get: realceIdx, set: (i) => { state.settings.realce = i; } }],
+  });
+}
+function voiceColorsDialog(count) {
+  colorDialog({
+    title: 'Colores de las voces',
+    message: '<p>Con estos colores se reparten las voces y se ven con «Todo» (en este dispositivo).</p>',
+    kind: 'c',
+    rows: Array.from({ length: Math.max(count, 2) }, (_, k) => k + 1).map((n) => ({
+      label: voiceName(n),
+      get: () => voiceColor(n),
+      set: (i) => { state.settings.voiceColors = { ...state.settings.voiceColors, [n]: i }; },
+    })),
+  });
+}
+// Los botones de colores están en varias vistas: se atienden aquí.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act=realce], [data-act=vcolors]');
+  if (!b) return;
+  if (b.dataset.act === 'realce') realceDialog();
+  else voiceColorsDialog(Number(b.dataset.count) || 2);
+});
 
 function toggleTheme() {
   state.settings.theme = isDark() ? 'light' : 'dark';
@@ -1092,8 +1158,11 @@ function markedText(text, start, key, hl) {
   if (!hl || key == null || !text) return esc(text);
   const end = start + text.length;
   const color = (v) => voiceVar(v);
-  const ranges = rangesFor(hl.cfg, key).filter((r) => r.b > start && r.a < end && (hl.editing || hl.all || hl.mine.has(r.v)));
+  // Fuera del editor, la voz principal no se marca (la canta entera: basta con «Cantas» arriba).
+  const ranges = rangesFor(hl.cfg, key).filter((r) => r.b > start && r.a < end && (hl.editing || r.v !== hl.cfg.main) && (hl.editing || hl.all || hl.mine.has(r.v)));
   const cls = hl.editing || !hl.all ? 'hl' : 'ul';
+  // Quien mira (un integrante) ve lo suyo en su color de realce, no en el de la voz.
+  const own = !hl.editing && !hl.all;
   // Trozos con la misma marca: [desde, hasta, rango | null].
   const segs = (a, b) => {
     const cuts = new Set([a, b]);
@@ -1104,11 +1173,12 @@ function markedText(text, start, key, hl) {
       const t = esc(text.slice(pts[i] - start, pts[i + 1] - start));
       const vs = [...new Set(ranges.filter((x) => x.a <= pts[i] && x.b >= pts[i + 1]).map((x) => x.v))];
       if (!vs.length) out += t;
+      else if (own) out += `<span class="hl rl${hl.big ? ' big' : ''}">${t}</span>`;
       else if (vs.length === 1 || cls !== 'hl') out += `<span class="${cls}" style="${color(vs[0])}">${t}</span>`;
       else {
         // Varias voces a la vez (todo el coro): una franja de cada color.
         const step = 80 / vs.length;
-        const bands = vs.map((v, k) => `color-mix(in srgb, var(--c${voiceColor(v)}) var(--mk-alpha), transparent) ${12 + k * step}% ${12 + (k + 1) * step}%`);
+        const bands = vs.map((v, k) => `color-mix(in srgb, var(--v${v}) var(--mk-alpha), transparent) ${12 + k * step}% ${12 + (k + 1) * step}%`);
         out += `<span class="hl multi" style="background:linear-gradient(transparent 12%, ${bands.join(', ')}, transparent 92%)">${t}</span>`;
       }
     }
@@ -1128,12 +1198,8 @@ function markedText(text, start, key, hl) {
   return html;
 }
 
-/** Atributos de una línea con letra: su clave al repartir voces y, para la voz principal, toda subrayada. */
-const keyAttr = (key, hl) => {
-  if (!hl || key == null) return '';
-  if (hl.editing) return ` data-k="${esc(key)}"`;
-  return hl.main ? ` data-main style="${voiceVar(hl.cfg.main)}"` : '';
-};
+/** Atributos de una línea con letra: su clave al repartir voces. */
+const keyAttr = (key, hl) => (hl?.editing && key != null ? ` data-k="${esc(key)}"` : '');
 const lyricLine = (text, key = null, hl = null) => `<div class="ln lyr"${keyAttr(key, hl)}>${markedText(text, 0, key, hl)}</div>`;
 
 /** Acordes sobre la letra. Cada acorde va pegado a su sílaba y las líneas se parten por palabras. */
@@ -1226,8 +1292,8 @@ function totalText(durs) {
   return sec ? `${durs.some((d) => d.est) ? '≈ ' : ''}${formatLong(sec)}` : '';
 }
 
-/** Color de subrayador de la Voz n. */
-const voiceVar = (n) => `--mk:var(--c${voiceColor(n)})`;
+/** Color de subrayador de la Voz n (--v1…--v8 en la raíz, ver applyColors). */
+const voiceVar = (n) => `--mk:var(--v${n})`;
 const voiceChip = (n, extra = '') => `<span class="vchip" style="${voiceVar(n)}">${esc(voiceName(n))}${extra}</span>`;
 
 /**
@@ -2918,8 +2984,9 @@ function highlighter(song, place, who, editing = false) {
   const mine = who.member && place?.group ? voicesOf(song, place, who.member.id) : new Set();
   return {
     keys: lineKeys(song.lines), cfg, editing, mine,
-    main: !!cfg.main && mine.has(cfg.main),
     all: !who.roles.length,
+    // Quien canta sin tocar acordes ve su parte al doble de grande.
+    big: !editing && !!who.member && viewFor(who.roles).chords === 'none',
   };
 }
 
@@ -2950,6 +3017,7 @@ function roleBar(place, { voicing = null, song = null, book = null } = {}) {
         const empty = mine.filter((n) => !voiceHasPart(cfg, n));
         note += `<span class="role-hint">Cantas ${mine.map((n) => voiceChip(n)).join(' ')}${empty.length ? ` (sin parte subrayada en ${empty.map(voiceName).join(', ')})` : ''}</span>`;
       }
+      if (sings || mine.length) note += `<button class="chip-btn realce-btn" data-act="realce" title="Color con el que se marca lo que cantas"><span class="rl-dot"></span><span>Realce</span></button>`;
     }
   }
   const canVoice = voicing != null;
@@ -2995,6 +3063,7 @@ function voiceTools(song, place, pens, scope) {
       ${nums.map((n) => `<button class="pen" data-act="pen" data-v="${n}" style="${voiceVar(n)}" aria-pressed="${pens.has(n)}">${esc(voiceName(n))}</button>`).join('')}
       ${count < 8 ? `<button class="pen add" data-act="addvoice" aria-label="Añadir una voz">${ICON.plus}</button>` : ''}
       <button class="pen eraser" data-act="pen" data-v="" aria-pressed="${!pens.size}">Goma</button>
+      <button class="pen eraser" data-act="vcolors" data-count="${count}">Colores</button>
       <button class="btn sm vt-done" data-act="voices">Hecho</button></div>
     <div class="vt-row">
       <label class="vt-label">Principal <select id="vmain">${[{ n: '', name: 'Ninguna' }, ...nums.map((n) => ({ n, name: voiceName(n) }))].map((v) => `<option value="${v.n}"${(cfg.main || '') === v.n ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label></div>
@@ -4317,6 +4386,7 @@ function route() {
 
 window.addEventListener('hashchange', route);
 applyTheme();
+applyColors();
 applyBig();
 // Al encender o apagar la interfaz grande cambia el ancho «útil»: lo que depende de él se recoloca.
 addEventListener('bigui', () => dispatchEvent(new Event('resize')));

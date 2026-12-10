@@ -72,15 +72,20 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   habitual** (Voz 1, Voz 2…). Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»;
   los nuevos toman el del último bolo), y un cancionero también (menú ⋮ → «Grupo…»). Con «Ver
   como» (en el bolo, el cancionero, el visor y el modo continuo) cada uno ve la canción a su
-  manera; quien toca y canta ve sus acordes y su letra subrayada.
+  manera; quien toca y canta ve sus acordes y su parte de la letra realzada.
 - **Voces**: «Voces» en el visor abre el subrayador. Las voces son **de la canción** (Voz 1,
   Voz 2… Voz N, con «+» para añadir más) y se marcan una sola vez: valen para cualquier grupo,
   cancionero o bolo. Se eligen una o varias voces (para las partes en las que entra todo el
   coro) y se toca o arrastra en horizontal sobre las palabras para subrayarlas para todas las
   elegidas (si todas ya las tienen, se quitan; también hay goma). Lo que cantan varias voces
   se ve con una franja de cada color. La canción dice también cuál es la **voz principal**:
-  quien la canta ve toda la letra subrayada; los demás, solo lo suyo; con «Todo» se ven las
-  partes de cada voz con un subrayado fino.
+  quien la canta no ve marcas en la letra (la canta entera), solo «Cantas Voz 1» arriba. Los
+  demás ven lo suyo en su **color de realce** (en bloque, con letra oscura: amarillo por
+  defecto; en oscuro, un amarillo muy vivo con letra negra), que cada uno elige en
+  «Realce», junto a «Cantas»; y quien canta sin tocar acordes lo ve **al doble de grande**.
+  Con «Todo» se ven las partes de cada voz (menos la principal) con un subrayado fino, en el
+  color de cada voz; los colores de Voz 1, Voz 2… se cambian en el subrayador («Colores»).
+  Realce y colores son de cada dispositivo.
   **Quién canta** cada voz va por capas: por defecto, los integrantes con esa voz habitual; el
   **grupo** puede cambiarlo para una canción, el **cancionero** también (y decir quién canta la
   principal en todas sus canciones: botón «Principal» en su lista) y el **bolo** por encima de
