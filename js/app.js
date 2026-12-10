@@ -1193,7 +1193,7 @@ function markedText(text, start, key, hl) {
       const t = esc(text.slice(pts[i] - start, pts[i + 1] - start));
       const vs = [...new Set(ranges.filter((x) => x.a <= pts[i] && x.b >= pts[i + 1]).map((x) => x.v))];
       if (!vs.length) out += t;
-      else if (own) out += `<span class="hl rl${hl.big ? ' big' : ''}">${t}</span>`;
+      else if (own) out += `<span class="hl rl${hl.big ? ' big' : ''}${hl.chords ? ' line' : ''}">${t}</span>`;
       else if (vs.length === 1 || cls !== 'hl') out += `<span class="${cls}" style="${color(vs[0])}">${t}</span>`;
       else {
         // Varias voces a la vez (todo el coro): una franja de cada color.
@@ -4093,6 +4093,8 @@ function highlighter(song, place, who, editing = false) {
     all: !who.roles.length,
     // Quien canta sin tocar acordes ve su parte al doble de grande.
     big: !editing && !!who.member && viewFor(who.roles).chords === 'none',
+    // Quien además toca acordes ve lo suyo solo subrayado, para que los acordes manden.
+    chords: !editing && !!who.member && viewFor(who.roles).chords !== 'none',
   };
 }
 
