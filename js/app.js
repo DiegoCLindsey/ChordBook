@@ -1725,6 +1725,7 @@ function showHome(tab) {
           <button data-act="import">Importar…</button>
           <button data-act="export">Exportar copia (.json)</button>
           <button data-act="tuner">Afinador</button>
+          <a href="#/admin" data-admin hidden>Administración</a>
           <button data-act="bigui" role="menuitemcheckbox" aria-checked="${bigOn()}">Interfaz grande</button>
           <button data-act="install" hidden>Instalar app</button>
         </div>
@@ -1802,6 +1803,7 @@ function showHome(tab) {
   draw();
   refreshView = draw;
   syncInstallItem();
+  checkAdmin();
 
   app.onclick = (e) => {
     if (menu.open && !e.target.closest('.menu')) menu.open = false;
@@ -4160,7 +4162,7 @@ async function loadOrSave(side) {
 }
 
 const PROVIDER_INFO = {
-  firebase: 'Inicia sesión con la misma cuenta de Google que en FinanceApp. Sin configurar nada y sin caducar.',
+  firebase: 'Inicia sesión con tu cuenta de Google (hace falta que un administrador te haya dado acceso). No caduca.',
   dropbox: 'Se guarda en una carpeta propia de la app. La conexión no caduca.',
   gdrive: 'Se guarda como ChordBook.json en tu Drive. Google pide reconectar cada cierto tiempo.',
 };
@@ -4212,7 +4214,6 @@ function showSync() {
           const checking = id === 'firebase' && !firebaseChecked;
           const note = checking ? 'Comprobando…'
             : pr.configured ? PROVIDER_INFO[id]
-            : id === 'firebase' ? 'No se encontró la configuración de FinanceApp. Ábrela una vez en este navegador, inicia sesión y vuelve aquí.'
             : 'No disponible todavía: falta registrar la app (ver README).';
           return `<button class="provider" data-act="connect" data-id="${id}"${pr.configured && !busy ? '' : ' disabled'}>
               <span class="book-icon">${ICON.cloud}</span>
@@ -4225,7 +4226,7 @@ function showSync() {
   };
   draw();
   const off = cloud.onStatus(draw);
-  // Firebase se prepara antes del toque (config de FinanceApp + SDK) para que el popup no se bloquee.
+  // Firebase se prepara antes del toque (SDK) para que el popup no se bloquee.
   if (!firebaseChecked) {
     providers.firebase.prepare().catch(() => false).finally(() => { firebaseChecked = true; if (main.isConnected) draw(); });
   }
@@ -4251,7 +4252,7 @@ function showSync() {
     switch (b.dataset.act) {
       case 'connect': {
         const id = b.dataset.id;
-        run(() => cloud.connect(id), id === 'dropbox' ? null : `Conectado a ${providers[id].name}`);
+        run(() => cloud.connect(id).then(() => checkAdmin(true)), id === 'dropbox' ? null : `Conectado a ${providers[id].name}`);
         break;
       }
       case 'reconnect': run(() => cloud.reconnect(), 'Reconectado'); break;
@@ -4270,10 +4271,136 @@ function showSync() {
           message: '<p>Dejará de sincronizarse. Tus canciones se quedan en este dispositivo y en la nube.</p>',
           confirmLabel: 'Desconectar',
           danger: false,
-        }).then((ok) => ok && run(() => cloud.disconnect(), 'Desconectado'));
+        }).then((ok) => ok && run(() => cloud.disconnect().then(() => checkAdmin(true)), 'Desconectado'));
         break;
     }
   };
+}
+
+// ---------- Administración (Firebase de ChordBook) ----------
+
+// Qué sabemos de la cuenta de Firebase conectada: { admin, pending } (pending: solicitudes).
+let adminInfo = null;
+/** «Administración» en el menú de la portada, solo para administradores (con las pendientes). */
+function syncAdminItem() {
+  const a = document.querySelector('[data-admin]');
+  if (!a) return;
+  a.hidden = !adminInfo?.admin;
+  a.textContent = adminInfo?.pending ? `Administración (${adminInfo.pending})` : 'Administración';
+  document.querySelector('.menu > summary')?.classList.toggle('has-dot', !!adminInfo?.pending);
+}
+/** Al abrir la app (o conectar), comprueba si la cuenta es de administrador y cuántas solicitudes hay. */
+let adminCheckedAt = -Infinity;
+async function checkAdmin(force = false) {
+  if (!force && performance.now() - adminCheckedAt < 60000) return syncAdminItem();
+  adminCheckedAt = performance.now();
+  const fb = providers.firebase;
+  if (!fb.configured || cloud.provider?.id !== 'firebase') { adminInfo = null; return syncAdminItem(); }
+  try {
+    await fb.prepare();
+    if (!fb.isConnected()) { adminInfo = null; return syncAdminItem(); }
+    const acc = await fb.checkAccess();
+    adminInfo = { admin: !!acc?.admin, pending: acc?.admin ? (await fb.admin.requests()).length : 0 };
+  } catch { adminInfo = null; }
+  syncAdminItem();
+}
+
+const fmtWhen = (ts) => (ts?.seconds ? new Date(ts.seconds * 1000).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
+function showAdmin() {
+  document.title = 'Administración · ChordBook';
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="#/" aria-label="Volver">${ICON.back}</a>
+      <div class="bar-title"><div class="t">Administración</div><div class="s">Quién puede entrar en ChordBook</div></div>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </header>
+    <main class="library admin-page" id="adminmain"><p class="hint">Cargando…</p></main>`;
+  const main = $('#adminmain');
+  const fb = providers.firebase;
+  let list = [];
+  let reqs = [];
+  let busy = false;
+
+  const draw = () => {
+    const me = fb.email;
+    main.innerHTML = `
+      <section class="admin-sec">
+        <h2>Solicitudes${reqs.length ? ` <span class="count">${reqs.length}</span>` : ''}</h2>
+        ${reqs.length ? `<ul class="admin-list">${reqs.map((r) => `
+          <li class="admin-row" data-email="${esc(r.email)}">
+            <div class="song-meta"><div class="song-title">${esc(r.email)}</div>
+              <div class="song-artist">${[r.by ? `lo pide ${esc(r.by)}` : '', r.groupName ? `para «${esc(r.groupName)}»` : '', fmtWhen(r.at)].filter(Boolean).join(' · ')}</div></div>
+            <div class="admin-acts">
+            <button class="btn sm primary" data-act="approve"${busy ? ' disabled' : ''}>Aceptar</button>
+            <button class="btn sm" data-act="reject"${busy ? ' disabled' : ''}>Rechazar</button></div>
+          </li>`).join('')}</ul>` : '<p class="hint">No hay solicitudes pendientes.</p>'}
+      </section>
+      <section class="admin-sec">
+        <h2>Con acceso <span class="count">${list.length}</span></h2>
+        <form class="admin-add" id="addform">
+          <input type="email" name="email" placeholder="correo@gmail.com" autocomplete="off" required aria-label="Correo de Google">
+          <label class="check"><input type="checkbox" name="admin"> Administrador</label>
+          <button class="btn primary" type="submit"${busy ? ' disabled' : ''}>Dar acceso</button>
+        </form>
+        <ul class="admin-list">${list.map((u) => `
+          <li class="admin-row" data-email="${esc(u.email)}">
+            <div class="song-meta"><div class="song-title">${esc(u.email)}${u.email === me ? ' <span class="muted">(tú)</span>' : ''}</div>
+              <div class="song-artist">${[u.admin ? '<b>Administrador</b>' : '', u.addedBy && u.addedBy !== u.email ? `por ${esc(u.addedBy)}` : '', fmtWhen(u.addedAt)].filter(Boolean).join(' · ')}</div></div>
+            ${u.email === me ? '' : `
+              <div class="admin-acts">
+              <button class="btn sm" data-act="toggleadmin"${busy ? ' disabled' : ''}>${u.admin ? 'Quitar admin' : 'Hacer admin'}</button>
+              <button class="icon-btn sm danger" data-act="revoke" aria-label="Quitar el acceso a ${esc(u.email)}"${busy ? ' disabled' : ''}>${ICON.trash}</button></div>`}
+          </li>`).join('')}</ul>
+        <p class="hint small">Hace falta el correo de su cuenta de Google. Quien pierde el acceso deja de sincronizar, pero conserva lo que tenga en su dispositivo.</p>
+      </section>`;
+  };
+  const load = async () => {
+    [list, reqs] = await Promise.all([fb.admin.list(), fb.admin.requests()]);
+    adminInfo = { admin: true, pending: reqs.length };
+  };
+  const fail = (msg) => { main.innerHTML = `<p class="hint">${msg}</p><p><a class="btn" href="#/sync">${ICON.cloud}<span>Copia en la nube</span></a></p>`; };
+  (async () => {
+    try {
+      if (!fb.configured || !(await fb.prepare()) || !fb.isConnected()) return fail('Para administrar, conecta antes <b>Google (ChordBook)</b> en «Copia en la nube» con una cuenta de administrador.');
+      const acc = await fb.checkAccess();
+      if (!acc?.admin) return fail('Tu cuenta no es de administrador.');
+      await load();
+      if (main.isConnected) draw();
+    } catch (e) { fail(esc(e.message || String(e))); }
+  })();
+
+  const run = async (fn, ok) => {
+    busy = true; draw();
+    try { await fn(); await load(); if (ok) toast(ok); } catch (e) { toast(e.message || String(e)); } finally { busy = false; if (main.isConnected) draw(); }
+  };
+  app.onsubmit = (e) => {
+    if (e.target.id !== 'addform') return;
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const email = String(f.get('email') || '').trim().toLowerCase();
+    run(() => fb.admin.add(email, f.get('admin') === 'on'), `${email} ya puede entrar`);
+  };
+  app.onclick = async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || b.disabled) return;
+    const email = b.closest('[data-email]')?.dataset.email;
+    switch (b.dataset.act) {
+      case 'approve': run(() => fb.admin.add(email, false), `${email} ya puede entrar`); break;
+      case 'reject':
+        if (await confirmDialog({ title: '¿Rechazar la solicitud?', message: `<p>${esc(email)} no podrá entrar en ChordBook.</p>`, confirmLabel: 'Rechazar' })) run(() => fb.admin.reject(email), 'Solicitud rechazada');
+        break;
+      case 'toggleadmin': {
+        const u = list.find((x) => x.email === email);
+        run(() => fb.admin.setAdmin(email, !u.admin), u.admin ? `${email} ya no es administrador` : `${email} es administrador`);
+        break;
+      }
+      case 'revoke':
+        if (await confirmDialog({ title: '¿Quitar el acceso?', message: `<p>${esc(email)} dejará de poder sincronizar con ChordBook.</p>`, confirmLabel: 'Quitar acceso' })) run(() => fb.admin.remove(email), 'Acceso quitado');
+        break;
+    }
+  };
+  viewCleanup = () => { app.onsubmit = null; };
 }
 
 // ---------- App instalable ----------
@@ -4379,6 +4506,7 @@ function route() {
     });
   } else if (view === 'new') showEditor(null);
   else if (view === 'sync') showSync();
+  else if (view === 'admin') showAdmin();
   else if (view === 'group' && id) showGroup(id);
   else showHome(['books', 'gigs', 'groups'].includes(view) ? view : 'songs');
   window.scrollTo(0, 0);

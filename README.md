@@ -183,8 +183,8 @@ sola para no cortar una canción. Si se cierra el aviso, se aplica al volver a a
 
 ## Copia en la nube
 
-Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Google (cuenta de
-FinanceApp)**, **Dropbox** o **Google Drive** y la biblioteca (canciones, cancioneros, bolos y grupos) se sube sola tras cada cambio,
+Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Google
+(ChordBook)**, **Dropbox** o **Google Drive** y la biblioteca (canciones, cancioneros, bolos y grupos) se sube sola tras cada cambio,
 al abrir la app y cada minuto mientras está abierta. Si se edita en dos dispositivos, se
 fusiona canción a canción y cancionero a cancionero (gana la edición más reciente) y los
 borrados no resucitan. El tema, la notación y el tamaño de letra son de cada dispositivo.
@@ -199,17 +199,12 @@ borrados no resucitan. El tema, la notación y el tamaño de letra son de cada d
   entera con una de las dos fuentes. Antes de aplicar, muestran las diferencias y dejan
   conservar la otra versión en lo que se quiera.
 
-- **Google (cuenta de FinanceApp)**: reutiliza el proyecto de Firebase de FinanceApp, sin
-  configurar nada. ChordBook está en el mismo dominio (`diegoclindsey.github.io`), que ya
-  está autorizado en ese proyecto, y lee la configuración pública de FinanceApp: la que
-  publica su despliegue (`/financeapp/firebase/firebase-config.js`, solo si se construye con
-  los *secrets* de Firebase) o, si no, la que FinanceApp guarda en el navegador cuando se
-  introduce a mano en su pantalla (`localStorage`, mismo dominio). En ese caso basta con
-  haber abierto FinanceApp una vez en ese navegador. Guarda en
-  `users/{uid}/data/chordbook` (troceado en `chordbook_part_N` si pasa de ~300 KB), que las
-  reglas de Firestore de FinanceApp ya permiten a las cuentas de su lista blanca. Las
-  subidas son transacciones con comprobación de revisión. La sesión no caduca.
-  Si FinanceApp deja de publicarse ahí, se puede fijar la config en `CLOUD_CONFIG.firebase`.
+- **Google (ChordBook)**: proyecto de Firebase propio (`chordbook-4b905`, config en
+  `CLOUD_CONFIG.firebase`; la *apiKey* de Firebase es pública por diseño, lo que protege son
+  las reglas). Solo entran las cuentas de Google de la **lista blanca** (`access/{correo}`);
+  a las demás se les avisa «no tiene acceso» (o «solicitud pendiente») y no se conectan.
+  Guarda en `users/{uid}/data/chordbook` (troceado en `chordbook_part_N` si pasa de
+  ~300 KB). Las subidas son transacciones con comprobación de revisión. La sesión no caduca.
 - **Dropbox**: OAuth con PKCE y *refresh token*; la conexión no caduca. Solo ve la
   carpeta de la app (`Aplicaciones/<nombre de la app>/chordbook.json`).
 - **Google Drive**: permiso `drive.file` (solo el `ChordBook.json` que crea la app).
@@ -218,6 +213,30 @@ borrados no resucitan. El tema, la notación y el tamaño de letra son de cada d
 
 Para activar Dropbox o Drive hay que registrar la app en cada servicio una vez y poner su identificador
 público en `js/cloud-config.js` (no son secretos).
+
+### Firebase (Google) y administración
+
+Las reglas están en [`firebase/firestore.rules`](firebase/firestore.rules). Puesta en marcha
+del proyecto, una vez, en <https://console.firebase.google.com/>:
+
+1. *Authentication → Sign-in method*: activa **Google** (y nada más).
+2. *Authentication → Settings → Authorized domains*: añade `diegoclindsey.github.io`
+   (`localhost` ya viene).
+3. *Firestore Database → Create database* (modo producción, p. ej. `europe-west1`).
+4. *Firestore → Rules*: pega `firebase/firestore.rules` y *Publish*.
+5. *Firestore → Data*: crea la colección `access` con un documento cuyo ID sea tu correo
+   en minúsculas y el campo `admin` (boolean) = `true`. Es el primer administrador.
+6. Opcional: en Google Cloud → *Credenciales*, restringe la *Browser key* a
+   `https://diegoclindsey.github.io/*` y a las APIs Identity Toolkit, Token Service y
+   Cloud Firestore.
+
+Con eso, el menú ⋮ de la portada muestra **Administración** a los administradores (con un
+punto rojo y el número si hay solicitudes):
+- **Solicitudes**: cuentas que han pedido entrar (quién lo pide y para qué grupo). Aceptar
+  les da acceso; rechazar borra la solicitud.
+- **Con acceso**: dar acceso a un correo (opcionalmente como administrador), hacer o quitar
+  administrador y quitar el acceso. Nadie puede quitarse a sí mismo. Quien pierde el acceso
+  deja de sincronizar, pero conserva lo que tenga en su dispositivo.
 
 ### Dropbox
 

@@ -1,20 +1,18 @@
-// Firebase compartido con FinanceApp: misma cuenta de Google y mismo proyecto.
+// Firebase de ChordBook: cuenta de Google y proyecto propio (chordbook-4b905).
 //
-// No hace falta registrar nada: ChordBook se sirve desde el mismo dominio que FinanceApp
-// (diegoclindsey.github.io), que ya está autorizado en ese proyecto, y la configuración
-// pública de Firebase se lee del despliegue de FinanceApp. Las reglas de Firestore de
-// FinanceApp ya permiten a cada usuario de su lista blanca escribir en
-// users/{uid}/data/…, así que la biblioteca va a users/{uid}/data/chordbook.
+// Solo entran las cuentas de la lista blanca: access/{correo} (en minúsculas), con
+// { admin: true/false }. Los administradores la gestionan desde la app (pantalla
+// «Administración») y atienden las solicitudes de acceso (requests/{correo}). Las reglas de
+// Firestore (firebase/firestore.rules) lo hacen cumplir en el servidor.
 //
+// La biblioteca de cada cuenta va a users/{uid}/data/chordbook (troceada si es grande).
 // La sesión de Firebase se renueva sola: no caduca ni pide reconectar.
 
 import { CLOUD_CONFIG } from '../cloud-config.js';
 import { AuthError, ConflictError } from '../sync.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.0';
-const FINANCEAPP_CONFIG = '/financeapp/firebase/firebase-config.js';
-const FINANCEAPP_STORED = 'financeapp_fbx_config'; // clave de localStorage de FinanceApp (mismo dominio)
-const APP_NAME = 'chordbook'; // sesión propia: salir aquí no cierra FinanceApp
+const APP_NAME = 'chordbook';
 const DOC = 'chordbook';
 const PART_CHARS = 300_000; // < 1 MiB por documento aunque haya muchos acentos
 
@@ -28,42 +26,30 @@ function loadScript(src) {
   });
 }
 
-const usable = (cfg) => (cfg?.apiKey && cfg.projectId && !/VALUE|\.\.\./.test(cfg.apiKey) ? cfg : null);
+const usable = (cfg) => (cfg?.apiKey && cfg.projectId ? cfg : null);
+export const normEmail = (e) => String(e || '').trim().toLowerCase();
+export const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normEmail(e));
 
-/** Configuración que FinanceApp guarda en este navegador cuando se introduce a mano en su pantalla. */
-function storedByFinanceApp() {
-  try { return usable(JSON.parse(localStorage.getItem(FINANCEAPP_STORED))); } catch { return null; }
-}
-
-// Por orden: la fijada en cloud-config.js, la que publica el despliegue de FinanceApp
-// (si se construyó con los secrets de Firebase) y la que FinanceApp guardó en este navegador.
-async function findConfig() {
-  if (usable(CLOUD_CONFIG.firebase)) return CLOUD_CONFIG.firebase;
-  if (!window.FIREBASE_CONFIG) {
-    try { await loadScript(FINANCEAPP_CONFIG); } catch { /* sin secrets no se publica */ }
-  }
-  return usable(window.FIREBASE_CONFIG) || storedByFinanceApp();
-}
+export const NO_ACCESS = 'Tu cuenta no tiene acceso a ChordBook. Pide a quien te invitó (o a un administrador) que te dé acceso.';
+export const PENDING = 'Tu solicitud de acceso está pendiente: un administrador tiene que aceptarla.';
 
 function denied(e) {
-  if (e?.code === 'permission-denied') {
-    return new AuthError('Tu cuenta no tiene acceso. Usa la misma cuenta de Google que en FinanceApp.');
-  }
+  if (e?.code === 'permission-denied') return new AuthError(NO_ACCESS);
   if (e?.code === 'unauthenticated') return new AuthError('Hay que volver a iniciar sesión con Google.');
   return e;
 }
 
 export function firebaseProvider() {
+  const cfg = usable(CLOUD_CONFIG.firebase);
   let ready = null;
   let app = null;
   let user = null;
-  let configured = false;
+  let access = null; // { admin } de la cuenta conectada (null: sin comprobar o sin acceso)
 
-  /** Carga la configuración y el SDK, y espera a saber si hay sesión. */
+  /** Carga el SDK y espera a saber si hay sesión. */
   function prepare() {
+    if (!cfg) return Promise.resolve(false);
     ready ||= (async () => {
-      const cfg = await findConfig();
-      if (!cfg) { ready = null; return false; } // se reintenta: puede que FinanceApp se configure luego
       if (!window.firebase?.firestore) {
         await loadScript(`${SDK}/firebase-app-compat.js`);
         await Promise.all([loadScript(`${SDK}/firebase-auth-compat.js`), loadScript(`${SDK}/firebase-firestore-compat.js`)]);
@@ -72,44 +58,97 @@ export function firebaseProvider() {
       await new Promise((resolve) => {
         const off = app.auth().onAuthStateChanged((u) => { user = u; off(); resolve(); });
       });
-      app.auth().onAuthStateChanged((u) => (user = u));
-      configured = true;
+      app.auth().onAuthStateChanged((u) => { user = u; if (!u) access = null; });
       return true;
     })().catch((e) => { ready = null; throw e; });
     return ready;
   }
 
+  const db = () => app.firestore();
+  const me = () => normEmail(user?.email);
+
+  /** Lo que dice la lista blanca de la cuenta conectada: { admin } o null (sin acceso). */
+  async function checkAccess() {
+    if (!user) return null;
+    const snap = await db().collection('access').doc(me()).get();
+    access = snap.exists ? { admin: snap.data().admin === true } : null;
+    return access;
+  }
+
   const refs = () => {
     if (!user) throw new AuthError('Hay que iniciar sesión con Google.');
-    const data = app.firestore().collection('users').doc(user.uid).collection('data');
+    const data = db().collection('users').doc(user.uid).collection('data');
     return { main: data.doc(DOC), part: (i) => data.doc(`${DOC}_part_${i}`) };
+  };
+
+  /** Solo para administradores (las reglas lo impiden a los demás). */
+  const admin = {
+    async list() {
+      const snap = await db().collection('access').get();
+      return snap.docs.map((d) => ({ email: d.id, ...d.data() })).sort((a, b) => a.email.localeCompare(b.email));
+    },
+    async add(email, isAdmin = false) {
+      const e = normEmail(email);
+      if (!validEmail(e)) throw new Error('Ese correo no parece válido.');
+      const batch = db().batch();
+      batch.set(db().collection('access').doc(e), { admin: !!isAdmin, addedBy: me(), addedAt: firebase.firestore.FieldValue.serverTimestamp() });
+      batch.delete(db().collection('requests').doc(e)); // si lo había pedido, ya está atendido
+      await batch.commit();
+    },
+    async setAdmin(email, isAdmin) {
+      await db().collection('access').doc(normEmail(email)).update({ admin: !!isAdmin });
+    },
+    async remove(email) {
+      await db().collection('access').doc(normEmail(email)).delete();
+    },
+    async requests() {
+      const snap = await db().collection('requests').get();
+      return snap.docs.map((d) => ({ email: d.id, ...d.data() })).sort((a, b) => (a.at?.seconds || 0) - (b.at?.seconds || 0));
+    },
+    async reject(email) {
+      await db().collection('requests').doc(normEmail(email)).delete();
+    },
   };
 
   return {
     id: 'firebase',
-    name: 'Google (cuenta de FinanceApp)',
-    get where() { return `Firebase de FinanceApp${user?.email ? ` · ${user.email}` : ''}`; },
-    get configured() { return configured; },
+    name: 'Google (ChordBook)',
+    get where() { return `ChordBook en Google${user?.email ? ` · ${user.email}` : ''}`; },
+    get configured() { return !!cfg; },
+    get email() { return me(); },
+    /** { admin } si la cuenta conectada tiene acceso (comprobado), si no null. */
+    get access() { return access; },
     prepare,
+    checkAccess,
+    admin,
     isConnected: () => !!user,
 
     async connect() {
-      if (!(await prepare())) throw new Error('No se encontró la configuración de Firebase de FinanceApp.');
+      if (!(await prepare())) throw new Error('Falta la configuración de Firebase (js/cloud-config.js).');
       const cred = await app.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider());
       user = cred.user;
       // Comprueba ya el acceso, para avisar en el momento si la cuenta no está autorizada.
-      try { await refs().main.get(); } catch (e) { await app.auth().signOut(); user = null; throw denied(e); }
+      let ok = null;
+      try { ok = await checkAccess(); } catch { ok = null; }
+      if (!ok) {
+        let pending = false;
+        try { pending = (await db().collection('requests').doc(me()).get()).exists; } catch { /* sin permiso: no hay */ }
+        await app.auth().signOut();
+        user = null;
+        throw new AuthError(pending ? PENDING : NO_ACCESS);
+      }
     },
 
     async disconnect() {
       if (app) await app.auth().signOut();
       user = null;
+      access = null;
     },
 
     async download() {
       const r = refs();
       try {
-        return await app.firestore().runTransaction(async (tx) => {
+        return await db().runTransaction(async (tx) => {
           const main = await tx.get(r.main);
           if (!main.exists) return null;
           const { rev, parts } = main.data();
@@ -127,12 +166,12 @@ export function firebaseProvider() {
       for (let i = 0; i < text.length; i += PART_CHARS) chunks.push(text.slice(i, i + PART_CHARS));
       const rev = crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
       try {
-        await app.firestore().runTransaction(async (tx) => {
+        await db().runTransaction(async (tx) => {
           const main = await tx.get(r.main);
           const current = main.exists ? main.data().rev : null;
           if ((current ?? null) !== (baseRev ?? null)) throw new ConflictError();
           const oldParts = main.exists ? main.data().parts || 0 : 0;
-          chunks.forEach((text, i) => tx.set(r.part(i), { text, rev }));
+          chunks.forEach((t, i) => tx.set(r.part(i), { text: t, rev }));
           for (let i = chunks.length; i < oldParts; i++) tx.delete(r.part(i));
           tx.set(r.main, { rev, parts: chunks.length, app: 'chordbook', updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
         });
