@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   viewFor, defaultRoles, groupRoles, roleNames, lineKeys, paint, rangesFor, voiceHasPart,
-  songVoices, singersFor, voicesOf, setSingers, migrateVoices, voiceColor,
+  songVoices, singersFor, voicesOf, setSingers, migrateVoices, voiceColor, setVoiceColors,
   sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap,
 } from '../js/roles.js';
 
@@ -57,7 +57,17 @@ test('voces de la canción: cuántas, principal y partes', () => {
   assert.equal(songVoices({ voices: { count: 4, main: null, marks: {} } }).count, 4);
   const c = songVoices(song);
   assert.ok(voiceHasPart(c, 1) && voiceHasPart(c, 3) && !voiceHasPart(c, 2));
-  assert.equal(voiceColor(1), 0); assert.equal(voiceColor(7), 0);
+  assert.equal(voiceColor(1), 0); assert.equal(voiceColor(7), 6); assert.equal(voiceColor(9), 0);
+});
+
+test('colores de las voces elegidos (y los de por defecto si no valen)', () => {
+  setVoiceColors({ 2: 6, 3: 99, 4: 'x' });
+  assert.equal(voiceColor(1), 0);
+  assert.equal(voiceColor(2), 6);
+  assert.equal(voiceColor(3), 2);
+  assert.equal(voiceColor(4), 3);
+  setVoiceColors(null);
+  assert.equal(voiceColor(2), 1);
 });
 
 test('quién canta cada voz: bolo → cancionero → grupo → voz habitual', () => {
