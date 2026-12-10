@@ -242,18 +242,28 @@ punto rojo y el número si hay solicitudes):
 
 Con «Google (ChordBook)» conectado, un administrador puede crear un grupo **online**
 («Nuevo grupo» → «Dónde: Online») o pasar a online uno que ya tenga (menú ⋮ del grupo →
-«Pasar a online», pide el correo de cada integrante). Vive en `chordbook_groups/{id}` y
+«Pasar a online», pide el correo de cada integrante; se puede dejar en blanco y ponerlo
+luego en su ficha: sin correo, ese integrante no ve el grupo). Vive en `chordbook_groups/{id}` y
 **solo lo ven sus integrantes**: cada uno tiene asociado el correo de su cuenta de Google y,
 al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir nada.
 
 - **Admin del grupo**: añade y quita integrantes, cambia instrumentos, nombre y permisos, y
   puede borrar el grupo (desaparece para todos). Siempre queda al menos uno.
-- **Integrante con permiso de edición** («Puede editar») o **sin él** (solo ver).
+- **Integrante con permiso de edición** («Puede editar»): crea, cambia y borra canciones,
+  cancioneros y bolos del grupo. **Sin él**, solo los ve (si cambia algo, no se guarda y se
+  deshace).
+- **Mover cosas al grupo**: un cancionero o bolo cuyo grupo es online pasa al grupo con todo
+  lo que lleva (sus canciones; en un bolo, también sus cancioneros). Basta con elegir el grupo
+  en el cancionero o el bolo, o crear el bolo desde la página del grupo; al pasar un grupo a
+  online se mueven sus bolos y cancioneros. Lo que se añada después a algo del grupo también
+  se mueve. Lo movido sale de la copia personal y se marca con el nombre del grupo. Se guarda
+  en `chordbook_groups/{id}/items/{id}`; si dos cambian lo mismo, gana el último.
 - Al poner un correo sin acceso a ChordBook: si quien lo pone es administrador, se le da
   acceso; si es admin del grupo, se crea una solicitud que aparece en «Administración».
 - Los cambios llegan a los demás al momento mientras tienen la app abierta. Sin conexión
   se ve la última copia; al desconectar la cuenta, los grupos online se quitan del dispositivo.
-- Los grupos online no van en la copia personal (ni se importan o borran desde un `.json`).
+- Los grupos online y lo que hay en ellos no van en la copia personal. Borrar un grupo
+  online borra también lo de dentro.
 
 ### Dropbox
 
