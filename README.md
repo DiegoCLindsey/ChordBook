@@ -262,6 +262,15 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   acceso; si es admin del grupo, se crea una solicitud que aparece en «Administración».
 - Los cambios llegan a los demás al momento mientras tienen la app abierta. Sin conexión
   se ve la última copia; al desconectar la cuenta, los grupos online se quitan del dispositivo.
+- **Calendario** (pestaña Grupos → «Calendario», o «Calendario y ensayos» en un grupo
+  online): cuadrícula del mes con los bolos (ahora con hora opcional) y los ensayos, y debajo lo
+  próximo o lo del día que se toque. Se filtra por grupo (se recuerda en el dispositivo).
+- **Ensayos**: quien puede editar propone uno con **varias opciones** de día y hora (más
+  lugar, duración, repertorio y nota). Cada integrante marca en cada opción «Puedo» o «No
+  puedo» (aunque solo pueda ver); por los que no tienen correo responde quien edita. Cuentan
+  los integrantes que había al proponerlo. Se **confirma solo** en la primera opción en la que
+  pueden todos, y vuelve a propuesta si alguien deja de poder. Las respuestas van en
+  `chordbook_groups/{id}/votes`.
 - Los grupos online y lo que hay en ellos no van en la copia personal. Borrar un grupo
   online borra también lo de dentro.
 
