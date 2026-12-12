@@ -1073,3 +1073,26 @@ button.who { cursor: pointer; border-style: dashed; border-color: var(--border);
 .session-qr .qr-box { background: #fff; padding: 10px; border-radius: 12px; width: min(260px, 70vw); margin: 0.4rem auto 0.6rem; }
 .session-qr .qr-box svg { display: block; width: 100%; height: auto; }
 .session-qr .qr-code { font-size: 1.9rem; font-weight: 800; letter-spacing: 0.12em; margin: 0.2rem 0; font-variant-numeric: tabular-nums; }
+
+/* ---------- Comentarios: públicos (azul) y del grupo (violeta) ---------- */
+:root { --cm-pub: #1f6fd1; --cm-grp: #8a3fd1; }
+:root[data-theme='dark'] { --cm-pub: #6cb2ff; --cm-grp: #c99bff; }
+.cmt {
+  --cm: var(--cm-pub);
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.2em 0.45em;
+  margin: 0.25em 0 0.45em; padding: 0.3em 0.6em; border-left: 3px solid var(--cm); border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--cm) 11%, transparent); color: var(--text);
+  font-size: max(0.78em, 13px); line-height: 1.35; cursor: pointer; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.cmt.grp { --cm: var(--cm-grp); }
+.cmt svg { width: 1.05em; height: 1.05em; flex: none; color: var(--cm); align-self: center; }
+.cmt-t { flex: 1 1 12em; }
+.cmt-by { color: var(--cm); font-weight: 650; font-size: 0.85em; }
+.cmts-top { margin-bottom: 0.6rem; }
+.cmt-quote { white-space: pre-wrap; border-left: 3px solid var(--border); padding-left: 0.6rem; }
+.cmt-bar { flex-wrap: wrap; }
+.cmt-bar .btn svg { width: 1em; height: 1em; }
+.sheet.commenting [data-ck] { cursor: pointer; border-radius: 6px; outline: 1px dashed color-mix(in srgb, var(--cm-pub) 45%, transparent); outline-offset: 2px; margin-bottom: 0.15em; }
+.sheet.commenting [data-ck]:hover { background: color-mix(in srgb, var(--cm-pub) 8%, transparent); }
+.cmt-btn[aria-pressed='true'] { border-color: var(--cm-pub); color: var(--cm-pub); }
+.form-field textarea { width: 100%; font: inherit; padding: 0.5rem; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); resize: vertical; }

@@ -1252,8 +1252,14 @@ function pairLine(items, lyric, ctx, mode = 'full', key = null, hl = null) {
 }
 
 /** mode: 'full' (acordes), 'bass' (solo notas del bajo) o 'none' (solo letra). hl: subrayador de voces. */
-function renderLines(lines, ctx, mode = 'full', hl = null) {
+function renderLines(lines, ctx, mode = 'full', hl = null, notes = null) {
   const keyOf = (l) => hl?.keys.get(l) ?? null;
+  // Comentarios: debajo de su línea; al comentar, cada línea con letra se puede tocar.
+  const after = (l) => (l && notes ? (notes.byKey.get(notes.keys.get(l)) || []).map(commentHtml).join('') : '');
+  const tag = (html, l) => {
+    const k = l && notes?.mode ? notes.keys.get(l) : null;
+    return k == null ? html : html.replace('<div class="ln', `<div data-ck="${esc(k)}" class="ln`);
+  };
   let start = 0;
   let end = lines.length;
   while (start < end && lines[start].type === 'blank') start++;
@@ -1265,14 +1271,18 @@ function renderLines(lines, ctx, mode = 'full', hl = null) {
       const n = lines[i + 1];
       let lyric = null;
       let key = null;
+      let anchor = null;
       if (n && n.type === 'lyrics') {
         i++;
+        anchor = n;
         if (!n.hidden) { lyric = n.text; key = keyOf(n); }
       }
-      if (l.hidden || mode === 'none') { if (lyric != null) out += lyricLine(lyric, key, hl); }
-      else out += pairLine(l.items, lyric, ctx, mode, key, hl);
+      const shown = !n?.hidden ? anchor : null;
+      if (l.hidden || mode === 'none') { if (lyric != null) out += tag(lyricLine(lyric, key, hl), shown); }
+      else out += tag(pairLine(l.items, lyric, ctx, mode, key, hl), shown);
+      out += after(anchor);
     } else if (l.hidden) continue;
-    else if (l.type === 'lyrics') out += lyricLine(l.text, keyOf(l), hl);
+    else if (l.type === 'lyrics') out += tag(lyricLine(l.text, keyOf(l), hl), l) + after(l);
     else if (l.type === 'blank') out += '<div class="ln blank"></div>';
   }
   return out;
@@ -1327,7 +1337,7 @@ function renderSheet(lines, ctx, collapsed, view = {}) {
     .map((g, gi) => {
       const hidden = sectionHidden(g, view.overrides);
       if (hidden && !view.editing) return '';
-      const body = renderLines(g.lines, ctx, role.chords, view.hl);
+      const body = renderLines(g.lines, ctx, role.chords, view.hl, view.notes);
       if (g.label == null) return `<div class="sec-body" data-gi="${gi}">${body}</div>`;
       const c = collapsed.has(gi);
       const vis = view.editing
@@ -1340,7 +1350,8 @@ function renderSheet(lines, ctx, collapsed, view = {}) {
         <div class="sec-body">${body}</div></section>`;
     })
     .join('');
-  return html.trim() ? html : '<p class="empty">Esta canción todavía no tiene contenido.<br>Pulsa el lápiz para editarla.</p>';
+  const top = view.notes?.top.length ? `<div class="cmts-top">${view.notes.top.map(commentHtml).join('')}</div>` : '';
+  return html.trim() ? top + html : top + '<p class="empty">Esta canción todavía no tiene contenido.<br>Pulsa el lápiz para editarla.</p>';
 }
 
 // ---------- Diálogo de selección múltiple ----------
@@ -1581,7 +1592,9 @@ function formDialog({ title, fields, submitLabel = 'Guardar' }) {
       <form method="dialog">
         <h2>${esc(title)}</h2>
         ${fields.map((f, i) => `<label class="form-field"><span>${esc(f.label)}</span>
-          ${f.type === 'select'
+          ${f.type === 'textarea'
+            ? `<textarea name="${f.name}" rows="${f.rows || 3}" maxlength="${f.max || 500}"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${i === 0 ? ' autofocus' : ''}>${esc(f.value || '')}</textarea>`
+            : f.type === 'select'
             ? `<select name="${f.name}">${f.options.map((o) => `<option value="${esc(o.value)}"${o.value === (f.value || '') ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`
             : `<input name="${f.name}" type="${f.type || 'text'}" value="${esc(f.value || '')}"${f.required ? ' required' : ''}${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${i === 0 ? ' autofocus' : ''} autocomplete="off">`}</label>`).join('')}
         <div class="confirm-actions">
@@ -2547,6 +2560,156 @@ function applyVotes(gid, list) {
   refreshView?.();
 }
 
+// ---------- Comentarios ----------
+// Públicos: van en la canción (los ve quien la tenga; los pone quien puede editarla).
+// Del grupo: solo se ven dentro del grupo (en sus cancioneros, bolos y sesiones); en un grupo
+// online van en chordbook_groups/{id}/notes y los pone cualquier integrante; si no, en el grupo.
+const NOTES_KEY = 'chordbook.notes';
+let notesBy = (() => { try { return JSON.parse(kv.get(NOTES_KEY)) || {}; } catch { return {}; } })();
+const noteWatchers = new Map();
+const COMMENT_MAX = 500;
+function sanitizeComment(c) {
+  if (!c || typeof c.text !== 'string' || !c.text.trim()) return null;
+  return {
+    id: typeof c.id === 'string' && c.id ? c.id : uid(),
+    key: typeof c.key === 'string' ? c.key : '',
+    text: c.text.trim().slice(0, COMMENT_MAX),
+    ...(typeof c.by === 'string' && c.by ? { by: c.by } : {}),
+    ...(typeof c.name === 'string' && c.name ? { name: c.name } : {}),
+    at: Number(c.at) || 0,
+  };
+}
+const sanitizeComments = (list) => (Array.isArray(list) ? list.map(sanitizeComment).filter(Boolean) : []);
+function applyNotes(gid, list) {
+  const next = list.filter((n) => n && typeof n.songId === 'string')
+    .map((n) => ({ ...sanitizeComment({ ...n, at: providers.firebase.millis(n.at) }), songId: n.songId }))
+    .filter((n) => n.text);
+  if (JSON.stringify(next) === JSON.stringify(notesBy[gid] || [])) return;
+  notesBy = { ...notesBy, [gid]: next };
+  kv.set(NOTES_KEY, JSON.stringify(notesBy)).catch(() => {});
+  refreshView?.();
+}
+/** Comentarios del grupo para una canción. */
+const groupComments = (group, songId) => (group?.shared
+  ? (notesBy[group.id] || []).filter((n) => n.songId === songId)
+  : group?.comments?.[songId] || []);
+/** Todos los comentarios de una canción en un sitio, cada uno con su tipo: 'pub' o 'grp'. */
+function commentsFor(song, place) {
+  const pub = (song.comments || []).map((c) => ({ ...c, kind: 'pub' }));
+  const grp = place?.group ? groupComments(place.group, song.id).map((c) => ({ ...c, kind: 'grp', group: place.group.name })) : [];
+  return [...pub, ...grp].sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+/** Lo que necesita renderSheet: comentarios por línea y los generales (o de líneas que ya no están). */
+function notesView(song, list, mode = false) {
+  if (!list.length && !mode) return null;
+  const keys = lineKeys(song.lines);
+  const known = new Set(keys.values());
+  const byKey = new Map();
+  const top = [];
+  for (const c of list) {
+    if (c.key && known.has(c.key)) byKey.set(c.key, [...(byKey.get(c.key) || []), c]);
+    else top.push(c);
+  }
+  return { keys, byKey, top, mode };
+}
+const commentWho = (c) => c.name || (c.by ? c.by.split('@')[0] : '');
+function commentHtml(c) {
+  const where = c.kind === 'grp' ? c.group || 'Grupo' : 'Público';
+  const who = commentWho(c);
+  return `<div class="cmt ${c.kind}" data-act="cmt" data-cid="${esc(c.id)}" data-kind="${c.kind}">${ICON.comment}<span class="cmt-t">${esc(c.text)}</span><small class="cmt-by">${esc(where)}${who ? ` · ${esc(who)}` : ''}</small></div>`;
+}
+/** ¿Puedo poner comentarios públicos (en la canción) o del grupo? */
+const canCommentPub = (song) => !song.sharedIn || canEditIn(song.sharedIn);
+const canCommentGrp = (group) => !!group && (!group.shared || !!myMember(group));
+/** ¿Puedo cambiar (o borrar) este comentario? */
+function commentRights(c, song, group) {
+  if (c.kind === 'pub') { const ok = canCommentPub(song); return { edit: ok, remove: ok }; }
+  if (!group?.shared) return { edit: true, remove: true };
+  const mine = !!myEmail() && c.by === myEmail();
+  return { edit: mine, remove: mine || canEditIn(group.id) };
+}
+/** Nombre con el que firmo un comentario aquí. */
+const commentName = (place) => myMember(place?.group)?.name || viewerOf(place).member?.name || '';
+
+/** Guarda (o borra, con text null) un comentario. Devuelve true si cambia algo. */
+async function storeComment(song, place, kind, c, text) {
+  const group = place?.group || null;
+  if (kind === 'pub') {
+    if (noEdit(song)) return false;
+    const list = (song.comments || []).filter((x) => x.id !== c.id);
+    if (text != null) list.push(sanitizeComment({ ...c, text, at: c.at || Date.now() }));
+    if (list.length) song.comments = list; else delete song.comments;
+    save(song);
+    return true;
+  }
+  if (!group) return false;
+  if (group.shared) {
+    const others = (notesBy[group.id] || []).filter((x) => x.id !== c.id);
+    const mine = text != null ? { ...sanitizeComment({ ...c, text, by: myEmail(), at: c.at || Date.now() }), songId: song.id } : null;
+    notesBy = { ...notesBy, [group.id]: mine ? [...others, mine] : others };
+    try {
+      if (mine) await providers.firebase.notes.set(group.id, { id: mine.id, songId: song.id, key: mine.key, text: mine.text, name: mine.name || '' });
+      else await providers.firebase.notes.remove(group.id, c.id);
+    } catch (e) { toast(`No se pudo guardar el comentario: ${e?.message || e}`); }
+    return true;
+  }
+  const all = { ...group.comments };
+  const list = (all[song.id] || []).filter((x) => x.id !== c.id);
+  if (text != null) list.push(sanitizeComment({ ...c, text, at: c.at || Date.now() }));
+  if (list.length) all[song.id] = list; else delete all[song.id];
+  if (Object.keys(all).length) group.comments = all; else delete group.comments;
+  save(group);
+  return true;
+}
+
+/** Nuevo comentario en la línea key ('' = de toda la canción). Devuelve true si se guarda. */
+async function newCommentDialog(song, place, key) {
+  const group = place?.group || null;
+  const pub = canCommentPub(song);
+  const grp = canCommentGrp(group);
+  if (!pub && !grp) { toast('Aquí solo puedes ver: no tienes permiso para comentar.'); return false; }
+  const options = [
+    ...(grp ? [{ value: 'grp', label: `Del grupo «${group.name}» (solo lo ve el grupo)` }] : []),
+    ...(pub ? [{ value: 'pub', label: 'Público (va con la canción)' }] : []),
+  ];
+  const line = key ? key.slice(key.indexOf('|') + 1) : '';
+  const v = await formDialog({
+    title: line ? `Comentario: «${line.length > 40 ? `${line.slice(0, 40)}…` : line}»` : 'Comentario de la canción',
+    fields: [
+      { name: 'text', label: 'Comentario', type: 'textarea', required: true, max: COMMENT_MAX },
+      ...(options.length > 1 ? [{ name: 'kind', label: 'Quién lo ve', type: 'select', options, value: state.settings.commentKind === 'pub' && pub ? 'pub' : options[0].value }] : []),
+    ],
+  });
+  if (!v?.text) return false;
+  const kind = v.kind || options[0].value;
+  if (options.length > 1) { state.settings.commentKind = kind; persistLocal(); }
+  const name = commentName(place);
+  return storeComment(song, place, kind, { id: uid(), key, ...(name ? { name } : {}) }, v.text);
+}
+
+/** Tocar un comentario: cambiarlo o borrarlo (si se puede). */
+async function commentDialog(song, place, id, kind) {
+  const c = commentsFor(song, place).find((x) => x.id === id && x.kind === kind);
+  if (!c) return false;
+  const rights = commentRights(c, song, place?.group);
+  const who = commentWho(c);
+  const r = await choiceDialog({
+    title: c.kind === 'pub' ? 'Comentario público' : `Comentario del grupo «${place.group.name}»`,
+    message: `<p class="cmt-quote">${esc(c.text)}</p>${who ? `<p class="muted small">${esc(who)}</p>` : ''}`,
+    choices: [
+      ...(rights.remove ? [{ label: 'Borrar', value: 'del', kind: 'danger' }] : []),
+      ...(rights.edit ? [{ label: 'Cambiar', value: 'edit' }] : []),
+      { label: 'Cerrar', value: null, kind: 'primary' },
+    ],
+  });
+  if (r === 'del') return storeComment(song, place, c.kind, c, null);
+  if (r !== 'edit') return false;
+  const v = await formDialog({ title: 'Cambiar comentario', fields: [{ name: 'text', label: 'Comentario', type: 'textarea', required: true, max: COMMENT_MAX, value: c.text }] });
+  if (!v?.text || v.text === c.text) return false;
+  const { kind: _k, group: _g, ...plain } = c;
+  return storeComment(song, place, c.kind, plain, v.text);
+}
+
 // Escucha lo que hay en cada grupo online (canciones, cancioneros, bolos, ensayos).
 const itemWatchers = new Map(); // gid → parar
 function watchItems() {
@@ -2568,6 +2731,11 @@ function watchItems() {
     voteWatchers.set(gid, providers.firebase.votes.watch(gid, (list) => { if (list) applyVotes(gid, list); }));
   }
   for (const [gid, stop] of voteWatchers) if (!gids.has(gid)) { stop(); voteWatchers.delete(gid); delete votesBy[gid]; }
+  for (const gid of gids) {
+    if (noteWatchers.has(gid) || !stopShared) continue;
+    noteWatchers.set(gid, providers.firebase.notes.watch(gid, (list) => { if (list) applyNotes(gid, list); }));
+  }
+  for (const [gid, stop] of noteWatchers) if (!gids.has(gid)) { stop(); noteWatchers.delete(gid); delete notesBy[gid]; }
   // Lo de grupos de los que ya no soy (o al desconectar) se quita del dispositivo.
   let gone = false;
   for (const c of ITEM_KINDS) {
@@ -2686,7 +2854,14 @@ async function shareGroup(group) {
   group.shared = true;
   if (state.settings.me) delete state.settings.me[group.id]; // en online, yo soy el de mi correo
   markDeleted(group.id); // fuera de la copia personal
+  // Sus comentarios pasan a los del grupo online (firmados por mí).
+  const notes = Object.entries(group.comments || {}).flatMap(([songId, list]) => list.map((c) => ({ ...c, songId, name: c.name || '' })));
+  delete group.comments;
   save(group);
+  if (notes.length) {
+    notesBy = { ...notesBy, [group.id]: notes.map((c) => ({ ...c, by: myEmail() })) };
+    Promise.all(notes.map((c) => providers.firebase.notes.set(group.id, c))).catch(() => toast('Algún comentario del grupo no se pudo subir.'));
+  }
   toast(`«${group.name}» ya es online`);
   ensureAccess(group, given);
   // Sus bolos y cancioneros (con sus canciones) pasan al grupo.
@@ -2709,6 +2884,7 @@ async function deleteGroup(group) {
     try {
       await providers.firebase.items.removeAll(group.id);
       await providers.firebase.votes.removeFor(group.id);
+      await providers.firebase.notes.removeAll(group.id);
       await providers.firebase.groups.remove(group.id);
     } catch (e) { toast(`No se pudo eliminar: ${e?.message || e}`); return false; }
   }
@@ -3020,7 +3196,8 @@ async function startSession(seq) {
     const place = seq.kind === 'gig' ? placeOf(container, st.owner) : placeOf(null, container);
     const singers = {};
     for (const [n, { ids }] of singersFor(st.song, place)) singers[n] = ids;
-    return { song, sections: st.entry?.sections || null, off: stepOffset(st), from: seq.kind === 'gig' && st.owner !== container ? st.owner?.name || '' : '', singers };
+    const notes = groupComments(place.group, st.song.id).map(({ songId, ...c }) => c);
+    return { song, sections: st.entry?.sections || null, off: stepOffset(st), from: seq.kind === 'gig' && st.owner !== container ? st.owner?.name || '' : '', singers, notes };
   });
   const setlist = JSON.stringify({ v: 1, title: container.name, kind: seq.kind, steps, group: group ? { ...group } : null });
   if (setlist.length > 880000) return toast('El repertorio es demasiado grande para una sesión.');
@@ -3155,7 +3332,7 @@ function showSession(code) {
             <span class="song-meta"><span class="song-title">${esc(st.song.title)}</span><span class="song-artist">${[durText(songDuration(st.song, st.entry.sections)), esc(st.song.artist || '')].filter(Boolean).join(' · ')}${st.from ? `<span class="badge">${esc(st.from)}</span>` : ''}</span></span></div>
           <span class="key-chip${ctx.hasKey ? '' : ' plain'}"${ctx.hasKey ? ` style="--h:${hue(ctx.key.pc)}"` : ''}>${esc(label)}</span>
         </div>
-        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry.sections, role, hl: highlighter(st.song, here, who) })}
+        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry.sections, role, hl: highlighter(st.song, here, who), notes: notesView(st.song, [...(st.song.comments || []).map((c) => ({ ...c, kind: 'pub' })), ...st.notes]) })}
       </article>`;
     }).join('') + '<p class="cont-end">Fin de la sesión</p>';
     lastY = -1;
@@ -3260,7 +3437,11 @@ function showSession(code) {
       } catch { toast('La sesión está dañada.'); return go('#/'); }
       owner = d.owner;
       const g = set.group ? findGroup(set.group.id) || { ...sanitizeGroup(set.group), shared: !!set.group.shared } : null;
-      steps = set.steps.map((st) => ({ song: sanitizeSong(st.song), entry: { sections: st.sections || undefined }, off: Number(st.off) || 0, from: st.from || '', singers: st.singers }));
+      steps = set.steps.map((st) => ({
+        song: sanitizeSong(st.song), entry: { sections: st.sections || undefined }, off: Number(st.off) || 0, from: st.from || '', singers: st.singers,
+        // Comentarios del grupo, tal como estaban al crearla.
+        notes: sanitizeComments(st.notes).map((c) => ({ ...c, kind: 'grp', group: set.group?.name || 'Grupo' })),
+      }));
       // Las voces van resueltas en la sesión: un «bolo» con quién canta cada voz de cada canción.
       const voiceMap = {};
       for (const st of steps) {
@@ -3787,6 +3968,7 @@ function sanitizeSong(s) {
     ...(sanitizeSongVoices(s.voices) ? { voices: sanitizeSongVoices(s.voices) } : {}),
     ...(audioOf(s) ? { audio: audioOf(s) } : {}),
     ...(sanitizeSync(s.sync) ? { sync: sanitizeSync(s.sync) } : {}),
+    ...(sanitizeComments(s.comments).length ? { comments: sanitizeComments(s.comments) } : {}),
     ...(s.scale && SCALES[s.scale.type] ? { scale: { type: s.scale.type, ...(Number.isInteger(s.scale.root) && s.scale.root >= 0 && s.scale.root < 12 ? { root: s.scale.root } : {}) } } : {}),
     createdAt: Number(s.createdAt) || now,
     updatedAt: stampOf(s, now),
@@ -3843,6 +4025,14 @@ function sanitizeGig(g) {
   };
 }
 
+/** Comentarios del grupo (de este dispositivo): { songId: [comentario] }, o null. */
+function groupCommentsOf(g) {
+  if (!g?.comments || typeof g.comments !== 'object') return null;
+  const out = {};
+  for (const [id, list] of Object.entries(g.comments)) { const l = sanitizeComments(list); if (l.length) out[id] = l; }
+  return Object.keys(out).length ? out : null;
+}
+
 function sanitizeGroup(g) {
   const now = Date.now();
   return {
@@ -3852,6 +4042,7 @@ function sanitizeGroup(g) {
     members: sanitizeMembers(g.members, groupRoles({ roles: sanitizeRoles(g.roles) })),
     ...(sanitizeVoiceMap(g.voiceMap) ? { voiceMap: sanitizeVoiceMap(g.voiceMap) } : {}),
     ...(g.voiceModel === 2 ? { voiceModel: 2 } : legacy(g)),
+    ...(groupCommentsOf(g) ? { comments: groupCommentsOf(g) } : {}),
     createdAt: Number(g.createdAt) || now,
     updatedAt: stampOf(g, now),
   };
@@ -4178,7 +4369,7 @@ const memberName = (group, id) => group?.members.find((m) => m.id === id)?.name;
 const singerNames = (group, ids) => ids.map((id) => memberName(group, id)).filter(Boolean).join(', ');
 
 /** Tira bajo la cabecera: quién mira, voz principal y el botón de voces. */
-function roleBar(place, { voicing = null, song = null, book = null } = {}) {
+function roleBar(place, { voicing = null, song = null, book = null, comments = null } = {}) {
   const who = viewerOf(place);
   let note = '';
   if (book && who.group) {
@@ -4208,6 +4399,7 @@ function roleBar(place, { voicing = null, song = null, book = null } = {}) {
   return `<div class="role-bar">
     <button class="chip-btn${who.roles.length ? ' on' : ''}" data-act="as">${ICON.person}<span>Ver como: <b>${esc(who.label)}</b></span></button>
     ${canVoice ? `<button class="chip-btn" data-act="voices" aria-pressed="${voicing}">${ICON.marker}<span>Voces</span></button>` : ''}
+    ${comments ? `<button class="chip-btn cmt-btn" data-act="comments" aria-pressed="${comments.on}">${ICON.comment}<span>Comentarios${comments.n ? ` · ${comments.n}` : ''}</span></button>` : ''}
     ${note}
   </div>`;
 }
@@ -4225,7 +4417,7 @@ const SCOPE_LABEL = { group: 'Grupo', book: 'Cancionero', gig: 'Este bolo' };
  * Barra para repartir las voces de la canción: con qué voz se pinta (o goma), cuál es la
  * principal (las dos cosas son de la canción) y, con grupo, quién canta cada voz y dónde se guarda.
  */
-function voiceTools(song, place, pens, scope) {
+function voiceTools(song, place, pens, scope, byLine = false) {
   const cfg = songVoices(song);
   const count = Math.max(cfg.count, 2);
   const nums = Array.from({ length: count }, (_, i) => i + 1);
@@ -4248,11 +4440,14 @@ function voiceTools(song, place, pens, scope) {
       ${count < 8 ? `<button class="pen add" data-act="addvoice" aria-label="Añadir una voz">${ICON.plus}</button>` : ''}
       <button class="pen eraser" data-act="pen" data-v="" aria-pressed="${!pens.size}">Goma</button>
       <button class="pen eraser" data-act="vcolors" data-count="${count}">Colores</button>
+      <span class="seg" role="group" aria-label="Subrayar por">
+        <button class="pen scope" data-act="vline" data-l="0" aria-pressed="${!byLine}">Palabra</button>
+        <button class="pen scope" data-act="vline" data-l="1" aria-pressed="${byLine}">Línea</button></span>
       <button class="btn sm vt-done" data-act="voices">Hecho</button></div>
     <div class="vt-row">
       <label class="vt-label">Principal <select id="vmain">${[{ n: '', name: 'Ninguna' }, ...nums.map((n) => ({ n, name: voiceName(n) }))].map((v) => `<option value="${v.n}"${(cfg.main || '') === v.n ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label></div>
     ${who}
-    <p class="vt-help">El subrayado es de la canción y vale en cualquier grupo. Elige una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras.</p>`;
+    <p class="vt-help">El subrayado es de la canción y vale en cualquier grupo. Elige una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras${byLine ? '; con «Línea», tocar una palabra subraya (o quita) la línea entera' : ''}.</p>`;
 }
 
 /** Quién canta la Voz n de la canción, guardado en el grupo, el cancionero o el bolo (scope). */
@@ -4312,6 +4507,7 @@ function showViewer(id, seq = null, pos = -1) {
   let voicing = false;
   let pens = null; // voces (números) con las que se subraya a la vez (vacío = goma)
   let singerScope = null; // dónde se guarda quién canta: 'group' | 'book' | 'gig'
+  let commenting = false; // tocar una línea la comenta
   const from = handoff?.songId === song.id ? handoff : null;
   handoff = null;
   const contSeq = seq || songSeq(song);
@@ -4349,6 +4545,11 @@ function showViewer(id, seq = null, pos = -1) {
       <button class="btn sm" data-act="sections">Hecho</button>
     </div>
     <div class="voice-tools" id="voicebar" hidden></div>
+    <div class="sections-bar cmt-bar" id="cmtbar" hidden>
+      <span>Toca una línea para comentarla.</span>
+      <button class="btn sm" data-act="cmtgen">${ICON.comment}<span>De toda la canción</span></button>
+      <button class="btn sm primary" data-act="comments">Hecho</button>
+    </div>
     <div id="rolebar"></div>
     <main class="sheet" id="sheet"></main>
     <footer class="controls${prev || next ? ' has-nav' : ''}">
@@ -4375,13 +4576,16 @@ function showViewer(id, seq = null, pos = -1) {
     const off = stepOffset(tstep);
     const ctx = ctxFor(song.lines, off, true, song.key);
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
-    $('#rolebar').innerHTML = roleBar(place, { voicing, song });
+    const notes = commentsFor(song, place);
+    $('#rolebar').innerHTML = roleBar(place, { voicing, song, comments: { on: commenting, n: notes.length } });
+    $('#cmtbar').hidden = !commenting;
+    sheet.classList.toggle('commenting', commenting);
     const who = viewerOf(place);
     $('#voicebar').hidden = !voicing;
-    if (voicing) $('#voicebar').innerHTML = voiceTools(song, place, pens, singerScope);
+    if (voicing) $('#voicebar').innerHTML = voiceTools(song, place, pens, singerScope, !!state.settings.voiceByLine);
     sheet.classList.toggle('voicing', voicing);
     const role = voicing ? { chords: 'full', voices: [] } : viewFor(who.roles);
-    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, hl: highlighter(song, place, who, voicing) })
+    sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, hl: highlighter(song, place, who, voicing), notes: voicing ? null : notesView(song, notes, commenting) })
       + (next && !editingSections && seq.container.transitions ? pasilloHtml(transitionBetween(step, seq.steps[pos + 1])) : '')
       + (next && !editingSections
         ? `<a class="next-card" href="${next.href}"><small>Siguiente${esc(nextFrom)}</small><span>${esc(next.s.title)}</span>${ICON.next}</a>`
@@ -4420,8 +4624,23 @@ function showViewer(id, seq = null, pos = -1) {
 
   app.onclick = async (e) => {
     const b = e.target.closest('[data-act]');
-    if (!b) return;
+    if (!b) {
+      const ln = commenting && e.target.closest('#sheet [data-ck]');
+      if (ln && await newCommentDialog(song, place, ln.dataset.ck) && sheet.isConnected) draw();
+      return;
+    }
     switch (b.dataset.act) {
+      case 'comments':
+        commenting = !commenting;
+        if (commenting) { voicing = false; editingSections = false; $('#secbar').hidden = true; }
+        draw();
+        break;
+      case 'cmtgen':
+        if (await newCommentDialog(song, place, '') && sheet.isConnected) draw();
+        break;
+      case 'cmt':
+        if (await commentDialog(song, place, b.dataset.cid, b.dataset.kind) && sheet.isConnected) draw();
+        break;
       case 'sec': {
         const sec = b.closest('.sec');
         const gi = Number(sec.dataset.sec);
@@ -4440,6 +4659,7 @@ function showViewer(id, seq = null, pos = -1) {
         break;
       case 'voices':
         voicing = !voicing;
+        commenting = false;
         if (voicing && pens == null) {
           const who = viewerOf(place);
           const first = (who.member && voicesOf(song, place, who.member.id).values().next().value) || 1;
@@ -4468,6 +4688,11 @@ function showViewer(id, seq = null, pos = -1) {
       }
       case 'vscope':
         singerScope = b.dataset.s;
+        draw();
+        break;
+      case 'vline':
+        state.settings.voiceByLine = b.dataset.l === '1';
+        persistLocal();
         draw();
         break;
       case 'singers':
@@ -4524,13 +4749,16 @@ function showViewer(id, seq = null, pos = -1) {
   const apply = (wd) => {
     const line = wd.closest('[data-k]');
     if (!line) return;
-    const id = `${line.dataset.k}#${wd.dataset.a}`;
+    // Por línea: de la primera a la última palabra de la línea, de una vez.
+    const byLine = !!state.settings.voiceByLine;
+    const id = byLine ? line.dataset.k : `${line.dataset.k}#${wd.dataset.a}`;
     if (stroke.done.has(id)) return;
     stroke.done.add(id);
     const key = line.dataset.k;
     const text = key.slice(key.indexOf('|') + 1);
-    const a = Number(wd.dataset.a);
-    const b = Number(wd.dataset.b);
+    const words = byLine ? [...line.querySelectorAll('.wd')] : [wd];
+    const a = Math.min(...words.map((w) => Number(w.dataset.a)));
+    const b = Math.max(...words.map((w) => Number(w.dataset.b)));
     let cfg = stroke.cfg;
     if (stroke.erase) {
       for (const v of new Set(rangesFor(cfg, key).map((r) => r.v))) cfg = paint(cfg, key, text, a, b, v, false);
@@ -4646,7 +4874,7 @@ function showContinuous(seq, startAt = 1) {
           </a>
           ${key}
         </div>
-        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections, role, hl: highlighter(st.song, placeOf(gig, st.owner), who) })}
+        ${renderSheet(st.song.lines, ctx, collapsed[i], { overrides: st.entry?.sections, role, hl: highlighter(st.song, placeOf(gig, st.owner), who), notes: notesView(st.song, commentsFor(st.song, placeOf(gig, st.owner))) })}
         ${container.transitions && steps[i + 1] ? pasilloHtml(transitionBetween(st, steps[i + 1])) : ''}
       </article>`;
     }).join('') + `<p class="cont-end">${seq.kind === 'gig' ? 'Fin del bolo' : seq.kind === 'book' ? 'Fin del cancionero' : 'Fin'}</p>`;

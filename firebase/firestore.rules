@@ -17,6 +17,7 @@
 //                              (borrar deja { deleted: true }: así se lee solo lo cambiado)
 //   chordbook_groups/{id}/votes/{ensayo}__{quién}  respuesta a un ensayo propuesto:
 //                              { rid, voter (correo o 'm:<id>' si no tiene), answers: { opción: bool }, at }
+//   chordbook_groups/{id}/notes/{id}  comentario del grupo: { songId, key (línea), text, name, by, at }
 //   chordbook_sessions/{código}  modo sesión: { owner, title, setlist (JSON), state } y people/{correo}
 
 rules_version = '2';
@@ -100,6 +101,20 @@ service cloud.firestore {
           && (request.resource.data.voter == myEmail() || myEmail() in groupData(gid).editors);
         allow delete: if hasAccess()
           && (resource.data.voter == myEmail() || myEmail() in groupData(gid).editors);
+      }
+
+      // Comentarios del grupo en sus canciones: los escribe cualquier integrante (los suyos);
+      // los borra quien los escribió o quien puede editar.
+      match /notes/{nid} {
+        allow read: if hasAccess() && myEmail() in groupData(gid).emails;
+        allow create, update: if hasAccess() && myEmail() in groupData(gid).emails
+          && request.resource.data.keys().hasOnly(['songId', 'key', 'text', 'name', 'by', 'at'])
+          && request.resource.data.by == myEmail()
+          && request.resource.data.songId is string && request.resource.data.key is string
+          && request.resource.data.text is string && request.resource.data.text.size() <= 1000
+          && (resource == null || resource.data.by == myEmail());
+        allow delete: if hasAccess()
+          && (resource.data.by == myEmail() || myEmail() in groupData(gid).editors);
       }
     }
 

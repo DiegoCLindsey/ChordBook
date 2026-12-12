@@ -77,7 +77,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Voz 2… Voz N, con «+» para añadir más) y se marcan una sola vez: valen para cualquier grupo,
   cancionero o bolo. Se eligen una o varias voces (para las partes en las que entra todo el
   coro) y se toca o arrastra en horizontal sobre las palabras para subrayarlas para todas las
-  elegidas (si todas ya las tienen, se quitan; también hay goma). Lo que cantan varias voces
+  elegidas (si todas ya las tienen, se quitan; también hay goma). Con «Línea» en lugar de «Palabra», tocar una
+  palabra subraya o quita la línea entera. Lo que cantan varias voces
   se ve con una franja de cada color. La canción dice también cuál es la **voz principal**:
   quien la canta no ve marcas en la letra (la canta entera), solo «Cantas Voz 1» arriba. Los
   demás ven lo suyo en su **color de realce** (en bloque, con letra oscura: amarillo por
@@ -274,6 +275,20 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   `chordbook_groups/{id}/votes`.
 - Los grupos online y lo que hay en ellos no van en la copia personal. Borrar un grupo
   online borra también lo de dentro.
+
+### Comentarios
+
+En una canción, «Comentarios» (junto a «Ver como») activa el modo comentar: se toca una línea
+para comentarla, o «De toda la canción». Cada comentario se ve debajo de su línea (los de
+toda la canción, arriba), también en el modo continuo y en el modo sesión. Tocarlo deja
+cambiarlo o borrarlo, si se puede.
+
+- **Públicos** (en **azul**): van con la canción y los ve cualquiera que la tenga. Los pone
+  quien puede editarla.
+- **Del grupo** (en **violeta**, con el nombre del grupo): solo se ven en sus cancioneros, bolos
+  y sesiones. En un grupo online los pone **cualquier integrante**, aunque solo pueda ver; cada
+  uno cambia los suyos, y quien puede editar también puede borrar los de otros. Van en
+  `chordbook_groups/{id}/notes`.
 
 ### Modo sesión (teleprompter compartido)
 

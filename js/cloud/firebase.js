@@ -150,7 +150,8 @@ export function firebaseProvider() {
       return () => { stopped = true; unsubSnap?.(); unsubAuth?.(); };
     },
     async save(g) {
-      const { shared, ...data } = g;
+      // Los comentarios de un grupo online van aparte (notes).
+      const { shared, comments, ...data } = g;
       const clean = JSON.parse(JSON.stringify(data)); // sin undefined (Firestore no los admite)
       await db().collection('chordbook_groups').doc(g.id).set({ ...clean, ...groupLists(g), by: me() });
     },
@@ -230,6 +231,35 @@ export function firebaseProvider() {
       for (let i = 0; i < docs.length; i += 400) {
         const batch = db().batch();
         docs.slice(i, i + 400).forEach((d) => batch.delete(votesOf(gid).doc(d.id)));
+        await batch.commit();
+      }
+    },
+  };
+
+  /** Comentarios del grupo en sus canciones: chordbook_groups/{id}/notes/{id}. */
+  const notesOf = (gid) => db().collection('chordbook_groups').doc(gid).collection('notes');
+  const notes = {
+    watch(gid, cb) {
+      let stop = null;
+      let stopped = false;
+      prepare().then((ok) => {
+        if (!ok || stopped) return;
+        stop = notesOf(gid).onSnapshot((snap) => cb(snap.docs.map((d) => ({ ...d.data({ serverTimestamps: 'estimate' }), id: d.id }))), (e) => cb(null, e));
+      }).catch((e) => cb(null, e));
+      return () => { stopped = true; stop?.(); };
+    },
+    /** Crea o cambia un comentario propio. */
+    async set(gid, { id, songId, key, text, name }) {
+      await notesOf(gid).doc(id).set({ songId, key, text, name: name || '', by: me(), at: firebase.firestore.FieldValue.serverTimestamp() });
+    },
+    async remove(gid, id) {
+      await notesOf(gid).doc(id).delete();
+    },
+    async removeAll(gid) {
+      const snap = await notesOf(gid).get();
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = db().batch();
+        snap.docs.slice(i, i + 400).forEach((d) => batch.delete(notesOf(gid).doc(d.id)));
         await batch.commit();
       }
     },
@@ -322,6 +352,7 @@ export function firebaseProvider() {
     groups,
     items,
     votes,
+    notes,
     sessions,
     millis,
     isConnected: () => !!user,
