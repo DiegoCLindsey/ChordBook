@@ -2982,7 +2982,11 @@ async function startSession(seq) {
   const group = findGroup(container.groupId);
   const steps = seq.steps.map((st) => {
     const { sharedIn, ...song } = st.song;
-    return { song, sections: st.entry?.sections || null, off: stepOffset(st), from: seq.kind === 'gig' && st.owner !== container ? st.owner?.name || '' : '' };
+    // Quién canta cada voz aquí (bolo, cancionero, grupo), ya resuelto: en la sesión no hay bolo ni cancionero.
+    const place = seq.kind === 'gig' ? placeOf(container, st.owner) : placeOf(null, container);
+    const singers = {};
+    for (const [n, { ids }] of singersFor(st.song, place)) singers[n] = ids;
+    return { song, sections: st.entry?.sections || null, off: stepOffset(st), from: seq.kind === 'gig' && st.owner !== container ? st.owner?.name || '' : '', singers };
   });
   const setlist = JSON.stringify({ v: 1, title: container.name, kind: seq.kind, steps, group: group ? { ...group } : null });
   if (setlist.length > 880000) return toast('El repertorio es demasiado grande para una sesión.');
@@ -3199,8 +3203,16 @@ function showSession(code) {
       } catch { toast('La sesión está dañada.'); return go('#/'); }
       owner = d.owner;
       const g = set.group ? findGroup(set.group.id) || { ...sanitizeGroup(set.group), shared: !!set.group.shared } : null;
-      here = { gig: null, book: null, group: g };
-      steps = set.steps.map((st) => ({ song: sanitizeSong(st.song), entry: { sections: st.sections || undefined }, off: Number(st.off) || 0, from: st.from || '' }));
+      steps = set.steps.map((st) => ({ song: sanitizeSong(st.song), entry: { sections: st.sections || undefined }, off: Number(st.off) || 0, from: st.from || '', singers: st.singers }));
+      // Las voces van resueltas en la sesión: un «bolo» con quién canta cada voz de cada canción.
+      const voiceMap = {};
+      for (const st of steps) {
+        if (!st.singers || typeof st.singers !== 'object') continue;
+        const m = {};
+        for (const [n, ids] of Object.entries(st.singers)) if (Array.isArray(ids)) m[n] = ids.filter((x) => typeof x === 'string');
+        voiceMap[st.song.id] = m;
+      }
+      here = { gig: { voiceMap }, book: null, group: g };
       collapsed = steps.map(() => new Set());
       tl = buildTimeline(steps.map((st) => ({
         lines: st.song.lines,
