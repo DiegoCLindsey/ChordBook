@@ -112,11 +112,16 @@ service cloud.firestore {
         && request.resource.data.setlist is string && request.resource.data.setlist.size() < 900000;
       allow update: if hasAccess()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']);
-      allow delete: if hasAccess() && resource.data.owner == myEmail();
+      // La termina quien la abrió; si lleva 6 horas sin que nadie la toque (empezar, pausar,
+      // mover, ritmo), está abandonada y la puede borrar cualquiera con acceso.
+      allow delete: if hasAccess() && (resource.data.owner == myEmail()
+        || request.time > resource.data.state.at + duration.value(6, 'h'));
 
       match /people/{email} {
         allow read: if hasAccess();
         allow write: if hasAccess() && email == myEmail();
+        // Terminada la sesión, cualquiera con acceso puede limpiar quién quedaba dentro.
+        allow delete: if hasAccess() && !exists(/databases/$(database)/documents/chordbook_sessions/$(code));
       }
     }
 

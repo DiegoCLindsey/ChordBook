@@ -2973,6 +2973,40 @@ function showGroup(id) {
 const sessionUrl = (code) => `${location.origin}${location.pathname}#/session/${code}`;
 const fbReady = () => cloud.provider?.id === 'firebase' && providers.firebase.isConnected();
 let sessionQrOnOpen = null; // al crearla, se enseña el QR nada más entrar
+// Una sesión que lleva este tiempo sin que nadie la toque está abandonada (igual en las reglas).
+const SESSION_IDLE_MS = 6 * 3600 * 1000;
+const LAST_SESSION_KEY = 'chordbook.lastSession'; // { code, title }: la última en la que se estuvo
+const MY_SESSIONS_KEY = 'chordbook.mySessions'; // códigos de las que abrí, para limpiarlas
+const readKv = (k, d) => { try { return JSON.parse(kv.get(k)) ?? d; } catch { return d; } };
+const writeKv = (k, v) => (v == null ? kv.remove(k) : kv.set(k, JSON.stringify(v))).catch(() => {});
+/** ¿Abandonada? (con unos minutos de margen sobre las reglas, por si el reloj va adelantado) */
+const sessionStale = (data, margin = 0) => {
+  const at = providers.firebase.millis(data?.state?.at);
+  return !!at && Date.now() - at > SESSION_IDLE_MS + margin;
+};
+/** Olvida una sesión que ya no existe. */
+function forgetSession(code) {
+  if (readKv(LAST_SESSION_KEY, null)?.code === code) writeKv(LAST_SESSION_KEY, null);
+  const mine = readKv(MY_SESSIONS_KEY, []);
+  if (mine.includes(code)) writeKv(MY_SESSIONS_KEY, mine.filter((c) => c !== code));
+}
+let sessionsTidied = false;
+/**
+ * Borra las sesiones que abrí en este dispositivo y se quedaron abandonadas (sin terminar),
+ * una vez por arranque de la app. Las de otros las borra cualquiera que intente entrar.
+ */
+async function tidySessions() {
+  if (sessionsTidied || !fbReady()) return;
+  sessionsTidied = true;
+  const fb = providers.firebase;
+  for (const code of readKv(MY_SESSIONS_KEY, [])) {
+    try {
+      const s = await fb.sessions.get(code);
+      if (!s.exists) forgetSession(code);
+      else if (sessionStale(s.data, 5 * 60 * 1000)) { await fb.sessions.end(code); forgetSession(code); }
+    } catch { /* otra vez será */ }
+  }
+}
 
 /** Crea una sesión con el repertorio (las canciones van dentro: no hace falta tenerlas para unirse). */
 async function startSession(seq) {
@@ -3004,6 +3038,21 @@ async function startSession(seq) {
 }
 
 async function joinSessionDialog() {
+  // Si la última sesión en la que estuve sigue en marcha, ofrecer volver a ella.
+  const last = readKv(LAST_SESSION_KEY, null);
+  if (last?.code && fbReady()) {
+    const s = await providers.firebase.sessions.get(last.code).catch(() => null);
+    if (s && (!s.exists || sessionStale(s.data))) forgetSession(last.code);
+    else if (s) {
+      const r = await choiceDialog({
+        title: 'Unirse a una sesión',
+        message: `<p>«${esc(s.data.title || last.title || 'Sesión')}» (${esc(last.code)}) sigue en marcha. ¿Quieres volver a la anterior?</p>`,
+        choices: [{ label: 'Otra sesión', value: 'other' }, { label: 'Volver a la anterior', value: 'back', kind: 'primary' }],
+      });
+      if (!r) return;
+      if (r === 'back') return go(`#/session/${last.code}`);
+    }
+  }
   const v = await formDialog({ title: 'Unirse a una sesión', fields: [{ name: 'code', label: 'Código (o escanea su QR con la cámara)', required: true, placeholder: 'ABC234' }], submitLabel: 'Entrar' });
   if (!v) return;
   const code = normCode(v.code);
@@ -3193,10 +3242,18 @@ function showSession(code) {
   const onSnap = (snap, err) => {
     if (err || !snap) { if (err) toast(`Sesión: ${err.message || err}`); return; }
     if (!snap.exists) {
+      forgetSession(code);
       toast(set ? 'La sesión ha terminado.' : 'Esa sesión no existe o ya terminó.');
       return go('#/');
     }
     const d = snap.data;
+    if (!set && !snap.pending && sessionStale(d)) {
+      // Abandonada: se borra al intentar entrar (las reglas lo permiten a cualquiera con acceso).
+      forgetSession(code);
+      fb.sessions.end(code).catch(() => {});
+      toast('Esa sesión llevaba horas sin usarse y se ha cerrado.');
+      return go('#/');
+    }
     if (!set) {
       try {
         set = JSON.parse(d.setlist);
@@ -3220,6 +3277,11 @@ function showSession(code) {
         hidden: (g2) => sectionHidden(g2, st.entry.sections),
       })));
       document.title = `${set.title} · Sesión · ChordBook`;
+      writeKv(LAST_SESSION_KEY, { code, title: set.title });
+      if (owner === fb.email) {
+        const mine = readKv(MY_SESSIONS_KEY, []).filter((c) => c !== code);
+        writeKv(MY_SESSIONS_KEY, [code, ...mine].slice(0, 20));
+      }
       $('#stitle').textContent = set.title;
       app.querySelector('[data-act=exit]').dataset.owner = String(owner === fb.email);
       draw();
@@ -3317,11 +3379,13 @@ function showSession(code) {
         if (owner === fb.email) {
           const v = await choiceDialog({
             title: 'Salir de la sesión',
-            message: '<p>La abriste tú. ¿La terminas para todos o solo sales?</p>',
+            message: `<p>La abriste tú. ¿La terminas para todos o solo sales?</p><p class="muted small">${people.some((p) => p.email !== fb.email) ? 'Si solo sales, puedes volver con «Unirse a una sesión».' : 'No queda nadie más. Si solo sales, puedes volver con «Unirse a una sesión»; si nadie la toca en 6 horas, se cierra sola.'}</p>`,
             choices: [{ label: 'Cancelar', value: null }, { label: 'Terminar para todos', value: 'end', kind: 'danger' }, { label: 'Solo salir', value: 'leave', kind: 'primary' }],
           });
           if (!v) break;
-          if (v === 'end') await fb.sessions.end(code).catch((err) => toast(`No se pudo terminar: ${err?.message || err}`));
+          if (v === 'end') {
+            try { await fb.sessions.end(code); forgetSession(code); } catch (err) { toast(`No se pudo terminar: ${err?.message || err}`); }
+          }
         }
         go('#/');
         break;
@@ -5421,6 +5485,7 @@ async function checkAdmin(force = false) {
     if (!fb.isConnected()) { adminInfo = null; return syncAdminItem(); }
     const acc = await fb.checkAccess();
     adminInfo = { admin: !!acc?.admin, pending: acc?.admin ? (await fb.admin.requests()).length : 0 };
+    tidySessions();
   } catch { adminInfo = null; }
   syncAdminItem();
 }

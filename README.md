@@ -291,6 +291,12 @@ y no se guardan en su biblioteca).
   calcula cada dispositivo con un reloj común.
 - El chip del código muestra cuántos hay conectados. Quien la crea puede, al salir,
   **terminarla para todos** (se borra) o solo salir.
+- **Volver**: si sales sin terminarla, «Unirse a una sesión» te ofrece volver a la anterior
+  mientras siga en marcha (o elegir otra).
+- **Sin sesiones olvidadas**: una sesión que lleva **6 horas** sin que nadie la toque (empezar,
+  pausar, mover o ritmo) se da por abandonada. Se borra al intentar entrar en ella, y la app
+  borra al abrirse las que abriste tú y quedaron así. Terminarla borra también la lista de
+  quién estaba dentro.
 - Vive en `chordbook_sessions/{código}`; hace falta tener acceso a ChordBook.
 
 ### Menos lecturas y escrituras en Firebase

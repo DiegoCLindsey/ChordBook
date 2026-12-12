@@ -288,8 +288,23 @@ export function firebaseProvider() {
       });
       return () => { stopped = true; stop?.(); };
     },
+    /** { exists, data } de la sesión (una lectura). */
+    async get(code) {
+      if (!(await prepare())) throw new Error('Sin conexión con Google (ChordBook)');
+      const d = await sessionDoc(code).get();
+      return { exists: d.exists, data: d.exists ? d.data() : null };
+    },
+    /**
+     * Termina la sesión: la borra y después quita a quienes quedaran dentro (las reglas dejan
+     * borrarla a quien la abrió o, si lleva horas sin tocarse, a cualquiera con acceso).
+     */
     async end(code) {
       await sessionDoc(code).delete();
+      try {
+        const people = sessionDoc(code).collection('people');
+        const snap = await people.get();
+        await Promise.all(snap.docs.map((d) => people.doc(d.id).delete()));
+      } catch { /* se quedan unos documentos sueltos: no molestan */ }
     },
   };
 
