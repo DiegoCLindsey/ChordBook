@@ -801,10 +801,12 @@ function studyHead() {
 function studySync(view, now = false) {
   study.view = view;
   if (study.restore === undefined) {
-    // La primera vez tras abrir la app: vuelve a la canción que tenía el reproductor.
+    // La primera vez tras abrir la app: el reproductor vuelve a la canción que tenía y sigue por
+    // donde iba. En una lista (bolo, cancionero) la elige; con una hoja delante, solo si es la que
+    // se está leyendo: nunca mueve la hoja a otra (en el modo continuo saltaba decenas de canciones).
     const r = loadSavedPlayer();
     study.restore = null;
-    const i = r ? view.queue.findIndex((s) => s.id === r.song) : -1;
+    const i = r ? (view.list ? view.queue.findIndex((s) => s.id === r.song) : view.queue[view.index]?.id === r.song ? view.index : -1) : -1;
     const song = view.queue[i];
     if (song && audioOf(song) === r.audio) {
       study.resumeAt = r.pos > 3 ? r.pos : 0;
@@ -3886,6 +3888,9 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
     const cur = r?.repertoire ? `${r.repertoire.type}:${r.repertoire.id}` : '';
     const selectHtml = (gid) => repOptions(gid).map((o) => `<option value="${esc(o.value)}"${o.value === cur ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
     const firstGid = r ? r.groupId : groups[0]?.id;
+    // Por defecto, todo el grupo; al cambiarlo, los que ya estaban convocados siguen marcados.
+    const invited = new Set(r ? r.members : []);
+    const whoHtml = (gid) => (findGroup(gid)?.members || []).map((m) => `<label class="pick-chip"><input type="checkbox" name="who" value="${esc(m.id)}"${!r || invited.has(m.id) ? ' checked' : ''}><span>${esc(m.name)}</span></label>`).join('');
     dlg.innerHTML = `
       <form method="dialog">
         <h2>${r ? 'Ensayo' : 'Proponer ensayo'}</h2>
@@ -3894,6 +3899,10 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
           <div id="optrows">${opts.map(optRow).join('')}</div>
           <button type="button" class="chip-btn" data-r="addopt">${ICON.plus}<span>Añadir otra opción</span></button>
           <p class="muted small">Cada integrante marca las que puede. Se confirma la primera en la que puedan todos.</p>
+        </fieldset>
+        <fieldset class="reh-who"><legend>Convocados</legend>
+          <div id="whorows" class="who-picks">${whoHtml(firstGid)}</div>
+          <p class="muted small">Solo cuentan sus respuestas para confirmarlo.</p>
         </fieldset>
         <label class="form-field"><span>Título</span><input name="title" value="${esc(r?.title || '')}" placeholder="Ensayo" autocomplete="off"></label>
         <label class="form-field"><span>Lugar</span><input name="place" value="${esc(r?.place || '')}" placeholder="Opcional" autocomplete="off"></label>
@@ -3907,12 +3916,17 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
       </form>`;
     document.body.append(dlg);
     const form = dlg.querySelector('form');
-    form.elements.group?.addEventListener('change', () => { form.elements.rep.innerHTML = selectHtml(form.elements.group.value); });
+    form.elements.group?.addEventListener('change', () => {
+      form.elements.rep.innerHTML = selectHtml(form.elements.group.value);
+      dlg.querySelector('#whorows').innerHTML = whoHtml(form.elements.group.value);
+    });
     let result = null;
     form.addEventListener('submit', (e) => {
       const rows = [...dlg.querySelectorAll('.reh-opt-row')].map((row) => ({ id: row.dataset.id, date: row.querySelector('[name=d]').value, time: row.querySelector('[name=t]').value }));
       const options = rows.filter((o) => DATE_RE.test(o.date) && TIME_RE.test(o.time));
       if (!options.length) { e.preventDefault(); toast('Pon al menos un día y una hora.'); return; }
+      const members = [...dlg.querySelectorAll('[name=who]:checked')].map((x) => x.value);
+      if (!members.length) { e.preventDefault(); toast('Convoca al menos a una persona.'); return; }
       const [type, id] = form.elements.rep.value.split(':');
       result = {
         groupId: r ? r.groupId : form.elements.group?.value || groups[0]?.id,
@@ -3922,6 +3936,7 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
         duration: Number(form.elements.duration.value) || 120,
         note: form.elements.note.value.trim(),
         repertoire: type ? { type, id } : null,
+        members,
       };
     });
     dlg.addEventListener('click', (e) => {
@@ -3945,8 +3960,9 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
       if (target) {
         Object.assign(target, rest);
         if (repertoire) target.repertoire = repertoire; else delete target.repertoire;
+        if (target.closed && !target.options.some((o) => o.id === target.closed)) delete target.closed;
       } else {
-        target = { id: uid(), ...rest, ...(repertoire ? { repertoire } : {}), members: group.members.map((m) => m.id), sharedIn: group.id, createdAt: Date.now() };
+        target = { id: uid(), ...rest, ...(repertoire ? { repertoire } : {}), sharedIn: group.id, createdAt: Date.now() };
         state.rehearsals.push(target);
       }
       save(target);
@@ -4011,11 +4027,18 @@ function showRehearsal(id) {
         ? `<button class="who who-${a}" data-act="proxy" data-m="${esc(m.id)}" data-o="${esc(o.id)}" title="Responder por ${esc(m.name)}">${sym} ${label}</button>`
         : `<span class="who who-${a}">${sym} ${label}</span>`;
     };
+    const names = (list) => list.map((m) => esc(m.name)).join(', ');
+    const c = st.confirmed;
+    const allIn = st.people.length === (group?.members.length || 0);
+    const short = (o) => `${esc(o.date.slice(8))}/${esc(o.date.slice(5, 7))}<br>${esc(o.time)}`;
+    const cell = (m, o) => (o.yes.includes(m) ? '<td class="av-yes" title="Puede">✓</td>' : o.no.includes(m) ? '<td class="av-no" title="No puede">✗</td>' : '<td class="av-pend" title="Sin responder">·</td>');
     $('#rmain').innerHTML = `
-      ${st.confirmed
-        ? `<p class="reh-banner ok">✓ Confirmado: <strong>${esc(longDate(st.confirmed.date).toLowerCase())}</strong>, de ${esc(st.confirmed.time)} a ${esc(endTime(st.confirmed.time, r.duration))}</p>`
-        : `<p class="reh-banner tent">Propuesta: se confirma cuando puedan todos (${st.people.length}) en alguna opción.</p>`}
+      ${c
+        ? `<p class="reh-banner ok">✓ ${st.manual ? 'Cerrado' : 'Confirmado'}: <strong>${esc(longDate(c.date).toLowerCase())}</strong>, de ${esc(c.time)} a ${esc(endTime(c.time, r.duration))}${st.manual && (c.no.length || c.pending.length)
+          ? `<span class="reh-miss">${c.no.length ? `No pueden: ${names(c.no)}. ` : ''}${c.pending.length ? `Sin responder: ${names(c.pending)}.` : ''}</span>` : ''}</p>`
+        : `<p class="reh-banner tent">Propuesta: se confirma cuando puedan todos los convocados (${st.people.length}) en alguna opción${edit ? ', o cuando la cierres a mano' : ''}.</p>`}
       <dl class="reh-info">
+        <dt>Convocados</dt><dd>${allIn ? `Todo el grupo (${st.people.length})` : `${st.people.length}: ${names(st.people)}`}</dd>
         ${r.place ? `<dt>Lugar</dt><dd>${esc(r.place)}</dd>` : ''}
         <dt>Duración</dt><dd>${r.duration % 60 ? `${Math.floor(r.duration / 60)} h ${r.duration % 60} min` : `${r.duration / 60} h`}</dd>
         ${rep ? `<dt>Repertorio</dt><dd><a href="${repHref}">${esc(rep.name)}</a></dd>` : ''}
@@ -4033,8 +4056,16 @@ function showRehearsal(id) {
               <button class="btn sm${mine === 'no' ? ' danger-fill' : ''}" data-act="vote" data-v="0" aria-pressed="${mine === 'no'}">No puedo</button></div>` : ''}
           </div>
           <div class="who-list">${st.people.map((m) => mark(m, o)).join('')}</div>
+          ${edit ? (st.manual && c?.id === o.id
+            ? '<button class="chip-btn reh-close" data-act="reopen">Reabrir: volver a esperar respuestas</button>'
+            : c?.id === o.id ? '' : `<button class="chip-btn reh-close" data-act="close">Cerrar aquí${o.yes.length < st.people.length ? ` (pueden ${o.yes.length} de ${st.people.length})` : ''}</button>`) : ''}
         </li>`;
       }).join('')}</ul>
+      ${st.people.length && st.options.length > 1 ? `<h3 class="list-head">Disponibilidad por integrante</h3>
+      <div class="avail-wrap"><table class="avail">
+        <thead><tr><th></th>${st.options.map((o) => `<th class="${c?.id === o.id ? 'chosen' : ''}">${short(o)}</th>`).join('')}<th>Puede</th></tr></thead>
+        <tbody>${st.people.map((m) => `<tr><th>${esc(m.name)}${m === me ? ' (tú)' : ''}</th>${st.options.map((o) => cell(m, o)).join('')}<td class="av-sum">${st.options.filter((o) => o.yes.includes(m)).length}/${st.options.length}</td></tr>`).join('')}</tbody>
+      </table></div>` : ''}
       ${me && !st.people.includes(me) ? '<p class="hint">Entraste en el grupo después de proponerlo: tu respuesta no cuenta para este ensayo.</p>' : ''}`;
   };
   draw();
@@ -4060,6 +4091,16 @@ function showRehearsal(id) {
         if (a === true) setVote(r, m, b.dataset.o, false);
         else if (a === false) setVote(r, m, b.dataset.o, false); // quita el ✗
         else setVote(r, m, b.dataset.o, true);
+        break;
+      }
+      case 'close':
+      case 'reopen': {
+        if (noEdit(r)) break;
+        if (b.dataset.act === 'close') r.closed = b.closest('[data-o]').dataset.o;
+        else delete r.closed;
+        save(r);
+        draw();
+        toast(b.dataset.act === 'close' ? 'Ensayo cerrado: ya sale confirmado en la agenda' : 'Reabierto: vuelve a esperar respuestas');
         break;
       }
       case 'edit':
@@ -5007,6 +5048,7 @@ function showContinuous(seq, startAt = 1) {
   const sheet = $('#sheet');
   const playBtn = $('[data-act=play]');
   let aid = null;
+  let placed = false;
   const draw = () => {
     sheet.style.setProperty('--fs', `${state.settings.fontSize}px`);
     const who = viewerOf(here);
@@ -5153,6 +5195,7 @@ function showContinuous(seq, startAt = 1) {
   };
 
   aid = mountAid(sheet, () => {
+    if (!placed) return null; // aún no está en la canción con la que se abre
     // La canción que se lee (o la del instrumental en curso).
     const n = hold ? hold.n : reading()?.i ?? 0;
     const st = steps[n];
@@ -5199,13 +5242,18 @@ function showContinuous(seq, startAt = 1) {
   };
   // Empieza en la canción pedida, por donde se iba leyendo en el visor.
   const startIdx = from ? Math.max(0, steps.findIndex((st, i) => i >= startAt - 1 && st.song.id === from.songId)) : startAt - 1;
+  const place = () => {
+    placed = true;
+    aid.update(true);
+  };
   if (startIdx > 0 || from?.f) {
     requestAnimationFrame(() => {
       const el = document.getElementById(`song-${startIdx + 1}`);
       if (el) scrollToFraction(el, from?.f || 0);
       pos = window.scrollY;
+      place();
     });
-  }
+  } else place();
 
   app.onclick = (e) => {
     const inSheet = !!e.target.closest('#sheet');

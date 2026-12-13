@@ -1239,3 +1239,24 @@ dialog.confirm::backdrop, dialog.picker::backdrop { backdrop-filter: blur(2px); 
   ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
   .pulse, dialog.confirm[open], dialog.picker[open], .menu-pop { animation: none; }
 }
+
+/* Ensayos: convocados, cierre a mano y disponibilidad por integrante */
+.reh-who { border: 0; padding: 0; margin: 0 0 0.8rem; }
+.reh-who legend { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.4rem; }
+.who-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pick-chip { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; cursor: pointer; font-size: 0.9rem; background: var(--surface); }
+.pick-chip input { margin: 0; accent-color: var(--accent); }
+.pick-chip:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.reh-close { margin-top: 0.6rem; }
+.reh-miss { display: block; margin-top: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+.avail-wrap { overflow-x: auto; margin: 0 0 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.avail { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+.avail th, .avail td { padding: 0.45rem 0.55rem; text-align: center; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); white-space: nowrap; }
+.avail tbody tr:last-child th, .avail tbody tr:last-child td { border-bottom: 0; }
+.avail tbody th { text-align: left; font-weight: 600; position: sticky; left: 0; background: var(--surface); }
+.avail thead th { font-weight: 600; font-size: 0.78rem; color: var(--muted); line-height: 1.25; }
+.avail thead th.chosen { color: var(--ev-ok); }
+.av-yes { color: var(--ev-ok); font-weight: 700; }
+.av-no { color: var(--danger, #d33); font-weight: 700; }
+.av-pend { color: var(--muted); }
+.av-sum { color: var(--muted); font-variant-numeric: tabular-nums; }
