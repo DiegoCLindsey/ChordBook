@@ -19,7 +19,7 @@
       var t = localStorage.getItem('chordbook.theme') || ((JSON.parse(localStorage.getItem('chordbook.v1') || '{}') || {}).settings || {}).theme;
       var d = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = d ? 'dark' : 'light';
-      if (d) document.querySelector('meta[name=theme-color]').setAttribute('content', '#111113');
+      if (d) document.querySelector('meta[name=theme-color]').setAttribute('content', '#0e0e11');
     } catch (e) {}
   </script>
   <link rel="stylesheet" href="css/app.css">

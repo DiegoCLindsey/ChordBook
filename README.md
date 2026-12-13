@@ -5,6 +5,28 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 
 ## Uso
 
+### Navegación
+
+- **Barra inferior** (al alcance del pulgar): *Canciones*, *Cancioneros*, *Agenda* y *Grupos*.
+  Cada pestaña tiene su buscador y su botón «Nuevo» flotante; la papelera junto al buscador
+  activa el borrado por fila («Hecho» lo cierra).
+- **Cabecera de la portada**: *Sesión* (unirse o volver a una sesión compartida), el estado de
+  la **nube** y **Ajustes** (con un punto si hay solicitudes de administración pendientes).
+- **Ajustes** (`#/settings`) reúne lo que antes estaba repartido en menús: cuenta y nube,
+  administración, tema (automático / día / noche), notación, sostenidos y bemoles, tamaño de
+  letra, interfaz grande, unirse a una sesión, afinador, importar, exportar e instalar la app.
+- **Agenda**: los bolos y los ensayos de los grupos juntos, por fecha (próximos, sin fecha y
+  «Ver anteriores»). «Mes» abre el calendario; «Nuevo» crea un bolo o propone un ensayo.
+- **Cancioneros y bolos** muestran arriba **Empezar** y **Sesión**; el menú ⋮ queda para lo
+  menos frecuente (renombrar, grupo, pasillos, afinador, eliminar…).
+- **Panel Aa** en el pie del visor, del modo continuo y de la sesión: notación, alteraciones,
+  tamaño de letra y día/noche sin salir de la canción.
+- Las **ayudas** salen una vez como aviso con «Entendido» y no vuelven a aparecer.
+- Cambiar de pantalla usa transiciones suaves del navegador (se desactivan con «reducir
+  movimiento»).
+
+### Funciones
+
 - **Biblioteca**: busca, crea, importa (`.json`, `.txt`, `.cho`) y exporta canciones y cancioneros.
 - **Cancioneros**: agrupa canciones en listas ordenadas (un concierto, un repertorio…).
   Una misma canción puede estar en varios y cada cancionero decide su tono y qué secciones
@@ -48,7 +70,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 - **Tonalidad**: se calcula puntuando todos los acordes contra las 24 tonalidades (con más peso
   el primero y el último). Si no acierta, en el editor se toca el tono y se elige a mano;
   «Automática» vuelve a la calculada. Decide sostenidos/bemoles y los pasillos.
-- **Afinador**: menú ⋮ → «Afinador» (también en el bolo y en el modo continuo, sin salir del
+- **Afinador**: Ajustes → «Afinador» (también en el bolo y en el modo continuo, sin salir del
   repertorio). Usa el micrófono: guitarra (estándar, Drop D, medio tono abajo, Open G,
   DADGAD), bajo de 4 y 5 cuerdas, ukelele o cromático. Marca la cuerda, los cents y si hay que
   apretar o aflojar; se puede fijar una cuerda, cambiar el La de referencia (430–450 Hz) y oír
@@ -59,7 +81,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   compás por acorde en las partes instrumentales) y se muestra con «≈». Los cancioneros y
   bolos muestran el total; si ocultan secciones, la duración se ajusta en proporción.
 - **Visor**: secciones plegables, transposición por semitonos, cambio entre notación
-  americana (C D E) y latina (Do Re Mi), tamaño de letra, modo día/noche. La pantalla
+  americana (C D E) y latina (Do Re Mi), tamaño de letra y modo día/noche (todo en el panel **Aa** del pie). La pantalla
   no se apaga mientras se muestra una canción.
 - **Editor**: pega la canción en texto plano (acordes encima de la letra) o en ChordPro.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
@@ -119,7 +141,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     reproductor ofrece «Abrir en Spotify», que la pone en su app; se vuelve a ChordBook
     cambiando de app y la hoja se lleva a mano. Con «Sitio de ordenador» en Chrome sí suena
     entera aquí, con todo; en ese modo la página se dibuja como en un ordenador (diminuta):
-    **⋮ → Interfaz grande** la amplía hasta el ancho de la pantalla y la deja como en el
+    **Ajustes → Interfaz grande** la amplía hasta el ancho de la pantalla y la deja como en el
     móvil (se recuerda en ese dispositivo; en un ordenador solo agranda un poco). Al salir de
     las canciones, la música para.
   - **Escuchar** (auriculares, en la barra de arriba de las listas de bolos y cancioneros, del
@@ -151,12 +173,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   cualquier momento. La escala es **de la canción**: por defecto, la pentatónica de su tono
   (menor o mayor); se cambia tocando su nombre (raíz y tipo: pentatónicas, blues, mayor,
   menor, menor armónica, dórica, mixolidia) y se transpone con la canción.
-- **Copia de seguridad**: menú ⋮ → «Exportar copia (.json)». Un único `chordbook-AAAA-MM-DD.json`
+- **Copia de seguridad**: Ajustes → «Exportar copia». Un único `chordbook-AAAA-MM-DD.json`
   con todo: canciones, cancioneros, bolos, grupos y sus ajustes. «Importar…» acepta ese .json y
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no
   borra nada) o **reemplazar todo** (con una segunda confirmación que dice qué se borrará).
   También importa canciones `.cho`/`.txt` sueltas y los .zip de copias anteriores.
-- **Eliminar**: botón «Gestionar» en la lista de canciones o de cancioneros (aparece una
+- **Eliminar**: la papelera junto al buscador en la lista de canciones o de cancioneros (aparece una
   papelera por fila), «Eliminar» en el editor de la canción o en el menú del cancionero.
   Siempre se pide confirmación: al borrar una canción se avisa de en qué cancioneros está
   (se quita de ellos); al borrar un cancionero sus canciones no se borran. Con la copia en
@@ -176,8 +198,8 @@ Los datos se guardan en IndexedDB, no en `localStorage`: este último tiene ~5 M
 dominio y se comparte con FinanceApp (mismo `diegoclindsey.github.io`), así que podía decir
 «sin espacio» con muy pocas canciones. Lo que hubiera en `localStorage` se migra solo al
 abrir la app. Con varias pestañas abiertas, un cambio en una se refleja en las demás.
-- **Android / Chrome / Edge**: menú ⋮ → «Instalar app» (o el aviso del navegador).
-- **iPhone / iPad**: en Safari, Compartir → «Añadir a pantalla de inicio» (el menú ⋮ lo
+- **Android / Chrome / Edge**: Ajustes → «Instalar app» (o el aviso del navegador).
+- **iPhone / iPad**: en Safari, Compartir → «Añadir a pantalla de inicio» (Ajustes lo
   explica).
 
 Cuando se publica una versión nueva, la app lo avisa arriba con «Actualizar»; no se recarga
@@ -232,7 +254,7 @@ del proyecto, una vez, en <https://console.firebase.google.com/>:
    `https://diegoclindsey.github.io/*` y a las APIs Identity Toolkit, Token Service y
    Cloud Firestore.
 
-Con eso, el menú ⋮ de la portada muestra **Administración** a los administradores (con un
+Con eso, Ajustes muestra **Administración** a los administradores (con un
 punto rojo y el número si hay solicitudes):
 - **Solicitudes**: cuentas que han pedido entrar (quién lo pide y para qué grupo). Aceptar
   les da acceso; rechazar borra la solicitud.
@@ -264,8 +286,7 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   acceso; si es admin del grupo, se crea una solicitud que aparece en «Administración».
 - Los cambios llegan a los demás al momento mientras tienen la app abierta. Sin conexión
   se ve la última copia; al desconectar la cuenta, los grupos online se quitan del dispositivo.
-- **Calendario** (pestaña Grupos → «Calendario», o «Calendario y ensayos» en un grupo
-  online): cuadrícula del mes con los bolos (ahora con hora opcional) y los ensayos, y debajo lo
+- **Calendario** (Agenda → «Mes», o «Agenda del grupo» en un grupo): cuadrícula del mes con los bolos (ahora con hora opcional) y los ensayos, y debajo lo
   próximo o lo del día que se toque. Se filtra por grupo (se recuerda en el dispositivo).
 - **Ensayos**: quien puede editar propone uno con **varias opciones** de día y hora (más
   lugar, duración, repertorio y nota). Cada integrante marca en cada opción «Puedo» o «No
@@ -292,10 +313,10 @@ cambiarlo o borrarlo, si se puede.
 
 ### Modo sesión (teleprompter compartido)
 
-Con «Google (ChordBook)» conectado, el menú ⋮ de un cancionero o un bolo tiene **«Modo
-sesión»**: abre la hoja continua de todo el repertorio y muestra un **código QR** (y el código
-de 6 letras, para compartir o copiar). Los demás se unen escaneándolo o con «Unirse a una
-sesión» en el menú ⋮ de la portada; no necesitan tener las canciones (van dentro de la sesión
+Con «Google (ChordBook)» conectado, un cancionero o un bolo tiene el botón **«Sesión»**
+(junto a «Empezar»): abre la hoja continua de todo el repertorio y muestra un **código QR** (y el código
+de 6 letras, para compartir o copiar). Los demás se unen escaneándolo o con el botón **Sesión** de la
+cabecera de la portada (o Ajustes → «Unirse a una sesión»); no necesitan tener las canciones (van dentro de la sesión
 y no se guardan en su biblioteca).
 
 - **Todos a la par**: empezar, pausar, cambiar el ritmo o mover la hoja a mano en cualquier
@@ -310,8 +331,8 @@ y no se guardan en su biblioteca).
   le llega a todos sin salir y sin perder el sitio. La sube a la sesión quien la abrió o
   cualquier integrante de su grupo que tenga la versión nueva (también desde el editor, si
   fue su última sesión).
-- **Volver**: si sales sin terminarla, «Unirse a una sesión» te ofrece volver a la anterior
-  mientras siga en marcha (o elegir otra).
+- **Volver**: si sales sin terminarla, la portada muestra un aviso «Sesión en marcha · Volver»
+  mientras siga abierta, y el botón Sesión también ofrece volver a ella (o elegir otra).
 - **Sin sesiones olvidadas**: una sesión que lleva **6 horas** sin que nadie la toque (empezar,
   pausar, mover o ritmo) se da por abandonada. Se borra al intentar entrar en ella, y la app
   borra al abrirse las que abriste tú y quedaron así. Terminarla borra también la lista de
@@ -328,6 +349,9 @@ y no se guardan en su biblioteca).
 - Los grupos online solo descargan lo que ha cambiado desde la última vez (lo borrado deja
   una marca), en lugar de todo el grupo cada vez que se abre la app.
 - La comprobación de permisos de administración se hace como mucho cada 10 minutos.
+- Las respuestas a ensayos y los comentarios de grupo se escuchan **solo cuando hacen falta**
+  (al abrir la agenda, el calendario o una canción del grupo), no desde que se abre la app.
+- El aviso de «Sesión en marcha» de la portada consulta la sesión como mucho cada 2 minutos.
 
 ### Dropbox
 
