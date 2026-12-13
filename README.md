@@ -306,6 +306,10 @@ y no se guardan en su biblioteca).
   calcula cada dispositivo con un reloj común.
 - El chip del código muestra cuántos hay conectados. Quien la crea puede, al salir,
   **terminarla para todos** (se borra) o solo salir.
+- **Al día**: si alguien cambia una canción de la sesión (acordes, letra, voces, comentarios),
+  le llega a todos sin salir y sin perder el sitio. La sube a la sesión quien la abrió o
+  cualquier integrante de su grupo que tenga la versión nueva (también desde el editor, si
+  fue su última sesión).
 - **Volver**: si sales sin terminarla, «Unirse a una sesión» te ofrece volver a la anterior
   mientras siga en marcha (o elegir otra).
 - **Sin sesiones olvidadas**: una sesión que lleva **6 horas** sin que nadie la toque (empezar,

@@ -95,6 +95,7 @@ function save(...touched) {
   cloud.changed();
   for (const o of ok) if (o.shared) pushShared(o); else if (o.sharedIn && !moved.has(o)) pushItem(o);
   for (const o of moved) pushItem(o);
+  if (ok.some((o) => state.songs.includes(o))) relayLastSessionSoon();
   if (blocked.length) {
     toast(`No tienes permiso de edición en «${findGroup(blocked[0].sharedIn)?.name || 'el grupo'}»: no se ha guardado.`);
     refreshView?.();
@@ -3166,6 +3167,54 @@ function forgetSession(code) {
   const mine = readKv(MY_SESSIONS_KEY, []);
   if (mine.includes(code)) writeKv(MY_SESSIONS_KEY, mine.filter((c) => c !== code));
 }
+/**
+ * Repertorio de una sesión puesto al día con lo de este dispositivo: canciones más nuevas y
+ * comentarios del grupo. null si no hay nada que subir o no me toca (solo quien la abrió o un
+ * integrante de su grupo).
+ */
+const noteSig = (list) => JSON.stringify((list || []).map((c) => [c.id, c.key, c.text, c.name || '']));
+function sessionUpdate(setRaw, owner, groupId) {
+  const group = findGroup(groupId);
+  const member = !!group && (!group.shared || !!myMember(group));
+  if (owner !== providers.firebase.email && !member) return null;
+  let raw;
+  try { raw = JSON.parse(setRaw); } catch { return null; }
+  let changed = false;
+  raw.steps = (raw.steps || []).map((st) => {
+    let out = st;
+    const local = st.song?.id ? findSong(st.song.id) : null;
+    if (local && (Number(local.updatedAt) || 0) > (Number(st.song.updatedAt) || 0)) {
+      const { sharedIn, ...song } = local;
+      out = { ...out, song: JSON.parse(JSON.stringify(song)) };
+      changed = true;
+    }
+    if (member && st.song?.id) {
+      const notes = groupComments(group, st.song.id).map(({ songId, ...c }) => c);
+      if (noteSig(notes) !== noteSig(st.notes)) { out = { ...out, notes }; changed = true; }
+    }
+    return out;
+  });
+  if (!changed) return null;
+  const next = JSON.stringify(raw);
+  return next.length > 880000 ? null : next;
+}
+/** Al cambiar una canción fuera de la sesión (en el editor), se sube a la última sesión si sigue. */
+let relayTimer = null;
+function relayLastSessionSoon() {
+  const last = readKv(LAST_SESSION_KEY, null);
+  if (!last?.code || !fbReady()) return;
+  clearTimeout(relayTimer);
+  relayTimer = setTimeout(async () => {
+    if (location.hash === `#/session/${last.code}`) return; // la propia vista ya lo hace
+    try {
+      const fb = providers.firebase;
+      const s = await fb.sessions.get(last.code);
+      if (!s.exists || sessionStale(s.data)) return forgetSession(last.code);
+      const next = sessionUpdate(s.data.setlist, s.data.owner, s.data.groupId || '');
+      if (next) await fb.sessions.setSetlist(last.code, next);
+    } catch { /* la próxima vez */ }
+  }, 2500);
+}
 let sessionsTidied = false;
 /**
  * Borra las sesiones que abrí en este dispositivo y se quedaron abandonadas (sin terminar),
@@ -3313,6 +3362,8 @@ function showSession(code) {
   let shared = null; // { playing, c, at, pct }
   let offset = 0; // reloj del servidor − el de aquí (ms)
   let owner = '';
+  let groupId = '';
+  let setRaw = null; // el repertorio tal como está en la sesión (JSON)
   let people = [];
   let collapsed = [];
   const now = () => Date.now() + offset;
@@ -3433,10 +3484,42 @@ function showSession(code) {
     }
     if (!set) {
       try {
-        set = JSON.parse(d.setlist);
+        load(d.setlist);
       } catch { toast('La sesión está dañada.'); return go('#/'); }
       owner = d.owner;
+      groupId = d.groupId || '';
+      document.title = `${set.title} · Sesión · ChordBook`;
+      writeKv(LAST_SESSION_KEY, { code, title: set.title });
+      if (owner === fb.email) {
+        const mine = readKv(MY_SESSIONS_KEY, []).filter((c) => c !== code);
+        writeKv(MY_SESSIONS_KEY, [code, ...mine].slice(0, 20));
+      }
+      $('#stitle').textContent = set.title;
+      app.querySelector('[data-act=exit]').dataset.owner = String(owner === fb.email);
+      draw();
+      if (sessionQrOnOpen === code) { sessionQrOnOpen = null; sessionQrDialog(code, people); }
+    } else if (d.setlist !== setRaw) {
+      // Alguien ha subido canciones cambiadas: se redibuja sin perder el sitio.
+      try { load(d.setlist); refreshView(); } catch { /* se queda la anterior */ }
+    }
+    relay();
+    // Lo propio (aún sin hora del servidor) ya está aplicado.
+    if (snap.pending && d.state?.by === fb.email) return;
+    const st = d.state || {};
+    shared = { playing: !!st.playing, c: Number(st.c) || 0, pct: Number(st.pct) || 100, at: fb.millis(st.at) || now() };
+    if (shared.playing) endSent = false;
+    paintControls();
+    follow(true);
+  };
+
+  /** Carga el repertorio de la sesión (JSON). */
+  function load(raw) {
+    const next = JSON.parse(raw);
+    set = next;
+    setRaw = raw;
+    {
       const g = set.group ? findGroup(set.group.id) || { ...sanitizeGroup(set.group), shared: !!set.group.shared } : null;
+      const before = collapsed;
       steps = set.steps.map((st) => ({
         song: sanitizeSong(st.song), entry: { sections: st.sections || undefined }, off: Number(st.off) || 0, from: st.from || '', singers: st.singers,
         // Comentarios del grupo, tal como estaban al crearla.
@@ -3451,31 +3534,27 @@ function showSession(code) {
         voiceMap[st.song.id] = m;
       }
       here = { gig: { voiceMap }, book: null, group: g };
-      collapsed = steps.map(() => new Set());
+      collapsed = before.length === steps.length ? before : steps.map(() => new Set());
       tl = buildTimeline(steps.map((st) => ({
         lines: st.song.lines,
         dur: Math.max(10, (songDuration(st.song, st.entry.sections).sec || 60) - pausesOf(st.song.lines, st.entry.sections)),
         hidden: (g2) => sectionHidden(g2, st.entry.sections),
       })));
-      document.title = `${set.title} · Sesión · ChordBook`;
-      writeKv(LAST_SESSION_KEY, { code, title: set.title });
-      if (owner === fb.email) {
-        const mine = readKv(MY_SESSIONS_KEY, []).filter((c) => c !== code);
-        writeKv(MY_SESSIONS_KEY, [code, ...mine].slice(0, 20));
-      }
-      $('#stitle').textContent = set.title;
-      app.querySelector('[data-act=exit]').dataset.owner = String(owner === fb.email);
-      draw();
-      if (sessionQrOnOpen === code) { sessionQrOnOpen = null; sessionQrDialog(code, people); }
     }
-    // Lo propio (aún sin hora del servidor) ya está aplicado.
-    if (snap.pending && d.state?.by === fb.email) return;
-    const st = d.state || {};
-    shared = { playing: !!st.playing, c: Number(st.c) || 0, pct: Number(st.pct) || 100, at: fb.millis(st.at) || now() };
-    if (shared.playing) endSent = false;
-    paintControls();
-    follow(true);
-  };
+  }
+
+  /**
+   * Si aquí hay una versión más nueva de alguna canción (o de los comentarios del grupo), se sube
+   * a la sesión para que todos la vean. Lo hace quien la abrió o un integrante de su grupo.
+   */
+  let relaying = false;
+  function relay() {
+    if (!set || relaying || !setRaw) return;
+    const next = sessionUpdate(setRaw, owner, groupId);
+    if (!next) return;
+    relaying = true;
+    fb.sessions.setSetlist(code, next).catch(() => {}).finally(() => { relaying = false; });
+  }
   const stopWatch = fb.sessions.watch(code, onSnap);
   const stopPeople = fb.sessions.people(code, (list) => {
     people = list;
@@ -3507,7 +3586,8 @@ function showSession(code) {
   document.addEventListener('keydown', onKey);
   addEventListener('resize', onResize);
   function onResize() { keepPlace(() => {}); }
-  refreshView = () => keepPlace(draw);
+  // Al cambiar algo aquí (una canción, un comentario), se redibuja y, si hace falta, se sube.
+  refreshView = () => { keepPlace(draw); relay(); };
   viewCleanup = () => {
     cancelAnimationFrame(raf);
     clearTimeout(settleTimer);
