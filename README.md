@@ -151,8 +151,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     una canción. El reproductor tiene su propio botón ▶/pausa (además del de Spotify o
     YouTube), más fácil de tocar en el móvil, y ∨ para plegarlo: queda solo esa barra (la
     música sigue y se recuerda plegado). Se recuerda qué canción tenía y por dónde iba:
-    al recargar o volver a abrir la app, la lista (o el modo continuo) vuelve a esa canción y
-    el ▶ sigue desde ahí («sigue en 1:05»). No arranca sola: el navegador pide un toque.
+    al recargar o volver a abrir la app, la lista del bolo o cancionero vuelve a esa canción y
+    el ▶ sigue desde ahí («sigue en 1:05»). En una hoja (visor o modo continuo) solo sigue si
+    se está leyendo esa misma canción: abrir el reproductor nunca mueve la hoja a otra. No
+    arranca sola: el navegador pide un toque.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
     canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
     luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas
@@ -290,10 +292,17 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   próximo o lo del día que se toque. Se filtra por grupo (se recuerda en el dispositivo).
 - **Ensayos**: quien puede editar propone uno con **varias opciones** de día y hora (más
   lugar, duración, repertorio y nota). Cada integrante marca en cada opción «Puedo» o «No
-  puedo» (aunque solo pueda ver); por los que no tienen correo responde quien edita. Cuentan
-  los integrantes que había al proponerlo. Se **confirma solo** en la primera opción en la que
-  pueden todos, y vuelve a propuesta si alguien deja de poder. Las respuestas van en
-  `chordbook_groups/{id}/votes`.
+  puedo» (aunque solo pueda ver); por los que no tienen correo responde quien edita.
+  - **Convocados**: por defecto, todo el grupo; al proponerlo o cambiarlo se quita o añade a
+    quien haga falta. Solo cuentan sus respuestas.
+  - Se **confirma solo** en la primera opción en la que pueden todos los convocados, y vuelve a
+    propuesta si alguien deja de poder.
+  - **Cerrar a mano**: quien edita puede cerrar cualquier opción aunque no puedan todos («Cerrar
+    aquí (pueden 2 de 3)»). Sale confirmado en la agenda y el aviso dice quién no puede o no ha
+    respondido. «Reabrir» vuelve a esperar respuestas.
+  - **Disponibilidad por integrante**: una tabla con cada convocado y cada opción (✓, ✗ o sin
+    responder) y cuántas puede cada uno.
+  - Las respuestas van en `chordbook_groups/{id}/votes`.
 - Los grupos online y lo que hay en ellos no van en la copia personal. Borrar un grupo
   online borra también lo de dentro.
 

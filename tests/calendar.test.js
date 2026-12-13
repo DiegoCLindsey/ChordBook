@@ -68,3 +68,20 @@ test('hora de fin y orden', () => {
   assert.equal(endTime('23:00', 120), '23:59');
   assert.deepEqual(sortOptions([{ date: '2026-01-02', time: '10:00' }, { date: '2026-01-01', time: '11:00' }]).map((o) => o.date), ['2026-01-01', '2026-01-02']);
 });
+
+test('cerrar a mano una opción aunque no puedan todos', () => {
+  const votes = [{ voter: 'ana@x.com', answers: { o1: true, o2: false } }];
+  const st = rehearsalStatus({ ...r, closed: 'o2' }, group, votes);
+  assert.equal(st.confirmed.id, 'o2');
+  assert.equal(st.manual, true);
+  assert.equal(rehearsalStatus(r, group, votes).manual, false);
+  assert.equal(rehearsalStatus({ ...r, closed: 'nada' }, group, votes).confirmed, null, 'una opción que ya no existe no cuenta');
+  assert.equal(sanitizeRehearsal({ ...r, closed: 'o2' }).closed, 'o2');
+  assert.equal(sanitizeRehearsal({ ...r, closed: 'zz' }).closed, undefined);
+});
+
+test('solo cuentan los convocados', () => {
+  const st = rehearsalStatus({ ...r, members: ['a'] }, group, [{ voter: 'ana@x.com', answers: { o1: true } }]);
+  assert.deepEqual(st.people.map((m) => m.id), ['a']);
+  assert.equal(st.confirmed.id, 'o1');
+});

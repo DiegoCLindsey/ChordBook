@@ -1,10 +1,12 @@
 // Calendario de los grupos online: bolos y ensayos (propuestos con varias opciones).
 //
 // Un ensayo: { id, groupId, title, place, note, duration (min), repertoire?: { type, id },
-//   options: [{ id, date: 'AAAA-MM-DD', time: 'HH:MM' }], members: [ids de quienes cuentan] }.
+//   options: [{ id, date: 'AAAA-MM-DD', time: 'HH:MM' }], members: [ids de los convocados],
+//   closed?: idOpción (cerrada a mano por quien edita, aunque no puedan todos) }.
 // Las respuestas van aparte (cada uno escribe la suya): { rid, voter, answers: { idOpción: bool } },
 // con voter = correo del integrante o 'm:<id>' si no tiene (responde por él quien edita).
-// Se confirma solo: la primera opción en la que todos los que cuentan han dicho que pueden.
+// Se confirma solo: la primera opción en la que todos los convocados han dicho que pueden; o la
+// que haya cerrado a mano quien edita.
 
 export const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -21,7 +23,8 @@ export const sortOptions = (opts) =>
 /**
  * Estado de un ensayo con las respuestas dadas (votes: lista de { voter, answers }).
  * Cuentan los integrantes que había al proponerlo y siguen en el grupo.
- * → { people, options: [{ ...opción, yes, no, pending }], confirmed: opción | null }
+ * → { people, options: [{ ...opción, yes, no, pending }], confirmed: opción | null, manual }
+ * manual: la confirmada la cerró alguien a mano (no la eligió el «pueden todos»).
  */
 export function rehearsalStatus(r, group, votes = []) {
   const ids = new Set(r.members || []);
@@ -35,8 +38,10 @@ export function rehearsalStatus(r, group, votes = []) {
     }
     return out;
   });
+  const closed = r.closed ? options.find((o) => o.id === r.closed) : null;
+  if (closed) return { people, options, confirmed: closed, manual: true };
   const confirmed = people.length ? options.find((o) => o.yes.length === people.length) || null : null;
-  return { people, options, confirmed };
+  return { people, options, confirmed, manual: false };
 }
 
 /** Semanas (de lunes a domingo) del mes: cada día 'AAAA-MM-DD' o null fuera del mes. month: 0-11. */
@@ -69,6 +74,7 @@ export function sanitizeRehearsal(r, now = Date.now()) {
     ...(rep && (rep.type === 'book' || rep.type === 'gig') && typeof rep.id === 'string' ? { repertoire: { type: rep.type, id: rep.id } } : {}),
     options,
     members: (Array.isArray(r?.members) ? r.members : []).filter((x) => typeof x === 'string'),
+    ...(typeof r?.closed === 'string' && options.some((o) => o.id === r.closed) ? { closed: r.closed } : {}),
     createdAt: Number(r?.createdAt) || now,
     updatedAt: Number(r?.updatedAt) || now,
   };
