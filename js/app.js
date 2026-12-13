@@ -209,7 +209,7 @@ function applyTheme() {
   const t = state.settings.theme;
   const dark = t === 'dark' || (t !== 'light' && darkQuery.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#111113' : '#f7f6f2');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0e0e11' : '#f7f6f2');
   document.querySelectorAll('[data-act=theme]').forEach((b) => {
     b.innerHTML = dark ? ICON.sun : ICON.moon;
     b.setAttribute('aria-label', dark ? 'Cambiar a modo día' : 'Cambiar a modo noche');
@@ -324,6 +324,26 @@ const accidentalsBtn = () => {
 
 const themeBtn = () =>
   `<button class="icon-btn" data-act="theme" aria-label="${isDark() ? 'Cambiar a modo día' : 'Cambiar a modo noche'}">${isDark() ? ICON.sun : ICON.moon}</button>`;
+/**
+ * «Aa»: cómo se ve la hoja (notación, sostenidos y bemoles, tamaño de letra, día o noche), todo
+ * junto en un panel en vez de cuatro botones sueltos en la barra de abajo.
+ */
+const aaMenu = () => `<details class="menu aa-menu">
+    <summary class="icon-btn aa-btn" aria-label="Cómo se ve: notación, alteraciones, tamaño y tema" title="Cómo se ve">${ICON.type}</summary>
+    <div class="menu-pop aa-pop">
+      <div class="aa-row"><span>Notación</span>${notationBtn()}</div>
+      <div class="aa-row"><span>Alteraciones</span>${accidentalsBtn()}</div>
+      <div class="aa-row"><span>Letra</span><div class="stepper" role="group" aria-label="Tamaño de letra">
+        <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
+        <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button></div></div>
+      <div class="aa-row"><span>Día / noche</span>${themeBtn()}</div>
+    </div></details>`;
+// Los paneles «Aa» (y otros menús desplegables) se cierran al tocar fuera.
+document.addEventListener('click', (e) => {
+  // composedPath: el botón tocado puede cambiar de contenido (día/noche) y dejar de estar en el panel.
+  const path = e.composedPath();
+  document.querySelectorAll('details.aa-menu[open]').forEach((d) => { if (!path.includes(d)) d.open = false; });
+});
 const notationBtn = () =>
   `<button class="pill" data-act="notation" title="Cambiar notación (C D E / Do Re Mi)">${notationLabel()}</button>`;
 
@@ -1404,6 +1424,19 @@ const findBook = (id) => state.books.find((b) => b.id === id);
 const bookSongs = (book) => book.entries.filter((e) => findSong(e.songId));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+/** Consejo que se explica una vez: con «Entendido» no vuelve a salir en este dispositivo. */
+const tip = (id, html) => (state.settings.tips?.[id] ? '' : `<div class="tip" data-tip="${id}">${ICON.info}<p>${html}</p><button class="btn sm" data-act="tipok">Entendido</button></div>`);
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act=tipok]');
+  if (!b) return;
+  const t = b.closest('.tip');
+  state.settings.tips = { ...state.settings.tips, [t.dataset.tip]: true };
+  persistLocal();
+  t.remove();
+});
+const playRow = (id, href) => `<div class="play-row" id="${id}"><a class="btn primary play-btn" id="play" href="${href}">${ICON.play}<span>Empezar</span></a>
+  <button class="btn" data-act="session" title="Teleprompter compartido: todos a la par">${ICON.radio}<span>Sesión</span></button></div>`;
+
 function createBook(then) {
   const name = prompt('Nombre del cancionero', '')?.trim();
   if (!name) return;
@@ -1746,59 +1779,56 @@ async function deleteGig(gig) {
 
 // ---------- Portada: canciones, cancioneros y bolos ----------
 
+// Pestañas de la portada: abajo (al alcance del pulgar), como una app.
+const TABS = [
+  { id: 'songs', href: '#/', icon: 'note', label: 'Canciones' },
+  { id: 'books', href: '#/books', icon: 'book', label: 'Cancioneros' },
+  { id: 'agenda', href: '#/agenda', icon: 'calendar', label: 'Agenda' },
+  { id: 'groups', href: '#/groups', icon: 'users', label: 'Grupos' },
+];
+const tabBar = (cur) => `<nav class="tabbar" aria-label="Secciones">${TABS.map((t) =>
+  `<a href="${t.href}" data-tab="${t.id}"${t.id === cur ? ' aria-current="page"' : ''}>${ICON[t.icon]}<span>${t.label}</span></a>`).join('')}</nav>`;
+/** Ajustes, con un punto si hay algo pendiente (solicitudes de acceso). */
+const settingsBtn = () => `<a class="icon-btn settings-btn" href="#/settings" aria-label="Ajustes" title="Ajustes">${ICON.gear}<span class="dot"${adminInfo?.pending ? '' : ' hidden'}></span></a>`;
+const sessionBtn = () => `<button class="icon-btn" data-act="sessionmenu" aria-label="Modo sesión: unirse o volver" title="Modo sesión">${ICON.radio}</button>`;
+
 function showHome(tab) {
-  document.title = 'ChordBook';
   const books = tab === 'books';
-  const gigs = tab === 'gigs';
+  const gigs = tab === 'agenda';
   const groups = tab === 'groups';
+  const cur = TABS.find((t) => t.id === tab) || TABS[0];
+  document.title = tab === 'songs' ? 'ChordBook' : `${cur.label} · ChordBook`;
   app.innerHTML = `
-    <header class="bar">
-      <div class="brand">${ICON.note}<span>ChordBook</span></div>
+    <header class="bar home-bar">
+      <h1 class="big-title">${books || gigs || groups ? esc(cur.label) : `${ICON.note}<span>ChordBook</span>`}</h1>
       <span class="spacer"></span>
-      ${notationBtn()}
+      ${sessionBtn()}
       ${cloudBtn()}
-      ${themeBtn()}
-      <details class="menu">
-        <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
-        <div class="menu-pop">
-          <a href="#/sync">Copia en la nube</a>
-          <button data-act="import">Importar…</button>
-          <button data-act="export">Exportar copia (.json)</button>
-          <button data-act="tuner">Afinador</button>
-          <a href="#/admin" data-admin hidden>Administración</a>
-          <button data-act="joinsession">Unirse a una sesión</button>
-          <button data-act="bigui" role="menuitemcheckbox" aria-checked="${bigOn()}">Interfaz grande</button>
-          <button data-act="install" hidden>Instalar app</button>
-        </div>
-      </details>
+      ${settingsBtn()}
     </header>
-    <main class="library">
-      <nav class="tabs home-tabs">
-        <a href="#/" role="tab" aria-selected="${!books && !gigs && !groups}">${ICON.note}<span>Canciones</span></a>
-        <a href="#/books" role="tab" aria-selected="${books}">${ICON.book}<span>Cancioneros</span></a>
-        <a href="#/gigs" role="tab" aria-selected="${gigs}">${ICON.mic}<span>Bolos</span></a>
-        <a href="#/groups" role="tab" aria-selected="${groups}">${ICON.users}<span>Grupos</span></a>
-      </nav>
+    <main class="library home">
+      <a class="live-banner" id="live" hidden></a>
       <div class="list-tools">
-        <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : gigs ? 'Buscar bolo o lugar' : groups ? 'Buscar grupo o integrante' : 'Buscar por título o artista'}" autocomplete="off"></label>
-        <button class="btn manage-btn" data-act="manage" aria-pressed="false">Gestionar</button>
+        <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : gigs ? 'Buscar bolo, ensayo o lugar' : groups ? 'Buscar grupo o integrante' : 'Buscar por título o artista'}" autocomplete="off"></label>
+        ${gigs ? `<a class="btn month-btn" href="#/calendar" aria-label="Ver el mes">${ICON.calendar}<span>Mes</span></a>` : ''}
+        <button class="icon-btn manage-btn" data-act="manage" aria-pressed="false" aria-label="Gestionar (borrar)" title="Gestionar">${ICON.trash}</button>
       </div>
       <ul class="songs" id="list"></ul>
     </main>
     ${books
       ? `<button class="fab" data-act="newbook">${ICON.plus}<span>Nuevo cancionero</span></button>`
       : gigs
-        ? `<button class="fab" data-act="newgig">${ICON.plus}<span>Nuevo bolo</span></button>`
+        ? `<button class="fab" data-act="newgig">${ICON.plus}<span>Nuevo</span></button>`
         : groups
           ? `<button class="fab" data-act="newgroup">${ICON.plus}<span>Nuevo grupo</span></button>`
           : `<a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>`}
-    <input type="file" id="file" accept=".zip,.json,.txt,.cho,.crd,.chopro,.chordpro,.pro,text/plain,application/json,application/zip" multiple hidden>`;
+    ${tabBar(cur.id)}`;
 
   const q = $('#q');
   const list = $('#list');
-  const file = $('#file');
-  const menu = $('details.menu');
   let managing = false;
+  let showPast = false;
+  showLiveBanner();
   // En modo «gestionar» cada elemento lleva su papelera y deja de abrirse al tocarlo.
   const withDelete = (html, id, label) =>
     managing
@@ -1812,20 +1842,33 @@ function showHome(tab) {
       const items = [...state.groups]
         .filter((g) => !needle || norm(`${g.name} ${g.members.map((m) => m.name).join(' ')}`).includes(needle))
         .sort(byName);
-      const cal = state.groups.some((g) => g.shared) && !needle
-        ? `<li><a class="item" href="#/calendar"><span class="book-icon">${ICON.calendar}</span>
-            <div class="song-meta"><div class="song-title">Calendario</div><div class="song-artist">Bolos y ensayos de tus grupos online</div></div>
-            <span class="chev-r">${ICON.next}</span></a></li>` : '';
-      list.innerHTML = cal + (items.length
+      list.innerHTML = (items.length
         ? items.map((g) => withDelete(groupItem(g), g.id, g.name)).join('')
         : `<li class="empty">${state.groups.length ? 'No hay resultados.' : 'Aún no tienes grupos.<br>Crea tu grupo con sus integrantes y el rol de cada uno: cada cual verá la canción a su manera (acordes, bajo o su voz marcada).'}</li>`);
       return;
     }
     if (gigs) {
-      const items = sortGigs(state.gigs.filter((g) => !needle || norm(`${g.name} ${g.place || ''}`).includes(needle)));
-      list.innerHTML = items.length
-        ? items.map((g) => withDelete(gigItem(g), g.id, g.name)).join('')
-        : `<li class="empty">${state.gigs.length ? 'No hay resultados.' : 'Aún no tienes bolos.<br>Prepara el repertorio de cada actuación con cancioneros y canciones sueltas.'}</li>`;
+      // Agenda: bolos (de todos) y ensayos (de los grupos online), por fecha.
+      const today = todayStr();
+      const gl = state.gigs.filter((g) => !needle || norm(`${g.name} ${g.place || ''}`).includes(needle));
+      const rl = rehearsalEvents().filter((e) => !needle || norm(`${e.title} ${e.sub || ''}`).includes(needle));
+      const dated = [
+        ...gl.filter((g) => g.date).map((g) => ({ date: g.date, time: g.time || '', html: withDelete(gigItem(g), g.id, g.name) })),
+        ...rl.map((e) => ({ date: e.date, time: e.time, html: eventItem(e, true) })),
+      ].sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
+      const next = dated.filter((e) => e.date >= today);
+      const past = dated.filter((e) => e.date < today).reverse();
+      const undated = sortGigs(gl.filter((g) => !g.date));
+      const head = (t) => `<li class="list-head">${esc(t)}</li>`;
+      let html = '';
+      if (next.length) html += head('Próximamente') + next.map((e, i) => `${i === 0 || next[i - 1].date !== e.date ? `<li class="ev-date">${esc(longDate(e.date))}</li>` : ''}${e.html}`).join('');
+      if (undated.length) html += head('Sin fecha') + undated.map((g) => withDelete(gigItem(g), g.id, g.name)).join('');
+      if (past.length && (needle || managing)) html += head('Anteriores') + past.map((e) => e.html).join(''); // al buscar o borrar, todo a la vista
+      else if (past.length) {
+        html += `<li><button class="list-more" data-act="past" aria-expanded="${showPast}">${showPast ? 'Ocultar anteriores' : `Ver anteriores (${past.length})`}</button></li>`;
+        if (showPast) html += past.map((e) => e.html).join('');
+      }
+      list.innerHTML = html || `<li class="empty">${state.gigs.length || rl.length ? 'No hay resultados.' : 'Tu agenda está vacía.<br>Crea un bolo con su repertorio (cancioneros y canciones sueltas) o, en un grupo online, propón un ensayo.'}</li>`;
       return;
     }
     if (books) {
@@ -1847,29 +1890,27 @@ function showHome(tab) {
   q.oninput = draw;
   draw();
   refreshView = draw;
-  syncInstallItem();
   checkAdmin();
 
-  app.onclick = (e) => {
-    if (menu.open && !e.target.closest('.menu')) menu.open = false;
+  app.onclick = async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
-    if (act === 'theme') toggleTheme();
-    else if (act === 'notation') { toggleNotation(); draw(); }
-    else if (act === 'export') { menu.open = false; exportBackup(); }
-    else if (act === 'tuner') { menu.open = false; openTuner(); }
-    else if (act === 'joinsession') { menu.open = false; joinSessionDialog(); }
-    else if (act === 'bigui') { menu.open = false; setBig(!bigOn()); b.setAttribute('aria-checked', String(bigOn())); }
-    else if (act === 'install') { menu.open = false; offerInstall(); }
-    else if (act === 'import') { menu.open = false; file.click(); }
+    if (act === 'sessionmenu') sessionMenu();
     else if (act === 'newbook') createBook((book) => go(`#/book/${encodeURIComponent(book.id)}`));
-    else if (act === 'newgig') createGig();
-    else if (act === 'newgroup') createGroup();
+    else if (act === 'newgig') {
+      // En la agenda: un bolo o, si se puede en algún grupo online, proponer un ensayo.
+      const can = state.groups.filter((g) => g.shared && canEditIn(g.id));
+      const what = can.length ? await choiceDialog({ title: 'Nuevo', choices: [{ label: 'Proponer ensayo', value: 'reh' }, { label: 'Bolo', value: 'gig', kind: 'primary' }] }) : 'gig';
+      if (what === 'gig') createGig();
+      else if (what === 'reh') { const r = await rehearsalDialog(null, { groups: can }); if (r) go(rehearsalHref(r)); }
+    } else if (act === 'newgroup') createGroup();
+    else if (act === 'past') { showPast = !showPast; draw(); }
     else if (act === 'manage') {
       managing = !managing;
       b.setAttribute('aria-pressed', String(managing));
-      b.textContent = managing ? 'Hecho' : 'Gestionar';
+      b.innerHTML = managing ? '<span>Hecho</span>' : ICON.trash;
+      b.classList.toggle('on', managing);
       draw();
     } else if (act === 'del') {
       const id = b.closest('.manage-row').dataset.id;
@@ -1878,12 +1919,7 @@ function showHome(tab) {
       if (item) del(item).then((ok) => ok && draw());
     }
   };
-  file.onchange = async () => {
-    const picked = [...file.files];
-    file.value = '';
-    await importFiles(picked);
-    if (list.isConnected) draw();
-  };
+
 }
 
 /** toneAttrs: en un cancionero o bolo, el tono es un botón (data-act="tone" más estos atributos) para cambiarlo. */
@@ -1931,15 +1967,15 @@ function showBook(id) {
         <div class="menu-pop">
           <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!book.transitions}">Sugerir pasillos</button>
           <button data-act="bookgroup">Grupo…</button>
-          <button data-act="session">Modo sesión (teleprompter compartido)</button>
           <button data-act="rename">Renombrar cancionero</button>
           <button data-act="delbook" class="danger-text">Eliminar cancionero</button>
         </div>
       </details>
     </header>
     <main class="library">
+      ${tip('book', `Dentro de este cancionero, el tono que elijas y las secciones que ocultes (abre una canción y pulsa ${ICON.layers}) son solo suyos: no afectan a la canción ni a otros cancioneros.`)}
+      ${playRow('playrow', '#')}
       <div id="bookrole"></div>
-      <p class="hint book-hint">Dentro de este cancionero, el tono que elijas y las secciones que ocultes (abre una canción y pulsa ${ICON.layers}) son solo suyos: no afectan a la canción ni a otros cancioneros.</p>
       <ol class="songs entries" id="list"></ol>
     </main>
     <button class="fab" data-act="add">${ICON.plus}<span>Añadir canciones</span></button>`;
@@ -1952,6 +1988,8 @@ function showBook(id) {
     const total = totalText(book.entries.map((e) => songDuration(findSong(e.songId), e.sections)));
     $('#bcount').textContent = [findGroup(book.groupId)?.name, plural(book.entries.length, 'canción', 'canciones'), total].filter(Boolean).join(' · ');
     $('#bookrole').innerHTML = findGroup(book.groupId) ? roleBar(placeOf(null, book), { book }) : '';
+    $('#playrow').hidden = !book.entries.length;
+    if (book.entries.length) $('#play').href = songHref(book.entries[0].songId, book.id);
     list.classList.toggle('sorting', sorting);
     list.innerHTML = book.entries.length
       ? book.entries.map((e, i) => {
@@ -2177,7 +2215,7 @@ function showGig(id) {
   document.title = `${gig.name} · ChordBook`;
   app.innerHTML = `
     <header class="bar">
-      <a class="icon-btn" href="#/gigs" aria-label="Volver a bolos">${ICON.back}</a>
+      <a class="icon-btn" href="#/agenda" aria-label="Volver a la agenda">${ICON.back}</a>
       <div class="bar-title"><div class="t" id="gname"></div><div class="s" id="ginfo"></div></div>
       ${listenBtn()}
       <button class="icon-btn" data-act="sort" aria-pressed="false" aria-label="Ordenar y quitar del bolo">${ICON.sort}</button>
@@ -2186,18 +2224,15 @@ function showGig(id) {
         <div class="menu-pop">
           <button data-act="pasillos" role="menuitemcheckbox" aria-checked="${!!gig.transitions}">Sugerir pasillos</button>
           <button data-act="tuner">Afinador</button>
-          <button data-act="session">Modo sesión (teleprompter compartido)</button>
           <button data-act="editgig">Nombre, fecha, lugar y grupo</button>
           <button data-act="delgig" class="danger-text">Eliminar bolo</button>
         </div>
       </details>
     </header>
     <main class="library">
-      <p class="hint book-hint">Los cancioneros suenan con sus tonos y secciones. Las canciones sueltas pueden tener tono y secciones propios en este bolo (abre una y pulsa ${ICON.layers}).</p>
+      ${tip('gig', `Los cancioneros suenan con sus tonos y secciones. Las canciones sueltas pueden tener tono y secciones propios en este bolo (abre una y pulsa ${ICON.layers}).`)}
+      ${playRow('playrow', '#')}
       <div id="gigrole"></div>
-      <div class="play-row" id="playrow" hidden>
-        <a class="btn primary play-btn" id="play">${ICON.play}<span>Empezar</span></a>
-      </div>
       <ol class="songs entries gig-items" id="list"></ol>
     </main>
     <button class="fab" data-act="add">${ICON.plus}<span>Añadir</span></button>`;
@@ -2552,7 +2587,7 @@ const noEdit = (x) => {
 const VOTES_KEY = 'chordbook.votes';
 let votesBy = (() => { try { return JSON.parse(kv.get(VOTES_KEY)) || {}; } catch { return {}; } })();
 const voteWatchers = new Map();
-const votesOf = (r) => (votesBy[r.groupId] || []).filter((v) => v.rid === r.id);
+const votesOf = (r) => { watchVotes(r.groupId); return (votesBy[r.groupId] || []).filter((v) => v.rid === r.id); };
 function applyVotes(gid, list) {
   const next = list.filter((v) => v && typeof v.rid === 'string' && typeof v.voter === 'string').map(({ rid, voter, answers }) => ({ rid, voter, answers: answers || {} }));
   if (JSON.stringify(next) === JSON.stringify(votesBy[gid] || [])) return;
@@ -2592,7 +2627,7 @@ function applyNotes(gid, list) {
 }
 /** Comentarios del grupo para una canción. */
 const groupComments = (group, songId) => (group?.shared
-  ? (notesBy[group.id] || []).filter((n) => n.songId === songId)
+  ? (watchNotes(group.id), (notesBy[group.id] || []).filter((n) => n.songId === songId))
   : group?.comments?.[songId] || []);
 /** Todos los comentarios de una canción en un sitio, cada uno con su tipo: 'pub' o 'grp'. */
 function commentsFor(song, place) {
@@ -2711,6 +2746,17 @@ async function commentDialog(song, place, id, kind) {
   return storeComment(song, place, c.kind, plain, v.text);
 }
 
+/** Empieza a escuchar las respuestas a los ensayos de un grupo online (una vez; luego, solo cambios). */
+function watchVotes(gid) {
+  if (!gid || voteWatchers.has(gid) || !stopShared || !findGroup(gid)?.shared) return;
+  voteWatchers.set(gid, providers.firebase.votes.watch(gid, (list) => { if (list) applyVotes(gid, list); }));
+}
+/** Igual con los comentarios del grupo. */
+function watchNotes(gid) {
+  if (!gid || noteWatchers.has(gid) || !stopShared || !findGroup(gid)?.shared) return;
+  noteWatchers.set(gid, providers.firebase.notes.watch(gid, (list) => { if (list) applyNotes(gid, list); }));
+}
+
 // Escucha lo que hay en cada grupo online (canciones, cancioneros, bolos, ensayos).
 const itemWatchers = new Map(); // gid → parar
 function watchItems() {
@@ -2727,15 +2773,9 @@ function watchItems() {
     const since = have ? itemsSince[gid] || 0 : 0;
     itemWatchers.set(gid, providers.firebase.items.watch(gid, since, (list) => { if (list) applyItems(gid, list, !since); }));
   }
-  for (const gid of gids) {
-    if (voteWatchers.has(gid) || !stopShared) continue;
-    voteWatchers.set(gid, providers.firebase.votes.watch(gid, (list) => { if (list) applyVotes(gid, list); }));
-  }
+  // Respuestas a ensayos y comentarios del grupo: se escuchan solo cuando hacen falta
+  // (watchVotes / watchNotes, al abrir la agenda, un ensayo o una canción del grupo).
   for (const [gid, stop] of voteWatchers) if (!gids.has(gid)) { stop(); voteWatchers.delete(gid); delete votesBy[gid]; }
-  for (const gid of gids) {
-    if (noteWatchers.has(gid) || !stopShared) continue;
-    noteWatchers.set(gid, providers.firebase.notes.watch(gid, (list) => { if (list) applyNotes(gid, list); }));
-  }
   for (const [gid, stop] of noteWatchers) if (!gids.has(gid)) { stop(); noteWatchers.delete(gid); delete notesBy[gid]; }
   // Lo de grupos de los que ya no soy (o al desconectar) se quita del dispositivo.
   let gone = false;
@@ -2972,8 +3012,8 @@ function showGroup(id) {
     </header>
     <main class="library">
       <p class="hint online-hint" id="online-hint" hidden></p>
-      <p class="cal-link" id="cal-link" hidden><a class="chip-btn" href="#/calendar/${encodeURIComponent(group.id)}">${ICON.calendar}<span>Calendario y ensayos</span></a></p>
-      <p class="hint book-hint">Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.</p>
+      <p class="cal-link" id="cal-link" hidden><a class="btn" href="#/calendar/${encodeURIComponent(group.id)}">${ICON.calendar}<span>Agenda del grupo: bolos y ensayos</span></a></p>
+      ${tip('group', `Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.`)}
       <h3 class="list-head">Instrumentos y voces</h3>
       <div class="role-chips role-list" id="roles"></div>
       <h3 class="list-head">Integrantes</h3>
@@ -2997,7 +3037,7 @@ function showGroup(id) {
     app.querySelector('[data-share]').hidden = group.shared || !canCreateOnline();
     const hint = $('#online-hint');
     hint.hidden = !group.shared;
-    $('#cal-link').hidden = !group.shared;
+    $('#cal-link').hidden = !group.shared && !state.gigs.some((g) => g.groupId === group.id && g.date);
     hint.textContent = !group.shared ? '' : !myEmail() ? 'Grupo online: conéctate con «Google (ChordBook)» en «Copia en la nube» para ver sus cambios.'
       : can ? 'Grupo online: lo ven sus integrantes al entrar con su cuenta de Google. Tú lo administras.'
       : 'Grupo online: solo sus admins pueden cambiar integrantes e instrumentos.';
@@ -3163,6 +3203,7 @@ const sessionStale = (data, margin = 0) => {
 };
 /** Olvida una sesión que ya no existe. */
 function forgetSession(code) {
+  if (liveCache.code === code) liveCache = { code: null, at: -Infinity, v: null };
   if (readKv(LAST_SESSION_KEY, null)?.code === code) writeKv(LAST_SESSION_KEY, null);
   const mine = readKv(MY_SESSIONS_KEY, []);
   if (mine.includes(code)) writeKv(MY_SESSIONS_KEY, mine.filter((c) => c !== code));
@@ -3263,21 +3304,63 @@ async function startSession(seq) {
   }
 }
 
+/**
+ * ¿Sigue en marcha mi última sesión? { code, title } o null. Se pregunta a la nube como mucho
+ * cada dos minutos (la portada lo enseña sin gastar lecturas cada vez que se vuelve a ella).
+ */
+let liveCache = { code: null, at: -Infinity, v: null };
+async function liveSession() {
+  const last = readKv(LAST_SESSION_KEY, null);
+  if (!last?.code || !fbReady()) return null;
+  if (liveCache.code === last.code && performance.now() - liveCache.at < 120000) return liveCache.v;
+  let v = null;
+  try {
+    const s = await providers.firebase.sessions.get(last.code);
+    if (s.exists && !sessionStale(s.data)) v = { code: last.code, title: s.data.title || last.title || 'Sesión' };
+    else {
+      // Abandonada: si la abrí yo, se borra ya (si no, la limpieza de arranque no la vería).
+      if (s.exists && readKv(MY_SESSIONS_KEY, []).includes(last.code)) await providers.firebase.sessions.end(last.code).catch(() => {});
+      forgetSession(last.code);
+    }
+  } catch { return null; }
+  liveCache = { code: last.code, at: performance.now(), v };
+  return v;
+}
+/** Aviso arriba en la portada: «Sesión en marcha · Volver». */
+async function showLiveBanner() {
+  const v = await liveSession();
+  const el = document.getElementById('live');
+  if (!el || !v) return;
+  el.href = `#/session/${v.code}`;
+  el.innerHTML = `<span class="pulse" aria-hidden="true"></span><span class="live-t">Sesión en marcha · <b>${esc(v.title)}</b></span><span class="live-go">Volver ${ICON.next}</span>`;
+  el.hidden = false;
+}
+/** Botón de sesión de la portada: volver a la que sigue en marcha, unirse con código o crear una. */
+async function sessionMenu() {
+  if (!fbReady()) {
+    const r = await choiceDialog({
+      title: 'Modo sesión',
+      message: '<p>Un teleprompter compartido: todos a la par, con el mismo avance y la misma pausa. Se crea desde un cancionero o un bolo y los demás se unen con su QR o su código.</p><p>Hace falta conectar «Google (ChordBook)» en «Copia en la nube».</p>',
+      choices: [{ label: 'Cerrar', value: null }, { label: 'Ir a «Copia en la nube»', value: 'sync', kind: 'primary' }],
+    });
+    if (r === 'sync') go('#/sync');
+    return;
+  }
+  joinSessionDialog();
+}
+
 async function joinSessionDialog() {
   // Si la última sesión en la que estuve sigue en marcha, ofrecer volver a ella.
-  const last = readKv(LAST_SESSION_KEY, null);
-  if (last?.code && fbReady()) {
-    const s = await providers.firebase.sessions.get(last.code).catch(() => null);
-    if (s && (!s.exists || sessionStale(s.data))) forgetSession(last.code);
-    else if (s) {
-      const r = await choiceDialog({
-        title: 'Unirse a una sesión',
-        message: `<p>«${esc(s.data.title || last.title || 'Sesión')}» (${esc(last.code)}) sigue en marcha. ¿Quieres volver a la anterior?</p>`,
-        choices: [{ label: 'Otra sesión', value: 'other' }, { label: 'Volver a la anterior', value: 'back', kind: 'primary' }],
-      });
-      if (!r) return;
-      if (r === 'back') return go(`#/session/${last.code}`);
-    }
+  liveCache.at = -Infinity; // aquí se pregunta siempre
+  const live = await liveSession();
+  if (live) {
+    const r = await choiceDialog({
+      title: 'Unirse a una sesión',
+      message: `<p>«${esc(live.title)}» (${esc(live.code)}) sigue en marcha. ¿Quieres volver a la anterior?</p>`,
+      choices: [{ label: 'Otra sesión', value: 'other' }, { label: 'Volver a la anterior', value: 'back', kind: 'primary' }],
+    });
+    if (!r) return;
+    if (r === 'back') return go(`#/session/${live.code}`);
   }
   const v = await formDialog({ title: 'Unirse a una sesión', fields: [{ name: 'code', label: 'Código (o escanea su QR con la cámara)', required: true, placeholder: 'ABC234' }], submitLabel: 'Entrar' });
   if (!v) return;
@@ -3335,16 +3418,10 @@ function showSession(code) {
       <button class="icon-btn" data-act="exit" aria-label="Salir de la sesión">${ICON.back}</button>
       <div class="bar-title"><div class="t" id="stitle">Sesión</div><div class="s" id="cur">Conectando…</div></div>
       <button class="chip-btn session-code" data-act="qr" aria-label="Código de la sesión y QR"><span id="scode">${esc(code)}</span><small id="speople"></small></button>
-      ${themeBtn()}
     </header>
     <main class="sheet continuous session" id="sheet"></main>
     <footer class="controls prompt-controls">
-      ${notationBtn()}
-      ${accidentalsBtn()}
-      <div class="stepper" role="group" aria-label="Tamaño de letra">
-        <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
-        <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
-      </div>
+      ${aaMenu()}
       <div class="stepper prompt" role="group" aria-label="Teleprompter compartido">
         <button class="icon-btn" data-act="sdown" aria-label="Más despacio (−10 %), para todos">${ICON.minus}</button>
         <button class="icon-btn play" data-act="play" aria-pressed="false" aria-label="Empezar (para todos)">${ICON.play}</button>
@@ -3666,11 +3743,12 @@ const findRehearsal = (id) => state.rehearsals.find((r) => r.id === id) || null;
 const rehearsalHref = (r) => `#/rehearsal/${encodeURIComponent(r.id)}`;
 
 /** Bolos y ensayos de unos grupos: [{ date, time, kind: 'gig'|'ok'|'tent', title, sub, href, group }]. */
-function calendarEvents(groups) {
+function calendarEvents(groups, hidden = null) {
   const ids = new Set(groups.map((g) => g.id));
   const out = [];
   for (const g of state.gigs) {
-    if (!g.date || !ids.has(g.groupId)) continue;
+    // Sin «hidden», solo los de esos grupos; con él, todos menos los de grupos ocultos.
+    if (!g.date || (hidden ? hidden.has(g.groupId || '') : !ids.has(g.groupId))) continue;
     out.push({ date: g.date, time: g.time || '', kind: 'gig', title: g.name, sub: [g.place].filter(Boolean).join(' · '), href: gigHref(g), group: findGroup(g.groupId) });
   }
   for (const r of state.rehearsals) {
@@ -3687,6 +3765,12 @@ function calendarEvents(groups) {
   return out.sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
 }
 
+/** Ensayos (confirmados y propuestas) de todos mis grupos online. */
+const rehearsalEvents = () => {
+  const online = state.groups.filter((g) => g.shared);
+  online.forEach((g) => watchVotes(g.id));
+  return calendarEvents(online).filter((e) => e.kind !== 'gig');
+};
 const KIND_LABEL = { gig: 'Bolo', ok: 'Ensayo', tent: 'Propuesta' };
 const eventItem = (e, showGroup) => `<li><a class="item ev ev-${e.kind}" href="${e.href}">
     <span class="ev-time">${e.time ? esc(e.time) : '—'}</span>
@@ -3701,7 +3785,7 @@ function showCalendar(only) {
   calState.day = null; // al entrar, «Próximamente»
   app.innerHTML = `
     <header class="bar">
-      <a class="icon-btn" href="${only && findGroup(only) ? groupHref(findGroup(only)) : '#/groups'}" aria-label="Volver">${ICON.back}</a>
+      <a class="icon-btn" href="${only && findGroup(only) ? groupHref(findGroup(only)) : '#/agenda'}" aria-label="Volver">${ICON.back}</a>
       <div class="bar-title"><div class="t">Calendario</div><div class="s">Bolos y ensayos</div></div>
     </header>
     <main class="library calendar">
@@ -3719,15 +3803,13 @@ function showCalendar(only) {
     <button class="fab" data-act="propose" hidden>${ICON.plus}<span>Proponer ensayo</span></button>`;
 
   const draw = () => {
-    const all = state.groups.filter((g) => g.shared).sort(byName);
-    if (!all.length) {
-      $('main.calendar').innerHTML = `<p class="hint">El calendario es de los grupos online. ${myEmail() ? 'Aún no estás en ninguno.' : 'Conéctate con «Google (ChordBook)» en «Copia en la nube» para ver los tuyos.'}</p>`;
-      return;
-    }
-    const hidden = new Set(only ? all.filter((g) => g.id !== only).map((g) => g.id) : state.settings.calHidden || []);
+    // Todos los grupos con algo en la agenda (los online, por los ensayos) se pueden filtrar.
+    const all = state.groups.filter((g) => g.shared || state.gigs.some((x) => x.groupId === g.id && x.date)).sort(byName);
+    all.filter((g) => g.shared).forEach((g) => watchVotes(g.id));
+    const hidden = new Set(only ? state.groups.filter((g) => g.id !== only).map((g) => g.id) : state.settings.calHidden || []);
     const shown = all.filter((g) => !hidden.has(g.id));
     $('#calfilter').innerHTML = all.length > 1 ? all.map((g) => `<button class="chip-btn" data-act="filter" data-id="${esc(g.id)}" aria-pressed="${!hidden.has(g.id)}">${esc(g.name)}</button>`).join('') : '';
-    const events = calendarEvents(shown);
+    const events = calendarEvents(shown.filter((g) => g.shared), only ? new Set([...hidden, '']) : hidden);
     const byDay = new Map();
     for (const e of events) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
     const first = `${calState.y}-${String(calState.m + 1).padStart(2, '0')}-01`;
@@ -3767,7 +3849,7 @@ function showCalendar(only) {
         break;
       case 'filter': {
         if (only) { only = null; }
-        const all = state.groups.filter((g) => g.shared).map((g) => g.id);
+        const all = state.groups.filter((g) => g.shared || state.gigs.some((x) => x.groupId === g.id && x.date)).map((g) => g.id);
         const hidden = new Set(state.settings.calHidden || []);
         if (hidden.has(b.dataset.id)) hidden.delete(b.dataset.id); else hidden.add(b.dataset.id);
         if (all.every((id) => hidden.has(id))) hidden.delete(b.dataset.id); // al menos uno
@@ -4219,7 +4301,7 @@ async function importFiles(files) {
       }
     } else entries.push({ name: f.name, text: new TextDecoder().decode(bytes) });
   }
-  if (!entries.length) return;
+  if (!entries.length) return 0;
 
   let count = 0;
   for (const { name, text } of entries) {
@@ -4256,6 +4338,7 @@ async function importFiles(files) {
     save();
     toast(plural(count, 'canción importada', 'canciones importadas'));
   } else if (!entries.some((e) => /^\s*\{/.test(e.text))) toast('No se encontró ninguna canción');
+  return count;
 }
 
 function choiceSummary(r) {
@@ -4616,7 +4699,6 @@ function showViewer(id, seq = null, pos = -1) {
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
       ${seq?.kind === 'gig' ? `<button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>` : ''}
       <span class="hdr-listen">${listenBtn(true)}</span>
-      <span class="theme-wide">${themeBtn()}</span>
       <a class="icon-btn" href="${editHref}" aria-label="Editar canción">${ICON.edit}</a>
       <button class="icon-btn cont-btn" data-act="cont" aria-label="Modo continuo (teleprompter) desde aquí" title="Modo continuo desde aquí">${ICON.scroll}</button>
     </header>
@@ -4639,13 +4721,8 @@ function showViewer(id, seq = null, pos = -1) {
         <button class="stepper-val" data-act="treset" title="Volver al tono original${owner ? ` (en ${esc(ownerLabel(owner))})` : ''}"><span id="tkey"></span><small id="toff"></small></button>
         <button class="icon-btn" data-act="tup" aria-label="Subir un semitono">${ICON.plus}</button>
       </div>
-      ${notationBtn()}
-      ${accidentalsBtn()}
       ${aidBtn()}
-      <div class="stepper" role="group" aria-label="Tamaño de letra">
-        <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
-        <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
-      </div>
+      ${aaMenu()}
       ${next ? `<a class="icon-btn nav-btn" href="${next.href}" aria-label="Siguiente: ${esc(next.s.title)}">${ICON.next}</a>` : ''}
     </footer>`;
 
@@ -4914,17 +4991,11 @@ function showContinuous(seq, startAt = 1) {
       <div class="bar-title"><div class="t">${esc(container.name)}</div><div class="s" id="cur"></div></div>
       <span class="hdr-listen">${listenBtn(true)}</span>
       <button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>
-      ${themeBtn()}
     </header>
     <main class="sheet continuous" id="sheet"></main>
     <footer class="controls has-nav prompt-controls">
-      ${notationBtn()}
-      ${accidentalsBtn()}
       ${aidBtn()}
-      <div class="stepper" role="group" aria-label="Tamaño de letra">
-        <button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button>
-        <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button>
-      </div>
+      ${aaMenu()}
       <div class="stepper prompt" role="group" aria-label="Teleprompter">
         <button class="icon-btn" data-act="sdown" aria-label="Más despacio (−10 %)">${ICON.minus}</button>
         <button class="icon-btn play" data-act="play" aria-pressed="false" aria-label="Desplazar automáticamente">${ICON.play}</button>
@@ -5658,6 +5729,92 @@ const PROVIDER_INFO = {
   gdrive: 'Se guarda como ChordBook.json en tu Drive. Google pide reconectar cada cierto tiempo.',
 };
 
+// ---------- Ajustes ----------
+
+/** Control segmentado: una opción elegida de varias. */
+const segmented = (act, cur, opts, label) => `<div class="segmented" role="radiogroup" aria-label="${esc(label)}">${opts.map(([v, t]) =>
+  `<button role="radio" data-act="${act}" data-v="${esc(v)}" aria-checked="${v === cur}">${t}</button>`).join('')}</div>`;
+const setRow = (icon, title, sub, right = '', href = '', act = '') => {
+  const inner = `<span class="set-ico">${icon}</span><span class="set-text"><span class="set-t">${title}</span>${sub ? `<span class="set-s">${sub}</span>` : ''}</span>${right}`;
+  return href ? `<a class="set-row" href="${href}">${inner}<span class="chev-r">${ICON.next}</span></a>`
+    : act ? `<button class="set-row" data-act="${act}">${inner}</button>` : `<div class="set-row">${inner}</div>`;
+};
+
+/**
+ * Ajustes del dispositivo y de la cuenta: apariencia, nube, herramientas, datos. Reúne lo que antes
+ * estaba repartido entre el menú ⋮ de la portada y los botones de cada pantalla.
+ */
+function showSettings() {
+  document.title = 'Ajustes · ChordBook';
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="#/" aria-label="Volver">${ICON.back}</a>
+      <div class="bar-title"><div class="t">Ajustes</div></div>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </header>
+    <main class="library settings" id="set"></main>
+    <input type="file" id="file" accept=".zip,.json,.txt,.cho,.crd,.chopro,.chordpro,.pro,text/plain,application/json,application/zip" multiple hidden>`;
+  const theme = () => state.settings.theme === 'light' || state.settings.theme === 'dark' ? state.settings.theme : 'auto';
+  const draw = () => {
+    $('#set').innerHTML = `
+      <section class="set-group"><h2>Cuenta y nube</h2>
+        <div class="set-card">
+          ${setRow(ICON.cloud, 'Copia en la nube', esc(cloud.provider ? `${cloud.provider.name} · ${cloudStatusText(cloud.status)}` : 'Sin conectar: todo se queda en este dispositivo'), `<span class="cloud-dot" data-cloud="${cloud.status.state}"></span>`, '#/sync')}
+          <div id="admin-slot">${adminRow()}</div>
+        </div></section>
+      <section class="set-group"><h2>Apariencia</h2>
+        <div class="set-card">
+          <div class="set-row col"><span class="set-t">Tema</span>${segmented('settheme', theme(), [['auto', 'Automático'], ['light', 'Día'], ['dark', 'Noche']], 'Tema')}</div>
+          <div class="set-row col"><span class="set-t">Notación</span>${segmented('setnotation', state.settings.notation === 'latin' ? 'latin' : 'american', [['american', 'C D E'], ['latin', 'Do Re Mi']], 'Notación')}</div>
+          <div class="set-row col"><span class="set-t">Sostenidos y bemoles</span>${segmented('setacc', accMode(), [['auto', 'Según el tono'], ['sharp', 'Siempre ♯'], ['flat', 'Siempre ♭']], 'Alteraciones')}</div>
+          <div class="set-row"><span class="set-text"><span class="set-t">Tamaño de la letra</span><span class="set-s">En las canciones</span></span>
+            <div class="stepper"><button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button><span class="stepper-val">${state.settings.fontSize}<small>px</small></span><button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button></div></div>
+          <label class="set-row"><span class="set-text"><span class="set-t">Interfaz grande</span><span class="set-s">Botones y textos más grandes, para el atril o la tablet</span></span>
+            <input type="checkbox" class="switch" data-act="bigui" ${bigOn() ? 'checked' : ''}></label>
+        </div></section>
+      <section class="set-group"><h2>Herramientas</h2>
+        <div class="set-card">
+          ${setRow(ICON.radio, 'Unirse a una sesión', 'Teleprompter compartido: con su código o su QR', '', '', 'joinsession')}
+          ${setRow(ICON.fork, 'Afinador', 'Con el micrófono', '', '', 'tuner')}
+        </div></section>
+      <section class="set-group"><h2>Datos</h2>
+        <div class="set-card">
+          ${setRow(ICON.upload, 'Importar…', 'Copias (.json), ChordPro, texto o .zip', '', '', 'import')}
+          ${setRow(ICON.download, 'Exportar copia', 'Todo en un archivo .json', '', '', 'export')}
+        </div></section>
+      <section class="set-group" id="install-sec" ${installOption() ? '' : 'hidden'}><h2>App</h2><div class="set-card">${setRow(ICON.download, 'Instalar ChordBook', 'Como una app, a pantalla completa y sin conexión', '', '', 'install')}</div></section>`;
+  };
+  draw();
+  refreshView = draw;
+  const off = cloud.onStatus?.(() => { if ($('#set')) draw(); });
+  viewCleanup = () => { if (typeof off === 'function') off(); };
+  const file = $('#file');
+  app.onclick = (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    const v = b.dataset.v;
+    if (act === 'settheme') { state.settings.theme = v === 'auto' ? 'auto' : v; persistLocal(); applyTheme(); draw(); }
+    else if (act === 'setnotation') { if ((state.settings.notation === 'latin') !== (v === 'latin')) toggleNotation(); draw(); }
+    else if (act === 'setacc') { state.settings.accidentals = v; persistLocal(); draw(); }
+    else if (act === 'fup' || act === 'fdown') { state.settings.fontSize = Math.min(40, Math.max(12, state.settings.fontSize + (act === 'fup' ? 2 : -2))); persistLocal(); draw(); }
+    else if (act === 'joinsession') sessionMenu();
+    else if (act === 'tuner') openTuner();
+    else if (act === 'import') file.click();
+    else if (act === 'export') exportBackup();
+    else if (act === 'install') offerInstall();
+  };
+  app.onchange = (e) => {
+    if (e.target.dataset.act === 'bigui') setBig(e.target.checked);
+  };
+  file.onchange = async () => {
+    const picked = [...file.files];
+    file.value = '';
+    // Canciones nuevas: a la lista, para verlas (una copia completa ya avisa con su resumen).
+    if (await importFiles(picked)) go('#/');
+  };
+}
+
 function showSync() {
   document.title = 'Copia en la nube · ChordBook';
   if (providers.gdrive.configured) loadGoogle().catch(() => {}); // preparada para el toque
@@ -5773,13 +5930,15 @@ function showSync() {
 // Qué sabemos de la cuenta de Firebase conectada: { admin, pending } (pending: solicitudes).
 let adminInfo = null;
 /** «Administración» en el menú de la portada, solo para administradores (con las pendientes). */
+/** Punto en el botón de Ajustes y fila «Administración» en Ajustes, al día con la última comprobación. */
 function syncAdminItem() {
-  const a = document.querySelector('[data-admin]');
-  if (!a) return;
-  a.hidden = !adminInfo?.admin;
-  a.textContent = adminInfo?.pending ? `Administración (${adminInfo.pending})` : 'Administración';
-  document.querySelector('.menu > summary')?.classList.toggle('has-dot', !!adminInfo?.pending);
+  document.querySelectorAll('.settings-btn .dot').forEach((d) => { d.hidden = !adminInfo?.pending; });
+  const slot = document.getElementById('admin-slot');
+  if (slot) slot.innerHTML = adminRow();
 }
+const adminRow = () => (adminInfo?.admin
+  ? setRow(ICON.users, 'Administración', adminInfo.pending ? `<b class="warn">${plural(adminInfo.pending, 'solicitud pendiente', 'solicitudes pendientes')}</b>` : 'Quién tiene acceso a ChordBook', '', '#/admin')
+  : '');
 /** Al abrir la app (o conectar), comprueba si la cuenta es de administrador y cuántas solicitudes hay. */
 let adminCheckedAt = -Infinity;
 async function checkAdmin(force = false) {
@@ -5898,10 +6057,10 @@ function showAdmin() {
 
 // ---------- App instalable ----------
 
-/** Muestra «Instalar app» en el menú de la portada solo cuando se puede instalar. */
+/** Muestra «Instalar ChordBook» en Ajustes solo cuando se puede (el aviso del navegador puede llegar con la pantalla abierta). */
 function syncInstallItem() {
-  const b = document.querySelector('[data-act=install]');
-  if (b) b.hidden = !installOption();
+  const sec = document.getElementById('install-sec');
+  if (sec) sec.hidden = !installOption();
 }
 onInstallChange(syncInstallItem);
 
@@ -5937,7 +6096,24 @@ function showUpdateBar(apply) {
 
 // ---------- Rutas ----------
 
+// Al cambiar de pantalla, un fundido corto (si el navegador sabe hacerlo y no se pide menos movimiento).
+const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
+let routedOnce = false;
 function route() {
+  if (routedOnce && document.startViewTransition && !calmMotion.matches && !document.hidden) {
+    try {
+      const t = document.startViewTransition(renderRoute);
+      // Se cancela sola si cambia el tamaño o llega otra pantalla: eso no es un error.
+      t.ready.catch(() => {});
+      t.finished.catch(() => {});
+      t.updateCallbackDone.catch((e) => console.error(e));
+      return;
+    } catch { /* sin transición */ }
+  }
+  routedOnce = true;
+  renderRoute();
+}
+function renderRoute() {
   releaseWake();
   document.querySelectorAll('dialog.picker, dialog.confirm').forEach((d) => d.close()); // cerrar = cancelar
   app.onclick = app.onchange = null;
@@ -6004,7 +6180,8 @@ function route() {
   else if (view === 'sync') showSync();
   else if (view === 'admin') showAdmin();
   else if (view === 'group' && id) showGroup(id);
-  else showHome(['books', 'gigs', 'groups'].includes(view) ? view : 'songs');
+  else if (view === 'settings') showSettings();
+  else showHome(view === 'gigs' || view === 'agenda' ? 'agenda' : ['books', 'groups'].includes(view) ? view : 'songs');
   window.scrollTo(0, 0);
 }
 
