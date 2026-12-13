@@ -290,6 +290,10 @@ export function firebaseProvider() {
       }).catch((e) => cb(null, e));
       return () => { stopped = true; stop?.(); };
     },
+    /** Repertorio actualizado (canciones cambiadas después de abrirla). */
+    async setSetlist(code, setlist) {
+      await sessionDoc(code).update({ setlist });
+    },
     async setState(code, st) {
       await sessionDoc(code).update({ state: { ...st, at: firebase.firestore.FieldValue.serverTimestamp(), by: me() } });
     },
