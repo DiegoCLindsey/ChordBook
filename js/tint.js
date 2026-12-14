@@ -115,3 +115,62 @@ export async function spotifyTint(id, { kv, fetch = globalThis.fetch } = {}) {
     return null;
   }
 }
+
+// ---------- Colores que salen del tinte: acento (complementario) y luz del fondo ----------
+
+const gam = (x) => 255 * (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
+/** RGB (0-255) → OKLCH [L, C, H°]. */
+export function toOklch(rgb) {
+  const [r, g, b] = rgb.map(lin);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [L, Math.hypot(A, B), ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360];
+}
+const fromOklch = ([L, C, H]) => {
+  const a = C * Math.cos((H * Math.PI) / 180), b = C * Math.sin((H * Math.PI) / 180);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s].map(gam);
+};
+/** OKLCH → RGB, bajando el croma hasta que quepa en sRGB (mismo tono y luz). */
+export function oklchFit([L, C, H]) {
+  let c = C;
+  const ok = (x) => x.every((v) => v >= -0.5 && v <= 255.5);
+  while (c > 0 && !ok(fromOklch([L, c, H]))) c -= 0.005;
+  return fromOklch([L, Math.max(0, c), H]).map((v) => Math.round(Math.min(255, Math.max(0, v))));
+}
+/** Contraste WCAG entre dos colores. */
+export const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const mix = (a, b, t) => a.map((x, i) => x * t + b[i] * (1 - t));
+// La tarjeta del reproductor: el tinte de cristal sobre el fondo (como en app.css).
+const CARD = { dark: [[18, 18, 22], 0.58], light: [[246, 244, 239], 0.34] };
+
+/**
+ * Colores de una canción a partir de su tinte («r g b»): el acento es el complementario (tono
+ * +180°), claro en tema oscuro y oscuro en el claro, con la luz corregida hasta leerse bien
+ * (contraste 4,5) sobre la tarjeta; la luz del fondo es el mismo tono, más luminoso.
+ * → { dark: { acc, glow }, light: { acc, glow } } en «r g b».
+ */
+export function songColors(tint) {
+  const rgb = String(tint).split(' ').map(Number);
+  const [, C, H] = toOklch(rgb);
+  const out = {};
+  for (const theme of ['dark', 'light']) {
+    const light = theme === 'light';
+    const card = mix(rgb, CARD[theme][0], CARD[theme][1]);
+    let L = light ? 0.5 : 0.82;
+    let acc = oklchFit([L, 0.13, (H + 180) % 360]);
+    for (let i = 0; i < 40 && contrast(acc, card) < 4.5; i++) {
+      L += light ? -0.01 : 0.01;
+      acc = oklchFit([L, 0.13, (H + 180) % 360]);
+    }
+    const glow = oklchFit([light ? 0.78 : 0.62, Math.max(0.06, Math.min(0.16, C * 1.4)), H]);
+    out[theme] = { acc: acc.join(' '), glow: glow.join(' ') };
+  }
+  return out;
+}
