@@ -1749,23 +1749,24 @@ html.glass[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.g
 
 /* Con una canción de Spotify sonando (html.song-tinted, lo pone el reproductor): el acento de toda
    la app es el complementario del color de la canción, y el degradado de las listas usa ese color
-   (a la izquierda) y su complementario (a la derecha). */
-html.song-tinted { --accent: rgb(var(--song-acc-light)); --song-acc: var(--song-acc-light); --song-glow: var(--song-glow-light); --song-tint: var(--song-tint-light); }
-html.song-tinted[data-theme='dark'] { --accent: rgb(var(--song-acc-dark)); --song-acc: var(--song-acc-dark); --song-glow: var(--song-glow-dark); --song-tint: var(--song-tint-dark); }
+   (a la izquierda) y su complementario (a la derecha). En el tema claro, todo en pasteles y el
+   acento lo más clarito que se lee (tint.js, songColors). */
+html.song-tinted { --accent: rgb(var(--song-acc-light)); --accent-ink: rgb(var(--song-ink-light)); --song-acc: var(--song-acc-light); --song-glow: var(--song-glow-light); --song-comp: var(--song-comp-light); --song-tint: var(--song-tint-light); }
+html.song-tinted[data-theme='dark'] { --accent: rgb(var(--song-acc-dark)); --accent-ink: rgb(var(--song-ink-dark)); --song-acc: var(--song-acc-dark); --song-glow: var(--song-glow-dark); --song-comp: var(--song-comp-dark); --song-tint: var(--song-tint-dark); }
 html.song-tinted body:has(main.library)::before {
   background:
-    radial-gradient(70% 50% at 0% 0%, rgb(var(--song-glow) / 0.44), transparent 72%),
-    radial-gradient(60% 45% at 100% 30%, rgb(var(--song-acc) / 0.33), transparent 72%),
-    radial-gradient(65% 45% at 10% 100%, rgb(var(--song-glow) / 0.35), transparent 72%),
-    radial-gradient(55% 40% at 90% 95%, rgb(var(--song-acc) / 0.27), transparent 72%),
+    radial-gradient(70% 50% at 0% 0%, rgb(var(--song-glow) / 0.6), transparent 72%),
+    radial-gradient(60% 45% at 100% 30%, rgb(var(--song-comp) / 0.5), transparent 72%),
+    radial-gradient(65% 45% at 10% 100%, rgb(var(--song-glow) / 0.5), transparent 72%),
+    radial-gradient(55% 40% at 90% 95%, rgb(var(--song-comp) / 0.42), transparent 72%),
     var(--bg);
 }
 html.song-tinted[data-theme='dark'] body:has(main.library)::before {
   background:
     radial-gradient(70% 50% at 0% 0%, rgb(var(--song-glow) / 0.47), transparent 72%),
-    radial-gradient(60% 45% at 100% 30%, rgb(var(--song-acc) / 0.29), transparent 72%),
+    radial-gradient(60% 45% at 100% 30%, rgb(var(--song-comp) / 0.29), transparent 72%),
     radial-gradient(65% 45% at 10% 100%, rgb(var(--song-glow) / 0.35), transparent 72%),
-    radial-gradient(55% 40% at 90% 95%, rgb(var(--song-acc) / 0.24), transparent 72%),
+    radial-gradient(55% 40% at 90% 95%, rgb(var(--song-comp) / 0.24), transparent 72%),
     var(--bg);
 }
 /* Teñido: el play lleva un aro del acento (el complementario), como en la vista previa. */
@@ -1783,38 +1784,59 @@ html.song-tinted:not([data-theme='dark']) .aid.tinted .sp-play { box-shadow: ins
 body.study-float:has(.tabbar) .aid:not([hidden]), body.study-dock:has(.tabbar) .aid:not([hidden]) {
   left: 0; right: 0; margin-inline: auto; width: min(440px, calc(100vw / var(--k, 1) - 1.4rem));
 }
-/* Y con la lente, de cristal que refracta como la barra (ver lens.js, #cb-lens-player); más
-   esmerilado y con más velo que ella, para que lo de detrás no se lea entre lo suyo.
-   La lente va en una capa aparte, debajo del contenido (::before), y no en el reproductor: con el
-   iframe de Spotify dentro, Chrome pintaba trozos del fondo filtrado encima del contenido. Por eso
-   el reproductor, aquí, no lleva fondo ni filtro (si lo llevara, la capa no vería lo de detrás). */
+/* Y con la lente, de cristal que refracta como la barra (ver lens.js, #cb-lens-player).
+   En capas aparte, debajo del contenido, y no en el reproductor: con el iframe de Spotify dentro,
+   Chrome pintaba trozos del fondo filtrado encima del contenido. Por eso el reproductor, aquí, no
+   lleva fondo ni filtro (si lo llevara, sus capas no verían lo de detrás).
+   ::before, el cristal entero con la lente (poco velo, se ve curvarse lo de detrás en el canto);
+   ::after, encima, esmerilado fuerte para que lo de detrás no se lea, fundido hacia el canto. */
 html.lens body.study-float .aid:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  --aid-veil: color-mix(in srgb, var(--surface) 60%, transparent);
+  --aid-rim: color-mix(in srgb, var(--surface) 22%, transparent);
+  --aid-veil: color-mix(in srgb, var(--surface) 45%, transparent);
   --aid-light: 1.05;
   --aid-shine: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3);
   background: transparent; border-color: transparent;
   backdrop-filter: none; -webkit-backdrop-filter: none;
   box-shadow: 0 12px 30px rgb(10 10 30 / 0.2);
 }
+html.lens body.study-float .aid:not([hidden])::before, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::before,
+html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after {
+  content: ''; position: absolute; z-index: -1; pointer-events: none; transition: background-color 0.6s;
+}
 html.lens body.study-float .aid:not([hidden])::before, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::before {
-  content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none;
-  background: var(--aid-veil); box-shadow: var(--aid-shine);
+  inset: -1px; border-radius: inherit;
+  background: var(--aid-rim); box-shadow: var(--aid-shine);
   backdrop-filter: url(#cb-lens-player) brightness(var(--aid-light)); -webkit-backdrop-filter: url(#cb-lens-player) brightness(var(--aid-light));
-  transition: background-color 0.6s;
+}
+html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after {
+  inset: 0; border-radius: inherit;
+  background: var(--aid-veil);
+  backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  /* Se funde hacia el canto (sin raya): ahí se ve la lente de debajo. */
+  --feather: linear-gradient(90deg, transparent 4px, #000 22px, #000 calc(100% - 22px), transparent calc(100% - 4px)),
+    linear-gradient(180deg, transparent 4px, #000 20px, #000 calc(100% - 20px), transparent calc(100% - 4px));
+  -webkit-mask: var(--feather); -webkit-mask-composite: source-in; mask: var(--feather); mask-composite: intersect;
+}
+/* Un solo cristal: la tarjeta de dentro, sin borde, fondo ni sombra propios (si no, doble filo). */
+html.lens body.study-float .aid:not([hidden]) .study, html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) .study {
+  background: none; border-color: transparent; box-shadow: none;
 }
 html.lens[data-theme='dark'] body.study-float .aid:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  --aid-veil: color-mix(in srgb, var(--surface) 58%, transparent);
+  --aid-rim: color-mix(in srgb, var(--surface) 22%, transparent);
+  --aid-veil: color-mix(in srgb, var(--surface) 50%, transparent);
   --aid-light: 0.95;
   --aid-shine: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06);
   background: transparent;
   box-shadow: 0 12px 30px rgb(0 0 0 / 0.4);
 }
 html.lens body.study-float .aid.tinted:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
-  --aid-veil: color-mix(in srgb, var(--tint) 60%, color-mix(in srgb, var(--surface) 50%, transparent));
+  --aid-rim: color-mix(in srgb, var(--tint) 40%, transparent);
+  --aid-veil: color-mix(in srgb, var(--tint) 50%, color-mix(in srgb, var(--surface) 40%, transparent));
   background: transparent; border-color: transparent;
 }
 html.lens[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
-  --aid-veil: color-mix(in srgb, var(--tint) 62%, color-mix(in srgb, var(--surface) 40%, transparent));
+  --aid-rim: color-mix(in srgb, var(--tint) 45%, transparent);
+  --aid-veil: color-mix(in srgb, var(--tint) 62%, color-mix(in srgb, var(--surface) 30%, transparent));
   background: transparent; border-color: transparent;
 }
 
