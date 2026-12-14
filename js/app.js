@@ -451,7 +451,7 @@ function studyPanel() {
     aside.querySelector('#sp-vol input').addEventListener('input', (e) => setStudyVolume(Number(e.target.value)));
     // Abajo (pantalla estrecha), el contenido deja sitio al reproductor.
     new ResizeObserver(() => document.body.style.setProperty('--dock-h', `${aside.offsetHeight}px`)).observe(aside);
-    setInterval(studyTick, 200);
+    steadyTick(studyTick, 250);
     // Si se mueve la hoja a mano, durante un rato no se la lleva a la sección que suena.
     const touched = () => { study.touched = performance.now(); };
     for (const ev of ['wheel', 'touchmove']) window.addEventListener(ev, touched, { passive: true });
@@ -459,6 +459,30 @@ function studyPanel() {
   }
   return aside;
 }
+
+/**
+ * Llama a fn cada ms, también con la pestaña en segundo plano: ahí el navegador frena los
+ * temporizadores de la página (a uno por segundo o, al rato, a uno por minuto), pero no los de
+ * un worker. Sin workers, un temporizador normal.
+ */
+function steadyTick(fn, ms) {
+  try {
+    const url = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms});`], { type: 'text/javascript' }));
+    new Worker(url).onmessage = () => fn();
+    return;
+  } catch { /* sin workers */ }
+  setInterval(fn, ms);
+}
+
+// Registro del reproductor (lo último que ha pasado), para entender un fallo: en la consola del
+// navegador, chordbookPlayerLog().
+const playerLog = [];
+function plog(...a) {
+  playerLog.push(`${new Date().toISOString().slice(11, 23)} ${document.hidden ? 'oculta ' : 'visible'} ${a.join(' ')}`);
+  if (playerLog.length > 400) playerLog.shift();
+}
+window.chordbookPlayerLog = () => { console.log(playerLog.join('\n')); return playerLog.length; };
+document.addEventListener('visibilitychange', () => plog('pestaña', document.visibilityState));
 
 // Navegador de móvil (con «Sitio de ordenador» en Chrome dice que no, y Spotify da la canción entera).
 const IS_MOBILE = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
@@ -485,6 +509,7 @@ const study = {
   resumeAt: 0, // segundo por el que seguir al dar al play (lo guardado)
   resumeSong: null,
   kick: null, // audio al que se ha pedido que suene (se insiste hasta que suene)
+  heard: 0, // cuándo llegó el último aviso del reproductor con este audio (0: ninguno aún)
   aid: null, // enciende o apaga el mástil (lo pone mountAid; en las listas no hay)
 };
 /** Volumen de la canción (0–100), en este dispositivo. */
@@ -531,8 +556,14 @@ function studyTick() {
   if (!study.view || !study.playing || !study.ctrl) return;
   studyProg();
   savePlayer();
-  // Si el aviso del final no llega, el final se nota por el tiempo.
-  if (study.dur && study.pos >= study.dur - 4000 && studyNow() * 1000 >= study.dur - 150) return studyEnded();
+  // Si el aviso del final no llega, el final se nota por el tiempo. Con la pestaña en segundo
+  // plano el reproductor puede dejar de avisar por dónde va: entonces se cuenta desde el último
+  // aviso, con un poco de margen.
+  const near = study.pos >= study.dur - 4000;
+  if (study.dur && studyNow() * 1000 >= study.dur + (near ? -150 : 2000)) {
+    plog('fin por tiempo', Math.round(studyNow()), '/', Math.round(study.dur / 1000));
+    return studyEnded();
+  }
   const i = studyIndex();
   const song = study.view.queue[i];
   const tl = timeline(song);
@@ -582,12 +613,12 @@ function savePlayer(force = false) {
   if (!force && performance.now() - savedAt < 2000) return;
   savedAt = performance.now();
   const pos = study.resumeAt && study.resumeSong === study.songId ? study.resumeAt : studyNow();
-  kv.set(PLAYER_KEY, JSON.stringify({ song: study.songId, audio: study.loaded, pos: Math.round(pos * 10) / 10 })).catch(() => {});
+  kv.set(PLAYER_KEY, JSON.stringify({ song: study.songId, audio: study.loaded, pos: Math.round(pos * 10) / 10, src: study.view?.src || null })).catch(() => {});
 }
 function loadSavedPlayer() {
   try {
     const r = JSON.parse(kv.get(PLAYER_KEY));
-    return r && typeof r.song === 'string' && typeof r.audio === 'string' ? { song: r.song, audio: r.audio, pos: Number(r.pos) || 0 } : null;
+    return r && typeof r.song === 'string' && typeof r.audio === 'string' ? { song: r.song, audio: r.audio, pos: Number(r.pos) || 0, src: typeof r.src === 'string' ? r.src : null } : null;
   } catch { return null; }
 }
 window.addEventListener('pagehide', () => savePlayer(true));
@@ -699,8 +730,20 @@ function studyReady(a = null) {
   // Con la app en una pestaña de fondo, el reproductor tarda más en tener la canción y el primer
   // «play» se pierde: se insiste un rato, hasta que suene (o se pare a mano).
   const want = study.kick = study.loaded;
+  plog('play', want);
   for (const ms of [1500, 3500, 7000, 12000]) {
-    setTimeout(() => { if (study.kick === want && study.loaded === want && !study.playing) study.ctrl?.play(); }, ms);
+    setTimeout(() => {
+      if (study.kick !== want || study.loaded !== want || study.playing) return;
+      // Se insiste si el reproductor ha dicho que está parado; sin ningún aviso (pestaña en
+      // segundo plano), un «play» de más podría volver a empezar la canción: se da por sonando.
+      if (study.heard || !document.hidden) { plog('play otra vez', ms); study.ctrl?.play(); }
+      else if (ms === 3500) {
+        plog('sin avisos: se da por sonando');
+        study.playing = true;
+        study.pos = 0;
+        study.at = performance.now() - 3500;
+      }
+    }, ms);
   }
 }
 
@@ -734,16 +777,21 @@ function studyLoad(song) {
   study.loaded = a;
   study.playing = false;
   study.pos = 0;
-  study.dur = 0;
   study.ended = false;
   // Un rato después de cambiar de canción aún pueden llegar avisos de la anterior (parada al
   // final): no son de esta, y tomarlos por su final haría saltar varias canciones seguidas.
   study.fresh = performance.now() + 3000;
   study.kick = null;
+  study.heard = 0;
+  study.dur = durs.get(a) || 0; // si ya ha sonado antes, se sabe cuánto dura
+  plog('carga', a);
   pl.load(audioId(a));
   studyLogin();
   savePlayer(true);
 }
+
+/** Lo que dura cada audio que ya ha sonado (para notar su final aunque no haya avisos). */
+const durs = new Map();
 
 /** Estado que manda el iframe: al acabar la canción, pasa a la siguiente si se ha pedido. */
 function studyUpdate(d) {
@@ -751,6 +799,9 @@ function studyUpdate(d) {
     if (Number.isFinite(d.position) && d.position >= 3000 && performance.now() < study.fresh) return;
     study.fresh = 0;
   }
+  if (document.hidden || !study.heard || !d.isPaused !== study.playing) plog('aviso', d.isPaused ? 'parado' : d.isBuffering ? 'cargando' : 'suena', Math.round((d.position || 0) / 1000), '/', Math.round((d.duration || 0) / 1000));
+  study.heard = performance.now();
+  if (Number.isFinite(d.duration) && d.duration > 0 && study.loaded) durs.set(study.loaded, d.duration);
   const wasPlaying = study.playing;
   const before = studyNow() * 1000; // por dónde iba (contando el tiempo desde el último aviso)
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
@@ -788,6 +839,7 @@ function studyUpdate(d) {
 function studyEnded() {
   if (study.ended) return;
   study.ended = true;
+  plog('acabada', study.loaded, studyAuto() ? '→ siguiente' : '');
   if (study.playing) study.ctrl?.pause(); // que no siga con otra cosa
   study.playing = false;
   setActive(null);
@@ -918,13 +970,86 @@ function toggleListen(neck = false) {
  * Muestra u oculta el panel: a la derecha en pantalla ancha, abajo en la estrecha (solo el
  * reproductor). Devuelve si se ve.
  */
-function studyShow(panel, on) {
+function studyShow(panel, on, float = false) {
   const wide = aidWide();
-  document.body.classList.toggle('aid-on', on && wide);
+  document.body.classList.toggle('aid-on', on && wide && !float);
+  document.body.classList.toggle('study-float', on && wide && float);
   document.body.classList.toggle('study-dock', on && !wide);
   panel.hidden = !on;
+  if (float) panel.querySelector('.aid-main').hidden = true;
   if (!on) studyStop();
   return on;
+}
+
+/*
+ * El reproductor es aparte de las pantallas: al salir de la lista (o de sus canciones) sigue
+ * sonando, suelto (abajo a la derecha en el ordenador, abajo en el móvil), con su lista, y se
+ * recuerda al volver a abrir la app. Solo lo cierra su ✕ o abrir otra lista (un bolo o un
+ * cancionero distinto). Una canción suelta abierta mientras suena no lo cambia.
+ */
+const seqKey = (seq) => (seq && seq.kind !== 'song' && seq.container?.id ? `${seq.kind}:${seq.container.id}` : null);
+function seqOfKey(key) {
+  const [kind, id] = String(key || '').split(/:(.*)/);
+  if (kind === 'gig') { const g = findGig(id); return g ? gigSeq(g) : null; }
+  if (kind === 'book') { const b = findBook(id); return b ? bookSeq(b) : null; }
+  return null;
+}
+/** El reproductor sin pantalla: pasa de canción él solo, dentro de su lista. */
+function looseView(queue, index, src, over) {
+  const v = { queue, index, list: true, loose: true, src, over, goTo: (i) => { v.index = i; } };
+  return v;
+}
+/** Suelta el reproductor de la pantalla que se va (si está abierto y tiene algo). */
+function studyLoose() {
+  const v = study.view;
+  if (!v || v.loose) return v;
+  const seq = seqOfKey(v.src);
+  const steps = seq?.steps;
+  const i = studyIndex();
+  study.view = steps
+    ? looseView(steps.map((st) => st.song), Math.max(0, steps.findIndex((st) => st.song.id === study.songId)), v.src, (k) => steps[k]?.entry?.sections)
+    : looseView(v.queue, Math.max(0, i), v.src, v.over);
+  studyRefresh = null;
+  plog('suelto', v.src || '(canción)');
+  return study.view;
+}
+/**
+ * Una pantalla con reproductor quiere usarlo con su lista (view.src): si es la misma o el
+ * reproductor no suena, lo toma; otra lista lo cambia (lo de antes para); una canción suelta
+ * no le quita su lista. Devuelve si lo ha tomado.
+ */
+function studyAttach(view) {
+  const cur = study.view;
+  const busy = study.playing || study.wantPlay;
+  // Una canción suelta no le quita la lista (suene o no); sin lista, el reproductor sigue a la hoja si no suena.
+  if (cur && !view.src && (cur.src || busy) && study.songId) { studyLoose(); studyHead(); return false; }
+  if (cur && busy && view.src !== cur.src) {
+    plog('otra lista', view.src);
+    study.ctrl?.pause();
+    study.playing = false;
+    study.wantPlay = false;
+    study.kick = null;
+    study.force = null;
+  }
+  studySync(view);
+  return true;
+}
+/** Al quedarse sin pantallas con reproductor: suelto si está abierto; si no, se esconde. */
+function studyAfterViews(panel) {
+  if (study.mounted) return;
+  if (listenOn() && studyLoose()) { studyShow(panel, true, true); studyHead(); return; }
+  studyShow(panel, false);
+}
+/** Al abrir la app: si el reproductor estaba abierto con una lista, vuelve, suelto. */
+function studyBoot() {
+  if (study.mounted || !listenOn()) return;
+  const r = loadSavedPlayer();
+  const seq = seqOfKey(r?.src);
+  if (!seq?.steps.length) return;
+  const panel = studyPanel();
+  studyShow(panel, true, true);
+  const v = looseView(seq.steps.map((st) => st.song), 0, r.src, (k) => seq.steps[k]?.entry?.sections);
+  studySync(v);
 }
 
 /** Fuera del modo estudio: se para y se esconde. */
@@ -999,7 +1124,20 @@ async function studyClick(e) {
   const b = e.target.closest('[data-sp]');
   if (!b) return;
   switch (b.dataset.sp) {
-    case 'toggle': study.kick = null; study.ctrl?.toggle(); break;
+    case 'toggle':
+      study.kick = null;
+      // Al parar, el reloj se para ya (sin esperar al aviso del reproductor, que en segundo plano
+      // puede no llegar): así el final por tiempo no salta a la siguiente con la canción parada.
+      if (study.playing) {
+        study.pos = studyNow() * 1000;
+        study.at = performance.now();
+        study.playing = false;
+        plog('parada a mano');
+        study.ctrl?.pause();
+        savePlayer(true);
+        studyHead();
+      } else study.ctrl?.toggle();
+      break;
     case 'aid': study.aid?.(); break;
     case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;
@@ -1043,7 +1181,8 @@ async function studyClick(e) {
       state.settings.aid = '';
       persistLocal();
       syncPanelBtns();
-      studyRefresh?.();
+      if (study.mounted && studyRefresh) studyRefresh();
+      else studyShow(studyPanel(), false);
       break;
   }
 }
@@ -1053,6 +1192,7 @@ async function studyClick(e) {
  * las canciones (al reordenar cambia); rowFor(i) la fila de cada una, que se resalta al sonar.
  */
 function mountListPlayer(seq, rowFor) {
+  const src = seqKey(seq());
   const panel = studyPanel();
   study.mounted++;
   let index = -1;
@@ -1075,8 +1215,8 @@ function mountListPlayer(seq, rowFor) {
     if (!steps.length) return studyShow(panel, false);
     // Empieza por la que ya sonaba (si está en la lista) o por la primera.
     if (index < 0 || index >= steps.length) index = Math.max(0, steps.findIndex((st) => st.song.id === study.songId));
-    studySync({
-      queue: steps.map((st) => st.song), index, list: true,
+    studyAttach({
+      queue: steps.map((st) => st.song), index, list: true, src,
       goTo: (i) => { index = i; },
       over: (i) => steps[i]?.entry?.sections,
     });
@@ -1094,7 +1234,8 @@ function mountListPlayer(seq, rowFor) {
     destroy: () => {
       clearInterval(timer);
       study.mounted--;
-      setTimeout(() => { if (!study.mounted) studyShow(panel, false); }, 0);
+      if (studyRefresh === update) studyRefresh = null;
+      setTimeout(() => studyAfterViews(panel), 0);
     },
   };
 }
@@ -1220,10 +1361,10 @@ function mountAid(sheet, current, onAid) {
     const kind = state.settings.aid;
     const cur = current();
     if (!cur?.song) return;
-    studySync({ queue: cur.queue || [cur.song], index: cur.index || 0, goTo: cur.goTo || (() => {}), over: cur.over, secEl: cur.secEl, follow: cur.follow });
+    const mine = studyAttach({ queue: cur.queue || [cur.song], index: cur.index || 0, goTo: cur.goTo || (() => {}), over: cur.over, secEl: cur.secEl, follow: cur.follow, src: cur.src || null });
     if (!neck) { last = ''; return; }
     // Con el audio marcado por secciones, el mástil enseña la sección que suena (si está en pantalla).
-    const a = study.active;
+    const a = mine ? study.active : null;
     const live = a && cur.secEl?.(a.i, a.gi);
     const liveG = live && groupSections(cur.queue[a.i].lines)[a.gi];
     const scale = songScale(cur.song.scale, cur.ctx.key, cur.ctx.offset);
@@ -1274,8 +1415,10 @@ function mountAid(sheet, current, onAid) {
     update();
   };
   aside.addEventListener('click', onClick);
-  study.onSection = () => { last = ''; update(); };
-  studyRefresh = () => { last = ''; update(); };
+  const onSection = () => { last = ''; update(); };
+  const refresh = () => { last = ''; update(); };
+  study.onSection = onSection;
+  studyRefresh = refresh;
   // El botón del mástil va en el reproductor (en pantalla ancha); al encenderlo, el reproductor sigue abierto.
   study.aid = onAid && (() => {
     onAid();
@@ -1295,15 +1438,14 @@ function mountAid(sheet, current, onAid) {
       else clearTimeout(-raf);
       clearTimeout(timer);
       if (study.aid && onAid) study.aid = null;
+      if (study.onSection === onSection) study.onSection = null;
+      if (studyRefresh === refresh) studyRefresh = null;
       aside.removeEventListener('click', onClick);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', update);
       study.mounted--;
-      // Si la vista siguiente no es de canciones, el panel se esconde y la música para.
-      setTimeout(() => {
-        if (study.mounted) return;
-        studyShow(panel, false);
-      }, 0);
+      // Si la vista siguiente no es de canciones, el reproductor sigue, suelto.
+      setTimeout(() => studyAfterViews(panel), 0);
     },
   };
 }
@@ -5137,7 +5279,7 @@ function showViewer(id, seq = null, pos = -1) {
     studyPaint();
   };
   aid = mountAid(sheet, () => ({
-    song, ctx: ctxFor(song.lines, stepOffset(tstep), true, song.key), solo: false,
+    song, ctx: ctxFor(song.lines, stepOffset(tstep), true, song.key), solo: false, src: seqKey(seq),
     queue: seq ? seq.steps.map((st) => st.song) : [song], index: seq ? pos : 0,
     goTo: (i) => { if (seq?.steps[i] && i !== pos) go(seq.href(i, seq.steps[i])); },
     over: (i) => (seq ? seq.steps[i]?.entry?.sections : null),
@@ -5540,7 +5682,7 @@ function showContinuous(seq, startAt = 1) {
     const n = hold ? hold.n : reading()?.i ?? 0;
     const st = steps[n];
     return st && {
-      song: st.song, ctx: ctxFor(st.song.lines, stepOffset(st), true, st.song.key), solo: !!hold,
+      song: st.song, ctx: ctxFor(st.song.lines, stepOffset(st), true, st.song.key), solo: !!hold, src: seqKey(seq),
       queue: steps.map((x) => x.song), index: n,
       // El reproductor pasa de canción: la hoja va a su principio (a la altura de lectura).
       goTo: (i) => {
@@ -6644,5 +6786,6 @@ try {
 }
 watchShared();
 route();
+setTimeout(studyBoot, 0);
 initLens(app);
 initPwa({ toast, updateReady: showUpdateBar });
