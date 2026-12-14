@@ -223,6 +223,13 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no
   borra nada) o **reemplazar todo** (con una segunda confirmación que dice qué se borrará).
   También importa canciones `.cho`/`.txt` sueltas y los .zip de copias anteriores.
+- **Importar de webs de acordes** (en el PC): Ajustes → Datos tiene un botón «A ChordBook» que
+  se arrastra a la barra de marcadores del navegador. En la página de una canción de Ultimate
+  Guitar, La Cuerda o Cifra Club, se pulsa el marcador y se abre ChordBook con la canción en el
+  editor (título, artista, secciones y acordes) para revisarla y guardarla; si ya la tienes, lo
+  dice. En cualquier otra web vale seleccionando antes el texto (acordes y letra). La canción
+  viaja en la dirección (`#/import/…`): no pasa por ningún servidor. El código está en
+  `js/grab.js`. El editor entiende también «[Intro] G D Em C» (sección con sus acordes).
 - **Eliminar**: la papelera junto al buscador en la lista de canciones o de cancioneros (aparece una
   papelera por fila), «Eliminar» en el editor de la canción o en el menú del cancionero.
   Siempre se pide confirmación: al borrar una canción se avisa de en qué cancioneros está

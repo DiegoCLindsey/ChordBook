@@ -8,7 +8,8 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
-import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass } from './lens.js';
+import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass, touchOnly } from './lens.js';
+import { bookmarklet, decodeImport } from './grab.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
@@ -5807,6 +5808,9 @@ function guessTitle(lines) {
  *   back: adónde volver · exit: adónde ir si se borra
  *   into + created(song): canción nueva que se añade ahí; created devuelve adónde ir al guardar.
  */
+/** La web de donde viene una canción importada: «ultimate-guitar.com». */
+const importHost = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') || 'otra web'; } catch { return 'otra web'; } };
+
 function showEditor(id, from = null) {
   const existing = id ? findSong(id) : null;
   if (id && !existing) return go('#/');
@@ -5814,8 +5818,16 @@ function showEditor(id, from = null) {
   const draft = existing
     ? structuredClone(existing)
     : { id: null, title: '', artist: '', lines: [], viewTranspose: 0 };
+  // Traída con el marcador desde otra web: el editor ya la tiene, para revisarla y guardarla.
+  const pre = !existing && from?.prefill;
+  if (pre) {
+    const p = parse(pre.text);
+    draft.title = pre.title || p.meta.title || '';
+    draft.artist = pre.artist || p.meta.artist || '';
+    draft.lines = p.lines;
+  }
   const durStr = (sec) => (sec > 0 ? formatDuration(sec) : '');
-  const snapshot = JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines, draft.key || null, audioUrl(audioOf(draft))]);
+  const snapshot = pre ? '' : JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines, draft.key || null, audioUrl(audioOf(draft))]);
   const backTo = from?.back || (existing ? songHref(existing.id) : '#/');
   let textDirty = false;
   let lastRows = '';
@@ -5825,10 +5837,11 @@ function showEditor(id, from = null) {
   app.innerHTML = `
     <header class="bar">
       <button class="icon-btn" data-act="cancel" aria-label="Cancelar">${ICON.close}</button>
-      <div class="bar-title"><div class="t">${existing ? 'Editar canción' : 'Nueva canción'}</div>${!existing && from?.into ? `<div class="s">en ${esc(from.into)}</div>` : ''}</div>
+      <div class="bar-title"><div class="t">${existing ? 'Editar canción' : pre ? 'Canción importada' : 'Nueva canción'}</div>${!existing && from?.into ? `<div class="s">en ${esc(from.into)}</div>` : ''}</div>
       <button class="btn primary" data-act="save">Guardar</button>
     </header>
     <main class="editor">
+      ${pre ? `<p class="import-note">Traída de <b>${esc(importHost(pre.url))}</b>. Revisa que los acordes y las secciones estén bien (en «Vista previa») y guarda.${pre.dup ? ` Ya tienes una canción «${esc(pre.dup)}».` : ''}</p>` : ''}
       <div class="fields">
         <input id="f-title" class="field" placeholder="Título" value="${esc(draft.title)}" autocomplete="off" aria-label="Título">
         <input id="f-artist" class="field" placeholder="Artista" value="${esc(draft.artist)}" autocomplete="off" aria-label="Artista">
@@ -6336,6 +6349,8 @@ function showSettings() {
       <section class="set-group"><h2>Datos</h2>
         <div class="set-card">
           ${setRow(ICON.upload, 'Importar…', 'Copias (.json), ChordPro, texto o .zip', '', '', 'import')}
+          ${touchOnly() ? '' : `<div class="set-row col bm-row"><span class="set-text"><span class="set-t">Importar de webs de acordes</span><span class="set-s">Arrastra este botón a la barra de marcadores del navegador. Luego, en la página de una canción (Ultimate Guitar, La Cuerda, Cifra Club…), púlsalo: se abre aquí para revisarla y guardarla. En otras webs, selecciona antes el texto.</span></span>
+            <a class="btn primary bm-link" href="${esc(bookmarklet(location.href.split('#')[0]))}" data-act="bm" title="Arrástralo a la barra de marcadores">${ICON.download}<span>A ChordBook</span></a></div>`}
           ${setRow(ICON.download, 'Exportar copia', 'Todo en un archivo .json', '', '', 'export')}
         </div></section>
       <section class="set-group" id="install-sec" ${installOption() ? '' : 'hidden'}><h2>App</h2><div class="set-card">${setRow(ICON.download, 'Instalar ChordBook', 'Como una app, a pantalla completa y sin conexión', '', '', 'install')}</div></section>`;
@@ -6357,6 +6372,7 @@ function showSettings() {
     else if (act === 'joinsession') sessionMenu();
     else if (act === 'tuner') openTuner();
     else if (act === 'import') file.click();
+    else if (act === 'bm') { e.preventDefault(); toast('Arrástralo a la barra de marcadores (si no se ve: Ctrl+Mayús+B)'); }
     else if (act === 'export') exportBackup();
     else if (act === 'install') offerInstall();
   };
@@ -6764,6 +6780,13 @@ function renderRoute() {
       },
     });
   } else if (view === 'new') showEditor(null);
+  else if (view === 'import') {
+    const song = decodeImport(id || '');
+    if (!song) { toast('No se ha podido leer la canción importada'); return go('#/'); }
+    const norm = (x) => String(x || '').trim().toLowerCase();
+    const dup = state.songs.find((x) => norm(x.title) === norm(song.title) && norm(x.artist) === norm(song.artist));
+    showEditor(null, { back: '#/', created: (sg) => { toast('Canción importada'); return songHref(sg.id); }, prefill: { ...song, dup: dup ? dup.title : '' } });
+  }
   else if (view === 'sync') showSync();
   else if (view === 'admin') showAdmin();
   else if (view === 'group' && id) showGroup(id);
