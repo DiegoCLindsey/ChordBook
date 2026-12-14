@@ -1015,6 +1015,9 @@ html[data-nav-dir='back']::view-transition-old(sheet) { animation-name: sheet-ou
 .sp-title small { color: var(--muted); font-size: 0.74rem; }
 .sp-frame { min-height: 80px; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
 .sp-frame iframe { display: block; border: 0; }
+/* El de Spotify, siempre a todo el ancho y con su alto: si se crea con el panel suelto, plegado
+   o escondido, puede quedarse con otro tamaño (pequeño y con barras de desplazamiento). */
+.sp-src[data-src=spotify] iframe { width: 100% !important; min-width: 100%; height: 80px !important; max-height: none !important; }
 .sp-none { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.6rem; border-radius: 12px; background: var(--surface-2); }
 .sp-none p { margin: 0; }
 /* Plegado: el iframe se queda (sin alto) para que la música siga; fuera el pie y las marcas. */
