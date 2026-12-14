@@ -792,10 +792,10 @@ function studyTint(a) {
     // listas usa los dos.
     root.classList.toggle('song-tinted', !!t);
     if (!t) return;
-    aid.style.setProperty('--sp-tint', t);
-    root.style.setProperty('--song-tint', t); // y la barra de pestañas, del mismo color
     const c = songColors(t);
     for (const th of ['dark', 'light']) {
+      // El tinte (en el claro, aclarado) para el reproductor y la barra de pestañas.
+      root.style.setProperty(`--song-tint-${th}`, c[th].tint);
       root.style.setProperty(`--song-acc-${th}`, c[th].acc);
       root.style.setProperty(`--song-glow-${th}`, c[th].glow);
     }
@@ -1138,6 +1138,9 @@ async function studyLinkDialog(song) {
 async function studyClick(e) {
   const b = e.target.closest('[data-sp]');
   if (!b) return;
+  // Con ratón o dedo (detail > 0), el botón no se queda con el foco: si no, Chrome a veces deja
+  // el anillo de foco puesto (al cambiar el reproductor por dentro) hasta el siguiente clic.
+  if (e.detail > 0 && b.matches('button')) b.blur();
   switch (b.dataset.sp) {
     case 'toggle':
       study.kick = null;

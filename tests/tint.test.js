@@ -38,18 +38,23 @@ test('el tinte, a la oscuridad del widget de Spotify (sumando o restando lo mism
 });
 
 test('colores de la canción: acento complementario que se lee y luz del mismo tono', async () => {
-  const { songColors, toOklch, contrast } = await import('../js/tint.js');
+  const { songColors, toOklch, contrast, luminance } = await import('../js/tint.js');
   const num = (s) => s.split(' ').map(Number);
   for (const tint of ['53 92 53', '159 0 0', '113 75 0', '95 80 80', '30 63 115']) {
     const c = songColors(tint), h = toOklch(num(tint))[2];
     for (const th of ['dark', 'light']) {
       const acc = num(c[th].acc), glow = num(c[th].glow);
-      const card = th === 'dark' ? num(tint).map((x) => x * 0.58 + 18 * 0.42) : num(tint).map((x, i) => x * 0.34 + [246, 244, 239][i] * 0.66);
+      const card = th === 'dark' ? num(tint).map((x) => x * 0.58 + 18 * 0.42) : num(c.light.tint).map((x, i) => x * 0.6 + [246, 244, 239][i] * 0.4);
       assert.ok(contrast(acc, card) >= 4.4, `${tint} ${th}: el acento se lee (${contrast(acc, card).toFixed(2)})`);
       const d = Math.abs(((toOklch(acc)[2] - h + 540) % 360) - 180);
       if (toOklch(num(tint))[1] > 0.03 && toOklch(acc)[1] > 0.03) assert.ok(d > 150, `${tint} ${th}: complementario (${d.toFixed(0)}° de 180)`);
       assert.ok(toOklch(glow)[0] > toOklch(num(tint))[0], `${tint} ${th}: la luz, más luminosa que el widget`);
     }
     assert.ok(toOklch(num(c.dark.acc))[0] > toOklch(num(c.light.acc))[0], `${tint}: claro en oscuro, oscuro en claro`);
+    // El tinte: el de Spotify en el oscuro; en el claro, el mismo color aclarado (canales + lo mismo).
+    assert.equal(c.dark.tint, tint);
+    const lt = num(c.light.tint), diff = lt.map((x, i) => x - num(tint)[i]);
+    assert.ok(luminance(lt) > 0.5, `${tint}: en el claro, luminoso (${c.light.tint})`);
+    assert.ok(diff.every((d, i) => lt[i] === 255 || Math.abs(d - Math.max(...diff)) <= 1), `${tint}: aclarado por igual (${diff})`);
   }
 });
