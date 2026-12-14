@@ -1725,21 +1725,22 @@ button.mem-card { cursor: pointer; }
 .emoji-opt { width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 1.25rem; cursor: pointer; }
 .emoji-opt:hover { border-color: var(--accent); }
 
-/* Reproductor teñido del color de la portada (como el widget de Spotify), de cristal. */
-.aid { --tint: rgb(var(--sp-tint, 128 128 128)); transition: background-color 0.6s, border-color 0.6s; }
+/* Reproductor teñido del color de la portada (como el widget de Spotify), de cristal. El tinte
+   (--song-tint) es el de Spotify en el tema oscuro y, en el claro, el mismo aclarado (tint.js). */
+.aid { --tint: rgb(var(--song-tint, 128 128 128)); transition: background-color 0.6s, border-color 0.6s; }
 .aid.tinted .study {
   background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 30%, transparent), color-mix(in srgb, var(--tint) 14%, transparent));
   border-color: color-mix(in srgb, var(--tint) 45%, transparent);
 }
 body.study-float .aid.tinted:not([hidden]), body.study-dock .aid.tinted:not([hidden]) {
-  background: color-mix(in srgb, var(--tint) 30%, var(--surface)); border-color: color-mix(in srgb, var(--tint) 50%, var(--border));
+  background: color-mix(in srgb, var(--tint) 60%, var(--surface)); border-color: color-mix(in srgb, var(--tint) 70%, var(--border));
 }
 [data-theme='dark'] body.study-float .aid.tinted:not([hidden]), [data-theme='dark'] body.study-dock .aid.tinted:not([hidden]) {
   background: color-mix(in srgb, var(--tint) 55%, var(--surface));
 }
 html.glass body.study-float .aid.tinted:not([hidden]), html.glass body.study-dock .aid.tinted:not([hidden]) {
-  background: color-mix(in srgb, var(--tint) 34%, color-mix(in srgb, var(--surface) 40%, transparent));
-  border-color: color-mix(in srgb, var(--tint) 40%, rgb(255 255 255 / 0.5));
+  background: color-mix(in srgb, var(--tint) 60%, color-mix(in srgb, var(--surface) 40%, transparent));
+  border-color: color-mix(in srgb, var(--tint) 60%, rgb(255 255 255 / 0.5));
 }
 html.glass[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.glass[data-theme='dark'] body.study-dock .aid.tinted:not([hidden]) {
   background: color-mix(in srgb, var(--tint) 58%, transparent);
@@ -1749,8 +1750,8 @@ html.glass[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.g
 /* Con una canción de Spotify sonando (html.song-tinted, lo pone el reproductor): el acento de toda
    la app es el complementario del color de la canción, y el degradado de las listas usa ese color
    (a la izquierda) y su complementario (a la derecha). */
-html.song-tinted { --accent: rgb(var(--song-acc-light)); --song-acc: var(--song-acc-light); --song-glow: var(--song-glow-light); }
-html.song-tinted[data-theme='dark'] { --accent: rgb(var(--song-acc-dark)); --song-acc: var(--song-acc-dark); --song-glow: var(--song-glow-dark); }
+html.song-tinted { --accent: rgb(var(--song-acc-light)); --song-acc: var(--song-acc-light); --song-glow: var(--song-glow-light); --song-tint: var(--song-tint-light); }
+html.song-tinted[data-theme='dark'] { --accent: rgb(var(--song-acc-dark)); --song-acc: var(--song-acc-dark); --song-glow: var(--song-glow-dark); --song-tint: var(--song-tint-dark); }
 html.song-tinted body:has(main.library)::before {
   background:
     radial-gradient(70% 50% at 0% 0%, rgb(var(--song-glow) / 0.44), transparent 72%),
@@ -1791,14 +1792,14 @@ html.lens[data-theme='dark'] body.study-float .aid:not([hidden]), html.lens[data
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06), 0 12px 30px rgb(0 0 0 / 0.4);
 }
 html.lens body.study-float .aid.tinted:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
-  background: color-mix(in srgb, var(--tint) 34%, color-mix(in srgb, var(--surface) 50%, transparent)); border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 60%, color-mix(in srgb, var(--surface) 50%, transparent)); border-color: transparent;
 }
 html.lens[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
   background: color-mix(in srgb, var(--tint) 62%, color-mix(in srgb, var(--surface) 40%, transparent)); border-color: transparent;
 }
 
 /* La barra de pestañas, teñida del color del reproductor (como él: más en el tema oscuro). */
-html.song-tinted { --song-mix: 30%; }
+html.song-tinted { --song-mix: 55%; }
 html.song-tinted[data-theme='dark'] { --song-mix: 50%; }
 .tabbar { transition: background-color 0.6s, border-color 0.6s; }
 html.song-tinted.song-tinted .tabbar {

@@ -193,6 +193,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     canción, como el propio widget: se saca de la portada (la da el oEmbed de Spotify) como lo
     hace Spotify (lo más vivo aunque sea poco o, si no hay nada vivo, lo que más hay, llevado a la
     misma oscuridad que su widget) y se recuerda en el dispositivo. Si no se puede leer, se queda como siempre.
+    En el tema claro se usa lo análogo: el mismo color aclarado igual que Spotify lo oscurece
+    (sumando lo mismo a los tres canales, hasta un pastel luminoso), para que no quede apagado.
     La **barra de pestañas** se tiñe del mismo color. Mientras suena, el **acento de toda la app** pasa a ser el complementario de ese color (tono
     opuesto, claro en tema oscuro y oscuro en el claro, siempre legible) y el **degradado del
     fondo** de las listas usa los dos: el de la canción a la izquierda y el complementario a la
