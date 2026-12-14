@@ -16,8 +16,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 - **Fondo de color** en las pestañas: un degradado suave (siempre, con o sin cristal).
 - **Interfaz de cristal** (Ajustes → Apariencia; se elige en cada navegador, por defecto sí salvo
   con «reducir transparencia»): tarjetas, buscador, botones, ajustes, calendario y el
-  reproductor translúcidos con un filo de luz; las notas del mástil y de los diagramas, como
-  gotas de cristal. Dos ajustes más, por lo que cuestan (en el móvil, de entrada apagados; en el
+  reproductor translúcidos con un filo de luz (el play, un disco de cristal claro). Dos ajustes más, por lo que cuestan (en el móvil, de entrada apagados; en el
   ordenador, encendidos):
   - **Cristal en listas y calendario**: cada fila y cada día desenfocan lo de detrás.
   - **Lente en la barra**: la barra de pestañas y la cabecera de la portada curvan lo que pasa

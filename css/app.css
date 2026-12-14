@@ -922,8 +922,6 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .neck-svg.vertical .nt text { font-size: 11px; }
 .neck-svg.vertical .fr-num { font-size: 11px; }
 .chord-svg, .neck-svg { stroke: none; fill: none; stroke-width: 1; }
-/* Brillo de cristal de las notas (solo con la interfaz de cristal). */
-.chord-svg .gl, .neck-svg .gl { display: none; pointer-events: none; }
 .chord-svg text, .neck-svg text { stroke: none; font-family: inherit; }
 /* Bajo: un mástil con las notas de los acordes a la vista, con los colores de la partitura. */
 .aid-bass { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
@@ -1481,7 +1479,7 @@ html.glass-items .cal-day.sel { background: color-mix(in srgb, var(--accent) 24%
 html.glass-items .cal-day.in-range { background: color-mix(in srgb, var(--danger) 18%, transparent); }
 html.glass-items .cal-day.r-start, html.glass-items .cal-day.r-end { background: color-mix(in srgb, var(--danger) 34%, transparent); }
 
-/* Modo estudio con cristal: el reproductor entero es de cristal; el mástil, no (sus notas, sí). */
+/* Modo estudio con cristal: el reproductor entero es de cristal; el mástil, no. */
 html.glass body .aid:not([hidden]) {
   background: color-mix(in srgb, var(--surface) 52%, transparent);
   backdrop-filter: blur(22px) saturate(1.7); -webkit-backdrop-filter: blur(22px) saturate(1.7);
@@ -1497,16 +1495,17 @@ html.glass[data-theme='dark'] .study { background: linear-gradient(180deg, rgb(2
 html.glass body.study-dock .study { padding: 0.4rem 0.5rem; }
 html.glass .sp-frame, html.glass .sp-none { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 html.glass .aid-main { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 0.5rem; }
-html.glass .sp-play {
-  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 55%, #fff), var(--accent) 62%, color-mix(in srgb, var(--accent) 82%, #000));
-  border: 1px solid rgb(255 255 255 / 0.6);
-  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.85), inset 0 -2px 5px rgb(0 0 0 / 0.18), 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent);
+/* El play, un disco de cristal claro con el icono del color de la app. */
+html.glass .sp-play, html.glass .sp-play:hover {
+  background: rgb(255 255 255 / 0.32); color: var(--accent);
+  backdrop-filter: blur(10px) saturate(1.8); -webkit-backdrop-filter: blur(10px) saturate(1.8);
+  border: 1px solid rgb(255 255 255 / 0.75);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), 0 6px 18px rgb(20 20 60 / 0.16);
 }
-html.glass[data-theme='dark'] .sp-play { border-color: rgb(255 255 255 / 0.25); }
-/* Las notas del mástil y de los diagramas, como gotas de cristal. */
-html.glass .chord-svg .gl, html.glass .neck-svg .gl { display: inline; fill: url(#cb-gloss); stroke: rgb(255 255 255 / 0.7); stroke-width: 0.8; }
-html.glass[data-theme='dark'] .chord-svg .gl, html.glass[data-theme='dark'] .neck-svg .gl { stroke: rgb(255 255 255 / 0.35); opacity: 0.6; }
-html.glass .neck-svg .nt circle:first-child { fill-opacity: 0.88; }
+html.glass[data-theme='dark'] .sp-play, html.glass[data-theme='dark'] .sp-play:hover {
+  background: rgb(255 255 255 / 0.1); border-color: rgb(255 255 255 / 0.22);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 6px 18px rgb(20 20 60 / 0.45);
+}
 
 /* Añadir: una tarjeta discreta al principio de la lista (en lugar de un botón flotante). */
 .add-card {

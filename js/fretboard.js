@@ -177,10 +177,6 @@ export function songScale(saved, key, offset = 0) {
 
 // ---------- Dibujos ----------
 
-// Brillo de cristal de las notas: un degradado (el mismo en todos los dibujos) sobre cada una;
-// con la interfaz sin cristal no se ve (lo esconde el CSS).
-const GLOSS = '<defs><linearGradient id="cb-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".85"/><stop offset=".5" stop-color="#fff" stop-opacity=".08"/><stop offset=".78" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/></linearGradient></defs>';
-const gloss = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" class="gl"/>`;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 /** Diagrama de acorde de guitarra (cuerdas en vertical, de grave a agudo). */
@@ -212,12 +208,9 @@ export function chordSvg(v, { color = 'currentColor' } = {}) {
     const x = x0 + s * dx;
     if (f < 0) parts.push(`<text x="${x}" y="${y0 - 8}" class="mark">×</text>`);
     else if (f === 0) parts.push(`<circle cx="${x}" cy="${y0 - 12}" r="3.6" class="open"/>`);
-    else {
-      const y = y0 + (f - v.base + 0.5) * dy;
-      parts.push(`<circle cx="${x}" cy="${y}" r="5.6" fill="${color}" class="dot"/>${gloss(x, y, 5.6)}`);
-    }
+    else parts.push(`<circle cx="${x}" cy="${y0 + (f - v.base + 0.5) * dy}" r="5.6" fill="${color}" class="dot"/>`);
   });
-  return `<svg class="chord-svg" viewBox="0 0 ${W} ${H}" role="img">${GLOSS}${parts.join('')}</svg>`;
+  return `<svg class="chord-svg" viewBox="0 0 ${W} ${H}" role="img">${parts.join('')}</svg>`;
 }
 
 /**
@@ -258,10 +251,10 @@ export function neckSvg(tuning, notes, { frets = 12, names = () => '', vertical 
       const [x, y] = xy(f === 0 ? a0 - 12 : a0 + (f - 0.5) * da, b0 + s * db);
       const h = hue ? ` hued" style="--h:${hue(pc)}` : '';
       const r = vertical ? 11 : 9;
-      parts.push(`<g class="nt ${kind}${h}"><circle cx="${x}" cy="${y}" r="${r}"/>${gloss(x, y, r)}${names(pc) ? `<text x="${x}" y="${y + (vertical ? 3.8 : 3.4)}">${esc(names(pc))}</text>` : ''}</g>`);
+      parts.push(`<g class="nt ${kind}${h}"><circle cx="${x}" cy="${y}" r="${r}"/>${names(pc) ? `<text x="${x}" y="${y + (vertical ? 3.8 : 3.4)}">${esc(names(pc))}</text>` : ''}</g>`);
     }
   }
-  return `<svg class="neck-svg${vertical ? ' vertical' : ''}" viewBox="0 0 ${W} ${H}" role="img">${GLOSS}${parts.join('')}</svg>`;
+  return `<svg class="neck-svg${vertical ? ' vertical' : ''}" viewBox="0 0 ${W} ${H}" role="img">${parts.join('')}</svg>`;
 }
 
 /** Variantes del bajo para un acorde: 0 su nota, 1 nota y quinta, 2 arpegio. */
