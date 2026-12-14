@@ -1014,7 +1014,9 @@ body.study-dock .spm-list { max-height: calc(28vh / var(--k, 1)); }
 .sp-aid[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 /* Plegado: una línea con por dónde va la canción. */
 .sp-prog { display: none; height: 3px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--border) 70%, transparent); }
-.study.min .sp-prog { display: block; }
+.study.min { position: relative; gap: 0; }
+.study.min .sp-frame { margin-top: 0; }
+.study.min .sp-prog { display: block; position: absolute; left: 0.9rem; right: 0.9rem; bottom: 2px; }
 .sp-prog i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform 0.2s linear; }
 .sp-vol { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--muted); }
 .sp-vol[hidden] { display: none; }
@@ -1126,7 +1128,7 @@ body { font-feature-settings: 'cv11', 'ss01'; text-rendering: optimizeLegibility
   padding-right: max(calc(0.5rem + env(safe-area-inset-right)), calc((100% - var(--page-w)) / 2 + 1rem));
 }
 /* Con o sin barra de desplazamiento, todo en el mismo sitio al cambiar de pestaña (en el ordenador). */
-html { scrollbar-gutter: stable; }
+@media (min-width: 900px) { html { scrollbar-gutter: stable; } }
 .big-title { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: 1.55rem; font-weight: 800; letter-spacing: -0.025em; }
 .big-title svg { width: 26px; height: 26px; color: var(--accent); }
 .settings-btn { position: relative; }
