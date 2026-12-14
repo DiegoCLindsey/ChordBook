@@ -250,7 +250,8 @@ export function neckSvg(tuning, notes, { frets = 12, names = () => '', vertical 
       if (!kind) continue;
       const [x, y] = xy(f === 0 ? a0 - 12 : a0 + (f - 0.5) * da, b0 + s * db);
       const h = hue ? ` hued" style="--h:${hue(pc)}` : '';
-      parts.push(`<g class="nt ${kind}${h}"><circle cx="${x}" cy="${y}" r="${vertical ? 11 : 9}"/>${names(pc) ? `<text x="${x}" y="${y + (vertical ? 3.8 : 3.4)}">${esc(names(pc))}</text>` : ''}</g>`);
+      const r = vertical ? 11 : 9;
+      parts.push(`<g class="nt ${kind}${h}"><circle cx="${x}" cy="${y}" r="${r}"/>${names(pc) ? `<text x="${x}" y="${y + (vertical ? 3.8 : 3.4)}">${esc(names(pc))}</text>` : ''}</g>`);
     }
   }
   return `<svg class="neck-svg${vertical ? ' vertical' : ''}" viewBox="0 0 ${W} ${H}" role="img">${parts.join('')}</svg>`;

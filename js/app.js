@@ -8,7 +8,7 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
-import { initLens, glassOn, setGlass } from './lens.js';
+import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass } from './lens.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
@@ -402,9 +402,6 @@ const aidWide = () => window.matchMedia(`(min-width: ${AID_MIN * uiZoom()}px)`).
 const aidOn = () => !!AID_NAMES[state.settings.aid];
 const aidVariant = new Map(); // acorde → variante elegida (en esta sesión)
 
-/** Botón del pie que enciende o apaga el modo estudio (solo se ve en pantallas anchas). */
-const aidBtn = () => `<button class="icon-btn aid-btn" data-act="aid" aria-pressed="${aidOn()}" aria-label="Modo estudio: la canción (Spotify o YouTube) y dónde están los acordes y las notas" title="Modo estudio">${ICON.neck}</button>`;
-
 /** Encender o apagar el modo estudio: con el mástil del bajo para quien ve las notas del bajo, sin mástil para quien solo ve la letra. */
 function toggleAid(chordsMode) {
   state.settings.aid = aidOn() ? '' : chordsMode === 'bass' ? 'bass' : chordsMode === 'none' ? 'audio' : 'guitar';
@@ -431,15 +428,18 @@ function studyPanel() {
           <button class="icon-btn sp-play" data-sp="toggle" id="sp-play" aria-label="Reproducir">${ICON.play}</button>
           <div class="sp-title"><b id="sp-t"></b><small id="sp-s"></small></div>
           <button class="icon-btn sm" data-sp="next" aria-label="Canción siguiente">${ICON.next}</button>
+          <button class="icon-btn sm sp-aid" data-sp="aid" id="sp-aid" aria-pressed="false" aria-label="Mástil: dónde están los acordes de la sección del centro" title="Mástil" hidden>${ICON.neck}</button>
           <button class="icon-btn sm" data-sp="min" id="sp-min" aria-pressed="false" aria-label="Plegar el reproductor" title="Plegar el reproductor (sigue sonando)">${ICON.chevron}</button>
           <button class="icon-btn sm sp-close" data-sp="close" aria-label="Cerrar el reproductor">${ICON.close}</button>
         </div>
+        <div class="sp-prog" id="sp-prog" aria-hidden="true"><i></i></div>
         <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}</div>
         <div class="sp-none" id="sp-none" hidden><p class="muted small">Esta canción no tiene enlace de audio.</p><button class="chip-btn" data-sp="link">Añadir enlace</button></div>
         <div class="sp-foot">
           <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente de la lista">Seguir con la siguiente</button>
           <button class="chip-btn" data-sp="marks" id="sp-marks" aria-pressed="false" title="Marcar dónde empieza cada sección en el audio"><span>Secciones</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
+          <label class="sp-vol" id="sp-vol" title="Volumen de la canción" hidden>${ICON.volume}<input type="range" min="0" max="100" step="1" value="${studyVolume()}" aria-label="Volumen de la canción"></label>
           <a class="sp-login sp-open small" id="sp-open" data-sp="open" target="_blank" rel="noopener" hidden>Abrir en Spotify</a>
           <a class="sp-login small" id="sp-login" href="${SPOTIFY_LOGIN}" target="_blank" rel="noopener" title="Sin sesión de Spotify en este navegador solo suenan unos 30 s">¿Solo 30 s? Inicia sesión</a>
         </div>
@@ -448,6 +448,7 @@ function studyPanel() {
       <div class="aid-main"></div>`;
     document.body.append(aside);
     aside.querySelector('#study').addEventListener('click', studyClick);
+    aside.querySelector('#sp-vol input').addEventListener('input', (e) => setStudyVolume(Number(e.target.value)));
     // Abajo (pantalla estrecha), el contenido deja sitio al reproductor.
     new ResizeObserver(() => document.body.style.setProperty('--dock-h', `${aside.offsetHeight}px`)).observe(aside);
     setInterval(studyTick, 200);
@@ -483,7 +484,24 @@ const study = {
   restore: undefined, // lo guardado la última vez (se usa en la primera vista con reproductor)
   resumeAt: 0, // segundo por el que seguir al dar al play (lo guardado)
   resumeSong: null,
+  kick: null, // audio al que se ha pedido que suene (se insiste hasta que suene)
+  aid: null, // enciende o apaga el mástil (lo pone mountAid; en las listas no hay)
 };
+/** Volumen de la canción (0–100), en este dispositivo. */
+const studyVolume = () => (Number.isFinite(state.settings.studyVol) ? state.settings.studyVol : 100);
+function setStudyVolume(v) {
+  state.settings.studyVol = Math.max(0, Math.min(100, Math.round(v)));
+  persistLocal();
+  study.ctrl?.volume?.(state.settings.studyVol);
+}
+// ¿Spotify da canciones enteras en este navegador (hay sesión)? Se sabe por lo que dura lo que suena.
+const SP_FULL_KEY = 'chordbook.spotify-full';
+const spotifyFull = () => kv.get(SP_FULL_KEY) === '1';
+/** El aviso «¿Solo 30 s?» sale con Spotify en el ordenador mientras no se sepa que suenan enteras. */
+function studyLogin() {
+  const el = document.getElementById('sp-login');
+  if (el) el.hidden = audioSrc(study.loaded) !== 'spotify' || IS_MOBILE || spotifyFull();
+}
 const studySong = () => study.view?.queue[studyIndex()] || null;
 /** Tiempos (s) de las secciones en el audio de la canción; null si no hay o son de otro enlace. */
 const syncOf = (song) => {
@@ -511,6 +529,7 @@ const fmtMark = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, 
  */
 function studyTick() {
   if (!study.view || !study.playing || !study.ctrl) return;
+  studyProg();
   savePlayer();
   // Si el aviso del final no llega, el final se nota por el tiempo.
   if (study.dur && study.pos >= study.dur - 4000 && studyNow() * 1000 >= study.dur - 150) return studyEnded();
@@ -601,16 +620,24 @@ function makeSpotify(host) {
         return;
       }
       first = uri;
-      making ||= loadSpotifyApi().then((API) => API.createController(host, { uri: first, width: '100%', height: 80 }, (c) => {
-        c.addListener('playback_update', (e) => { if (study.ctrl === p) studyUpdate(e.data || {}); });
-        c.addListener('ready', () => { if (study.ctrl === p) studyReady(); });
-        ctrl = c;
-      })).catch(() => { making = null; study.loaded = null; studyFail('Spotify'); });
+      making ||= loadSpotifyApi().then((API) => {
+        const made = first;
+        API.createController(host, { uri: made, width: '100%', height: 80 }, (c) => {
+          c.addListener('playback_update', (e) => { if (study.ctrl === p) studyUpdate(e.data || {}); });
+          c.addListener('ready', () => { if (study.ctrl === p) studyReady(); });
+          ctrl = c;
+          // Si mientras se creaba se ha pasado a otra canción, se carga esa.
+          if (first !== made) p.load(first.split(':').pop());
+        });
+      }).catch(() => { making = null; study.loaded = null; studyFail('Spotify'); });
     },
     play() { ctrl?.play(); },
     pause() { ctrl?.pause(); },
     toggle() { ctrl?.togglePlay(); },
     seek(t) { ctrl?.seek(t); },
+    // El reproductor de Spotify incrustado no deja cambiar el volumen (si algún día lo deja, se usa).
+    hasVolume: () => typeof ctrl?.setVolume === 'function',
+    volume(v) { if (typeof ctrl?.setVolume === 'function') ctrl.setVolume(v / 100); },
   };
   return p;
 }
@@ -628,7 +655,8 @@ function makeYouTube(host) {
   const start = () => {
     const id = pending;
     pending = null;
-    if (id == null) return;
+    // Si mientras se preparaba se ha pasado a otra canción (de Spotify), no es de esta.
+    if (id == null || study.ctrl !== p || study.loaded !== `youtube:${id}`) return;
     if (study.wantPlay) { study.wantPlay = false; yp.loadVideoById(id); } // carga y suena
     else yp.cueVideoById(id);
   };
@@ -640,7 +668,7 @@ function makeYouTube(host) {
         yp = new YT.Player(host, {
           width: '100%', height: 200, playerVars: { playsinline: 1, rel: 0 },
           events: {
-            onReady: () => { ready = true; start(); },
+            onReady: () => { ready = true; yp.setVolume?.(studyVolume()); start(); if (study.ctrl === p) studyHead(); },
             onStateChange: (e) => {
               clearInterval(poll);
               if (study.ctrl !== p) return;
@@ -657,6 +685,8 @@ function makeYouTube(host) {
     pause() { yp?.pauseVideo?.(); },
     toggle() { if (yp?.getPlayerState?.() === 1) yp.pauseVideo(); else yp?.playVideo?.(); },
     seek(t) { yp?.seekTo?.(t, true); },
+    hasVolume: () => ready,
+    volume(v) { yp?.setVolume?.(v); },
   };
   return p;
 }
@@ -666,6 +696,12 @@ function studyReady(a = null) {
   if (!study.wantPlay || !study.ctrl || (a && study.loaded !== a)) return;
   study.wantPlay = false;
   study.ctrl.play();
+  // Con la app en una pestaña de fondo, el reproductor tarda más en tener la canción y el primer
+  // «play» se pierde: se insiste un rato, hasta que suene (o se pare a mano).
+  const want = study.kick = study.loaded;
+  for (const ms of [1500, 3500, 7000, 12000]) {
+    setTimeout(() => { if (study.kick === want && study.loaded === want && !study.playing) study.ctrl?.play(); }, ms);
+  }
 }
 
 /** Pone en el reproductor la canción song (sin enlace: aviso y botón para añadirlo). */
@@ -680,7 +716,6 @@ function studyLoad(song) {
   document.getElementById('sp-edit').hidden = !a;
   document.getElementById('sp-marks').hidden = !a;
   // En el móvil Spotify solo deja oír 30 s aquí (aunque haya sesión): se ofrece abrirla en su app.
-  document.getElementById('sp-login').hidden = src !== 'spotify' || IS_MOBILE;
   const open = document.getElementById('sp-open');
   open.hidden = src !== 'spotify' || !IS_MOBILE;
   if (src === 'spotify') open.href = spotifyUrl(audioId(a));
@@ -704,7 +739,9 @@ function studyLoad(song) {
   // Un rato después de cambiar de canción aún pueden llegar avisos de la anterior (parada al
   // final): no son de esta, y tomarlos por su final haría saltar varias canciones seguidas.
   study.fresh = performance.now() + 3000;
+  study.kick = null;
   pl.load(audioId(a));
+  studyLogin();
   savePlayer(true);
 }
 
@@ -717,7 +754,15 @@ function studyUpdate(d) {
   const wasPlaying = study.playing;
   const before = studyNow() * 1000; // por dónde iba (contando el tiempo desde el último aviso)
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
-  if (Number.isFinite(d.duration) && d.duration > 0) study.dur = d.duration;
+  if (Number.isFinite(d.duration) && d.duration > 0) {
+    study.dur = d.duration;
+    // Sin sesión, Spotify da una muestra de 30 s; con más, hay sesión y el aviso sobra.
+    if (audioSrc(study.loaded) === 'spotify' && (d.duration > 31000) !== spotifyFull()) {
+      kv.set(SP_FULL_KEY, d.duration > 31000 ? '1' : '0').catch(() => {});
+      studyLogin();
+    }
+  }
+  if (study.playing) study.kick = null;
   if (Number.isFinite(d.position)) { study.pos = d.position; study.at = performance.now(); }
   // Lo guardado: al empezar a sonar, sigue desde ahí.
   if (study.playing && study.resumeAt && study.resumeSong === study.songId) {
@@ -765,6 +810,12 @@ function studyStep(d, play = study.playing) {
   studySync(v, true);
 }
 
+/** La línea de progreso bajo la cabecera (sobre todo para el reproductor plegado). */
+function studyProg() {
+  const el = document.querySelector('#sp-prog i');
+  if (el) el.style.transform = `scaleX(${study.dur ? Math.min(1, (studyNow() * 1000) / study.dur) : 0})`;
+}
+
 /** Lo que muestra la cabecera del reproductor. */
 function studyHead() {
   const v = study.view;
@@ -783,12 +834,23 @@ function studyHead() {
   head.querySelector('[data-sp=next]').disabled = i < 0 || i >= v.queue.length - 1;
   document.querySelector('#study [data-sp=auto]').setAttribute('aria-pressed', String(studyAuto()));
   // Plegado: solo la cabecera (el reproductor sigue ahí, sin verse, y la música no se corta).
-  const min = !!state.settings.studyMin;
+  // YouTube tiene que verse para sonar: con un vídeo se despliega solo y, al volver a una canción
+  // de Spotify, se vuelve a plegar si estaba plegado.
+  const yt = audioSrc(audioOf(song)) === 'youtube';
+  const min = !!state.settings.studyMin && !yt;
   document.getElementById('study').classList.toggle('min', min);
   const mn = document.getElementById('sp-min');
+  mn.hidden = yt;
   mn.setAttribute('aria-pressed', String(min));
   mn.setAttribute('aria-label', min ? 'Desplegar el reproductor' : 'Plegar el reproductor');
   mn.title = min ? 'Desplegar el reproductor' : 'Plegar el reproductor (sigue sonando)';
+  const ab = document.getElementById('sp-aid');
+  ab.hidden = !study.aid || !aidWide();
+  ab.setAttribute('aria-pressed', String(aidOn()));
+  const vol = document.getElementById('sp-vol');
+  vol.hidden = !study.ctrl?.hasVolume?.() || !audioOf(song);
+  if (!vol.hidden) vol.querySelector('input').value = studyVolume();
+  studyProg();
   const pb = document.getElementById('sp-play');
   pb.disabled = !audioOf(song);
   if (pb.dataset.on !== String(study.playing)) {
@@ -842,7 +904,7 @@ const panelOpen = (neck = false) => listenOn() || (neck && aidOn() && aidWide())
 const listenBtn = (neck = false) => `<button class="icon-btn" data-act="listen"${neck ? ' data-neck="1"' : ''} aria-pressed="${panelOpen(neck)}" aria-label="Escuchar (Spotify o YouTube)" title="Escuchar">${ICON.headphones}</button>`;
 const syncPanelBtns = () => {
   document.querySelectorAll('[data-act=listen]').forEach((x) => x.setAttribute('aria-pressed', String(panelOpen(!!x.dataset.neck))));
-  document.querySelectorAll('[data-act=aid]').forEach((x) => x.setAttribute('aria-pressed', String(aidOn())));
+  document.querySelectorAll('[data-sp=aid]').forEach((x) => x.setAttribute('aria-pressed', String(aidOn())));
 };
 /** Los auriculares abren el reproductor o, si el panel está abierto, lo cierran (también el mástil). */
 function toggleListen(neck = false) {
@@ -871,6 +933,7 @@ function studyStop() {
   study.active = null;
   study.marking = false;
   study.wantPlay = false;
+  study.kick = null;
   study.force = null;
   study.view = null;
 }
@@ -936,7 +999,8 @@ async function studyClick(e) {
   const b = e.target.closest('[data-sp]');
   if (!b) return;
   switch (b.dataset.sp) {
-    case 'toggle': study.ctrl?.toggle(); break;
+    case 'toggle': study.kick = null; study.ctrl?.toggle(); break;
+    case 'aid': study.aid?.(); break;
     case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;
     case 'next': studyStep(1); break;
@@ -1019,6 +1083,7 @@ function mountListPlayer(seq, rowFor) {
     paint();
   };
   study.onSection = null;
+  study.aid = null;
   studyRefresh = update;
   // Tras cambiar de canción el reproductor, la fila resaltada cambia.
   const timer = setInterval(paint, 500);
@@ -1077,7 +1142,7 @@ function scaleDialog(song, ctx) {
  * acorde pasa a la siguiente variante. Durante un instrumental (o con «Escala»), la escala de
  * la canción en el mástil. current() → { song, ctx, solo } (solo: se está en un instrumental).
  */
-function mountAid(sheet, current) {
+function mountAid(sheet, current, onAid) {
   const panel = studyPanel();
   const aside = panel.querySelector('.aid-main');
   study.mounted++;
@@ -1086,14 +1151,37 @@ function mountAid(sheet, current) {
   let raf = 0;
   let timer = 0; // al desplazarse, como mucho unas pocas veces por segundo
   const chipKey = (c) => `${c.dataset.cr}|${c.dataset.cs}|${c.dataset.cb}`;
-  // Los acordes a la vista o, si se da, los de una sección (la que suena).
-  const visibleChords = (within = null) => {
-    const top = (document.querySelector('.bar')?.getBoundingClientRect().bottom || 0) + 4;
-    const bottom = (document.querySelector('.controls')?.getBoundingClientRect().top || innerHeight) - 4;
+  /**
+   * La sección que se está leyendo: la del centro de la pantalla (entre la barra de arriba y la de
+   * abajo), o la más cercana. Al principio de la hoja la línea de lectura está arriba y baja hasta
+   * el centro al desplazarse (y al final, al revés): así la primera y la última también se ven.
+   */
+  const centerSection = () => {
+    const top = document.querySelector('.bar')?.getBoundingClientRect().bottom || 0;
+    const bottom = document.querySelector('.controls')?.getBoundingClientRect().top || innerHeight;
+    const half = (bottom - top) / 2;
+    const max = Math.max(0, document.documentElement.scrollHeight - innerHeight);
+    const sy = Math.min(Math.max(0, scrollY), max);
+    const y = max <= 2 * half ? top + (max ? (bottom - top) * (sy / max) : 0)
+      : sy < half ? top + sy
+        : max - sy < half ? bottom - (max - sy)
+          : top + half;
+    let best = null;
+    let bd = Infinity;
+    for (const el of sheet.querySelectorAll('[data-gi]')) {
+      const r = el.getBoundingClientRect();
+      if (!r.height) continue;
+      const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (d < bd) { bd = d; best = el; }
+      if (!d) break;
+    }
+    return best;
+  };
+  // Los acordes de una sección: la que suena o, si no, la del centro de la pantalla.
+  const sectionChords = (within) => {
     const seen = new Map();
-    for (const c of (within || sheet).querySelectorAll('.chip[data-cr]')) {
-      const r = c.getBoundingClientRect();
-      if (!within && (r.bottom < top || r.top > bottom || !r.height)) continue;
+    if (!within) return [];
+    for (const c of within.querySelectorAll('.chip[data-cr]')) {
       // Un acorde que se repite (o que se escribe distinto pero se ve igual) sale una vez.
       const name = c.textContent.trim();
       if (!seen.has(name)) seen.set(name, { key: chipKey(c), name, chord: { root: Number(c.dataset.cr), suffix: c.dataset.cs, bass: c.dataset.cb === '' ? null : Number(c.dataset.cb) } });
@@ -1143,16 +1231,18 @@ function mountAid(sheet, current) {
     const solo = (cur.solo || !!(live && a.instr)) && kind === 'guitar';
     const audioOnly = kind === 'audio';
     const showScale = solo || preview;
-    const items = showScale ? [] : visibleChords(live || null);
-    const sig = [kind, showScale, solo, cur.song.id, live ? a.key : '', scale.root, scale.type, state.settings.notation, items.map((x) => x.key + x.name).join(','), [...aidVariant].join()].join('#');
+    const center = live ? null : centerSection();
+    const items = showScale ? [] : sectionChords(live || center);
+    const centerName = center?.querySelector('.sec-h > span:nth-of-type(2)')?.textContent || '';
+    const sig = [kind, showScale, solo, cur.song.id, live ? a.key : '', centerName, scale.root, scale.type, state.settings.notation, items.map((x) => x.key + x.name).join(','), [...aidVariant].join()].join('#');
     if (sig === last) return;
     last = sig;
     const body = audioOnly ? '' : showScale
       ? `<div class="aid-scale"><p class="aid-title">${solo ? (live ? `Suena · ${esc(secLabel(liveG))} · ` : 'Instrumental · ') : ''}<b>${esc(scaleName)}</b></p>
           ${neckSvg(kind === 'bass' ? BASS : GUITAR, scaleNotes(scale.root, scale.type), { frets: 15, vertical: true, names: (pc) => noteName(pc, { ...cur.ctx, pretty: true }) })}</div>`
       : items.length
-        ? (live ? `<p class="aid-title">Suena · <b>${esc(secLabel(liveG))}</b></p>` : '') + (kind === 'bass' ? bassNeck(items, cur.ctx) : `<div class="aid-cards">${items.map(card).join('')}</div>`)
-        : '<p class="aid-empty muted">No hay acordes a la vista.</p>';
+        ? (live ? `<p class="aid-title">Suena · <b>${esc(secLabel(liveG))}</b></p>` : centerName ? `<p class="aid-title"><b>${esc(centerName)}</b></p>` : '') + (kind === 'bass' ? bassNeck(items, cur.ctx) : `<div class="aid-cards">${items.map(card).join('')}</div>`)
+        : `<p class="aid-empty muted">${centerName ? `«${esc(centerName)}» no tiene acordes.` : 'No hay acordes en esta parte.'}</p>`;
     aside.innerHTML = `
       <div class="aid-head">
         <span class="seg" role="group" aria-label="Instrumento">${Object.entries(AID_NAMES).map(([k, n]) => `<button class="pen scope" data-aid="kind" data-k="${k}" aria-pressed="${k === kind}">${n}</button>`).join('')}</span>
@@ -1164,7 +1254,12 @@ function mountAid(sheet, current) {
         <button class="chip-btn" data-aid="edit" title="Cambiar la escala de la canción"><span>${esc(scaleName)}</span>${ICON.edit}</button>
       </div>`;
   };
-  const update = () => { if (!raf) raf = requestAnimationFrame(render); };
+  // En una pestaña que no se ve no hay fotogramas: ahí se dibuja con un temporizador (si no, al
+  // pasar sola a la siguiente canción con la música en otra pestaña, nada cambiaba hasta volver).
+  const update = () => {
+    if (raf) return;
+    raf = document.hidden ? -setTimeout(render, 0) : requestAnimationFrame(render);
+  };
   const onScroll = () => { if (!timer && !raf && (aidOn() || listenOn())) timer = setTimeout(update, 150); };
   const onClick = async (e) => {
     const b = e.target.closest('[data-aid]');
@@ -1181,14 +1276,25 @@ function mountAid(sheet, current) {
   aside.addEventListener('click', onClick);
   study.onSection = () => { last = ''; update(); };
   studyRefresh = () => { last = ''; update(); };
+  // El botón del mástil va en el reproductor (en pantalla ancha); al encenderlo, el reproductor sigue abierto.
+  study.aid = onAid && (() => {
+    onAid();
+    if (aidOn()) state.settings.listen = true;
+    persistLocal();
+    syncPanelBtns();
+    last = '';
+    update();
+  });
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', update);
   update();
   return {
     update: (force = false) => { if (force) last = ''; update(); },
     destroy: () => {
-      cancelAnimationFrame(raf);
+      if (raf > 0) cancelAnimationFrame(raf);
+      else clearTimeout(-raf);
       clearTimeout(timer);
+      if (study.aid && onAid) study.aid = null;
       aside.removeEventListener('click', onClick);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', update);
@@ -4997,7 +5103,6 @@ function showViewer(id, seq = null, pos = -1) {
         <button class="stepper-val" data-act="treset" title="Volver al tono original${owner ? ` (en ${esc(ownerLabel(owner))})` : ''}"><span id="tkey"></span><small id="toff"></small></button>
         <button class="icon-btn" data-act="tup" aria-label="Subir un semitono">${ICON.plus}</button>
       </div>
-      ${aidBtn()}
       ${aaMenu()}
       ${next ? `<a class="icon-btn nav-btn" href="${next.href}" aria-label="Siguiente: ${esc(next.s.title)}">${ICON.next}</a>` : ''}
     </footer>`;
@@ -5038,7 +5143,7 @@ function showViewer(id, seq = null, pos = -1) {
     over: (i) => (seq ? seq.steps[i]?.entry?.sections : null),
     secEl: (i, gi) => (i === (seq ? pos : 0) ? sheet.querySelector(`.sec[data-sec="${gi}"]`) : null),
     follow: (el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 70, behavior: 'smooth' }),
-  }));
+  }), () => toggleAid(viewFor(viewerOf(place).roles).chords));
   draw();
   refreshView = draw;
   requestWake();
@@ -5157,7 +5262,6 @@ function showViewer(id, seq = null, pos = -1) {
       case 'tdown': transpose(-1); break;
       case 'treset': setStepOffset(tstep, 0); draw(); break;
       case 'tuner': openTuner(); break;
-      case 'aid': toggleAid(viewFor(viewerOf(place).roles).chords); aid.update(true); break;
       case 'listen': toggleListen(true); aid.update(true); break;
       case 'notation': toggleNotation(); draw(); break;
       case 'accidentals': cycleAccidentals(); draw(); break;
@@ -5272,7 +5376,6 @@ function showContinuous(seq, startAt = 1) {
     </header>
     <main class="sheet continuous" id="sheet"></main>
     <footer class="controls has-nav prompt-controls">
-      ${aidBtn()}
       ${aaMenu()}
       <div class="stepper prompt" role="group" aria-label="Teleprompter">
         <button class="icon-btn" data-act="sdown" aria-label="Más despacio (−10 %)">${ICON.minus}</button>
@@ -5455,7 +5558,7 @@ function showContinuous(seq, startAt = 1) {
         window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - innerHeight * 0.35 + 2, behavior: 'smooth' });
       },
     };
-  });
+  }, () => toggleAid(viewFor(viewerOf(here).roles).chords));
   draw();
   refreshView = () => keepReading(draw);
   requestWake();
@@ -5526,7 +5629,6 @@ function showContinuous(seq, startAt = 1) {
       case 'fdown': font(-2); break;
       case 'theme': toggleTheme(); break;
       case 'tuner': setPlaying(false); openTuner(); break;
-      case 'aid': toggleAid(viewFor(viewerOf(here).roles).chords); aid.update(true); break;
       case 'listen': toggleListen(true); aid.update(true); break;
       case 'tone': {
         const st = steps[Number(b.dataset.n)];
@@ -6077,8 +6179,12 @@ function showSettings() {
             <div class="stepper"><button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button><span class="stepper-val">${state.settings.fontSize}<small>px</small></span><button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button></div></div>
           <label class="set-row"><span class="set-text"><span class="set-t">Interfaz grande</span><span class="set-s">Botones y textos más grandes, para el atril o la tablet</span></span>
             <input type="checkbox" class="switch" data-act="bigui" ${bigOn() ? 'checked' : ''}></label>
-          <label class="set-row"><span class="set-text"><span class="set-t">Interfaz de cristal</span><span class="set-s">Fondo de color y elementos de cristal. Si el móvil va lento, apágalo: se guarda solo en este navegador</span></span>
+          <label class="set-row"><span class="set-text"><span class="set-t">Interfaz de cristal</span><span class="set-s">Barras, tarjetas y reproductor de cristal sobre el fondo de color. Si el móvil va lento, apágalo: se guarda solo en este navegador</span></span>
             <input type="checkbox" class="switch" data-act="glass" ${glassOn() ? 'checked' : ''}></label>
+          <label class="set-row sub"><span class="set-text"><span class="set-t">Cristal en listas y calendario</span><span class="set-s">Cada fila y cada día, desenfocando lo de detrás. Es lo que más cuesta: en el móvil, de entrada apagado</span></span>
+            <input type="checkbox" class="switch" data-act="glassitems" ${glassOn() && itemsGlassOn() ? 'checked' : ''}${glassOn() ? '' : ' disabled'}></label>
+          ${lensSupported() ? `<label class="set-row sub"><span class="set-text"><span class="set-t">Lente en la barra</span><span class="set-s">El borde de la barra de abajo curva lo que pasa por detrás. En el móvil, de entrada apagada</span></span>
+            <input type="checkbox" class="switch" data-act="lens" ${glassOn() && lensOn() ? 'checked' : ''}${glassOn() ? '' : ' disabled'}></label>` : ''}
         </div></section>
       <section class="set-group"><h2>Herramientas</h2>
         <div class="set-card">
@@ -6114,7 +6220,9 @@ function showSettings() {
   };
   app.onchange = (e) => {
     if (e.target.dataset.act === 'bigui') setBig(e.target.checked);
-    if (e.target.dataset.act === 'glass') setGlass(e.target.checked);
+    if (e.target.dataset.act === 'glass') { setGlass(e.target.checked); draw(); }
+    if (e.target.dataset.act === 'glassitems') setItemsGlass(e.target.checked);
+    if (e.target.dataset.act === 'lens') setLens(e.target.checked);
   };
   file.onchange = async () => {
     const picked = [...file.files];

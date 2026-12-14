@@ -22,7 +22,12 @@
       if (d) document.querySelector('meta[name=theme-color]').setAttribute('content', '#0e0e11');
       // Interfaz de cristal (se elige en cada navegador; por defecto sí, salvo «reducir transparencia»).
       var g = localStorage.getItem('chordbook-glass');
-      if (g ? g === '1' : !matchMedia('(prefers-reduced-transparency: reduce)').matches) document.documentElement.classList.add('glass');
+      if (g ? g === '1' : !matchMedia('(prefers-reduced-transparency: reduce)').matches) {
+        document.documentElement.classList.add('glass');
+        // El de las listas y el calendario, de entrada apagado en los móviles (cuesta más).
+        var it = localStorage.getItem('chordbook-glass-items');
+        if (it ? it === '1' : !matchMedia('(hover: none) and (pointer: coarse)').matches) document.documentElement.classList.add('glass-items');
+      }
     } catch (e) {}
   </script>
   <link rel="stylesheet" href="css/app.css">

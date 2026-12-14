@@ -4,9 +4,11 @@
 // basados en Chromium (Chrome, Edge, Samsung Internet…), que aplican un filtro SVG como
 // backdrop-filter; en Safari (y todo el iPhone) y Firefox queda el cristal esmerilado.
 // Tampoco con «reducir movimiento».
+// Lo que más cuesta es la lente y el desenfoque de cada fila de las listas y cada día del
+// calendario: los dos se pueden apagar aparte y, en los móviles, de entrada van apagados.
 
-const EDGE = 13; // ancho del borde que curva, en px
-const SCALE = 100; // cuánto desplaza el borde (px)
+const EDGE = 17; // ancho del borde que curva, en px
+const SCALE = 50; // cuánto desplaza el borde (px)
 
 /** ¿Este navegador puede (y conviene) hacer la lente? */
 export function lensSupported(win = globalThis) {
@@ -17,20 +19,47 @@ export function lensSupported(win = globalThis) {
   return !mq('(prefers-reduced-motion: reduce)') && !mq('(prefers-reduced-transparency: reduce)');
 }
 
-const KEY = 'chordbook-glass'; // fuera de «chordbook.»: es de este navegador y se lee antes de pintar
-/** ¿Interfaz de cristal en este navegador? */
-export function glassOn() {
+// Las claves van fuera de «chordbook.»: son de este navegador y se leen antes de pintar (index.html).
+const KEY = 'chordbook-glass';
+const LENS_KEY = 'chordbook-lens';
+const ITEMS_KEY = 'chordbook-glass-items';
+const mq = (q) => !!globalThis.matchMedia?.(q).matches;
+/** Pantalla táctil sin ratón (un móvil o una tableta): ahí el cristal caro va apagado de entrada. */
+export const touchOnly = () => mq('(hover: none) and (pointer: coarse)');
+function pref(key, def) {
   try {
-    const v = localStorage.getItem(KEY);
+    const v = localStorage.getItem(key);
     if (v) return v === '1';
   } catch { /* sin almacenamiento */ }
-  return !globalThis.matchMedia?.('(prefers-reduced-transparency: reduce)').matches;
+  return def;
 }
+const store = (key, on) => { try { localStorage.setItem(key, on ? '1' : '0'); } catch { /* sin sitio */ } };
+
+/** ¿Interfaz de cristal en este navegador? */
+export const glassOn = () => pref(KEY, !mq('(prefers-reduced-transparency: reduce)'));
+/** ¿Lente (refracción) en la barra de pestañas y la cabecera? */
+export const lensOn = () => pref(LENS_KEY, !touchOnly());
+/** ¿Cristal de verdad (desenfoque) en las filas de las listas y los días del calendario? */
+export const itemsGlassOn = () => pref(ITEMS_KEY, !touchOnly());
+
 /** Enciende o apaga la interfaz de cristal (solo en este navegador). */
 export function setGlass(on) {
-  try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* sin sitio */ }
-  document.documentElement.classList.toggle('glass', on);
-  if (on) initLens(); else document.documentElement.classList.remove('lens');
+  store(KEY, on);
+  applyGlass();
+}
+export function setLens(on) {
+  store(LENS_KEY, on);
+  applyGlass();
+}
+export function setItemsGlass(on) {
+  store(ITEMS_KEY, on);
+  applyGlass();
+}
+function applyGlass() {
+  const html = document.documentElement;
+  html.classList.toggle('glass', glassOn());
+  html.classList.toggle('glass-items', glassOn() && itemsGlassOn());
+  if (!initLens()) html.classList.remove('lens');
 }
 
 /**
@@ -66,12 +95,12 @@ export function lensMap(w, h, r, edge = EDGE) {
 let svg = null;
 const sizes = {};
 
-// Dónde va la lente y cuánto esmerila (ajustes del banco de pruebas: curva 100, borde 13 px,
-// arcoíris 10 %; la cabecera, más esmerilada). El desenfoque va dentro del filtro: Chrome no
+// Dónde va la lente y cuánto esmerila (ajustes del banco de pruebas: curva 50, borde 17 px,
+// arcoíris 5 %, desenfoque 1; la cabecera, más esmerilada). El desenfoque va dentro del filtro: Chrome no
 // aplica un blur() de CSS que vaya detrás de un url() en backdrop-filter, y con más de
 // unos 10 px descarta el filtro entero.
-const TARGETS = [['cb-lens', '.tabbar', 0.5], ['cb-lens-head', '.home-bar', 10]];
-const CHROMA = 0.1;
+const TARGETS = [['cb-lens', '.tabbar', 1], ['cb-lens-head', '.home-bar', 10]];
+const CHROMA = 0.05;
 
 function mapUrl(w, h, r) {
   const c = document.createElement('canvas');
@@ -119,7 +148,8 @@ function fit() {
 /** Activa la lente si se puede: añade los filtros y la clase `lens` en <html>. */
 export function initLens(root = document.getElementById('app')) {
   document.documentElement.classList.toggle('glass', glassOn());
-  if (!glassOn() || !lensSupported()) return false;
+  document.documentElement.classList.toggle('glass-items', glassOn() && itemsGlassOn());
+  if (!glassOn() || !lensOn() || !lensSupported()) return false;
   if (svg) { document.documentElement.classList.add('lens'); fit(); return true; }
   svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('aria-hidden', 'true');
@@ -130,7 +160,7 @@ export function initLens(root = document.getElementById('app')) {
   document.body.append(svg);
   document.documentElement.classList.add('lens');
   // Las barras se vuelven a pintar al cambiar de pantalla; su tamaño cambia con la ventana.
-  new MutationObserver(fit).observe(root, { childList: true });
+  if (root) new MutationObserver(fit).observe(root, { childList: true });
   addEventListener('resize', fit);
   fit();
   return true;
