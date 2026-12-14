@@ -1352,19 +1352,18 @@ body:has(#awaybar:not([hidden])) main.calendar { padding-bottom: calc(16rem + en
    Ajustes del banco de pruebas: velo 40 %, desenfoque 0,5 px, filo brillante y sombra marcada. */
 html.lens .tabbar {
   background: color-mix(in srgb, var(--surface) 40%, transparent); border-color: transparent;
-  backdrop-filter: url(#cb-lens) blur(0.5px) saturate(1.6) brightness(1.05);
+  backdrop-filter: url(#cb-lens) brightness(1.05);
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3), 0 14px 36px rgb(10 10 30 / 0.28);
 }
 html.lens[data-theme='dark'] .tabbar {
-  backdrop-filter: url(#cb-lens) blur(0.5px) saturate(1.6) brightness(0.95);
+  backdrop-filter: url(#cb-lens) brightness(0.95);
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06), 0 14px 36px rgb(0 0 0 / 0.45);
 }
+/* La cabecera, más esmerilada que la barra (se lee mejor lo de arriba), con la misma lente. */
 html.lens .home-bar {
-  background: color-mix(in srgb, var(--bg) 45%, transparent);
-  backdrop-filter: url(#cb-lens-head) blur(0.5px) saturate(1.6) brightness(1.05);
-  -webkit-backdrop-filter: blur(0.5px) saturate(1.6);
+  background: color-mix(in srgb, var(--bg) 74%, transparent);
+  backdrop-filter: url(#cb-lens-head);
 }
-html.lens[data-theme='dark'] .home-bar { backdrop-filter: url(#cb-lens-head) blur(0.5px) saturate(1.6) brightness(0.95); }
 /* El filo de luz del cristal (más fuerte arriba a la izquierda). */
 html.lens .tabbar::before {
   content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.6px; pointer-events: none; z-index: 2;

@@ -49,8 +49,11 @@ export function lensMap(w, h, r, edge = EDGE) {
 let svg = null;
 const sizes = {};
 
-// Dónde va la lente (ajustes elegidos en el banco de pruebas: curva 100, borde 13 px, arcoíris 10 %).
-const TARGETS = [['cb-lens', '.tabbar'], ['cb-lens-head', '.home-bar']];
+// Dónde va la lente y cuánto esmerila (ajustes del banco de pruebas: curva 100, borde 13 px,
+// arcoíris 10 %; la cabecera, más esmerilada). El desenfoque va dentro del filtro: Chrome no
+// aplica un blur() de CSS que vaya detrás de un url() en backdrop-filter, y con más de
+// unos 10 px descarta el filtro entero.
+const TARGETS = [['cb-lens', '.tabbar', 0.5], ['cb-lens-head', '.home-bar', 10]];
 const CHROMA = 0.1;
 
 function mapUrl(w, h, r) {
@@ -62,7 +65,7 @@ function mapUrl(w, h, r) {
 }
 
 /** El filtro: el borde curva lo de detrás, y cada color un poco distinto (un leve arcoíris). */
-const filterSvg = (id) => {
+const filterSvg = (id, blur) => {
   const dm = (k, res) => `<feDisplacementMap in="SourceGraphic" in2="map" scale="${SCALE * k}" xChannelSelector="R" yChannelSelector="G" result="${res}"/>`;
   const only = (res, row, out) => `<feColorMatrix in="${res}" type="matrix" values="${row}" result="${out}"/>`;
   return `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
@@ -71,7 +74,9 @@ const filterSvg = (id) => {
     ${only('dr', '1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0', 'r')}
     ${only('dg', '0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0', 'g')}
     ${only('db', '0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0', 'b')}
-    <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/>
+    <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen" result="lens"/>
+    <feGaussianBlur in="lens" stdDeviation="${blur}" edgeMode="duplicate" result="soft"/>
+    <feColorMatrix in="soft" type="saturate" values="1.6"/>
   </filter>`;
 };
 
@@ -102,7 +107,7 @@ export function initLens(root = document.getElementById('app')) {
   svg.setAttribute('width', '0');
   svg.setAttribute('height', '0');
   svg.style.position = 'absolute';
-  svg.innerHTML = TARGETS.map(([id]) => filterSvg(id)).join('');
+  svg.innerHTML = TARGETS.map(([id, , blur]) => filterSvg(id, blur)).join('');
   document.body.append(svg);
   document.documentElement.classList.add('lens');
   // Las barras se vuelven a pintar al cambiar de pantalla; su tamaño cambia con la ventana.
