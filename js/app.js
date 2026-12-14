@@ -1124,7 +1124,20 @@ async function studyClick(e) {
   const b = e.target.closest('[data-sp]');
   if (!b) return;
   switch (b.dataset.sp) {
-    case 'toggle': study.kick = null; study.ctrl?.toggle(); break;
+    case 'toggle':
+      study.kick = null;
+      // Al parar, el reloj se para ya (sin esperar al aviso del reproductor, que en segundo plano
+      // puede no llegar): así el final por tiempo no salta a la siguiente con la canción parada.
+      if (study.playing) {
+        study.pos = studyNow() * 1000;
+        study.at = performance.now();
+        study.playing = false;
+        plog('parada a mano');
+        study.ctrl?.pause();
+        savePlayer(true);
+        studyHead();
+      } else study.ctrl?.toggle();
+      break;
     case 'aid': study.aid?.(); break;
     case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;

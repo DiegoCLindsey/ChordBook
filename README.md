@@ -175,7 +175,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     a la siguiente: el reproductor de Spotify deja de decir por dónde va en una pestaña de
     fondo, así que el final se calcula por el tiempo desde su último aviso (y lo que dura cada
     canción que ya ha sonado se recuerda); el reloj que lo vigila va en un *worker*, que el
-    navegador no frena. Si el primer «play» se pierde y el reproductor dice que sigue parado,
+    navegador no frena. El reloj solo corre mientras suena: parada (con el botón, que lo para
+    al momento sin esperar al reproductor) o recién cambiada y aún sin sonar, no salta sola.
+    Si el primer «play» se pierde y el reproductor dice que sigue parado,
     insiste unos segundos. Si aun así falla, `chordbookPlayerLog()` en la consola del navegador
     enseña lo que ha pasado (avisos, finales, cargas, pestaña visible u oculta).
     **Volumen**: una barra en el reproductor, solo para la música (se recuerda en el
