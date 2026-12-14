@@ -1074,10 +1074,10 @@ body.study-float .aid:not([hidden]) {
 body.study-float:has(.tabbar) .aid:not([hidden]) { bottom: calc(5.2rem + env(safe-area-inset-bottom)); }
 body.study-float .study { border-bottom: 0; padding-bottom: 0; }
 body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  bottom: calc(4.9rem + env(safe-area-inset-bottom)); left: 0.5rem; right: 0.5rem;
+  bottom: calc(5.2rem + env(safe-area-inset-bottom)); left: 0.5rem; right: 0.5rem;
   border: 1px solid var(--border); border-radius: 20px; padding-bottom: 0.45rem;
 }
-body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.5rem); }
+body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.8rem); }
 .sp-src[data-src=youtube] iframe { display: block; width: 100%; height: 200px; border: 0; }
 .sp-frame:has(.sp-src[data-src=youtube]:not([hidden])) { min-height: 200px; }
 .entries .entry > .row-play { flex: none; }
@@ -1772,3 +1772,36 @@ html.song-tinted .aid.tinted .sp-play {
   background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
   border-color: transparent; box-shadow: inset 0 0 0 2px var(--accent), 0 6px 18px rgb(0 0 0 / 0.25);
 }
+
+/* Con la barra de pestañas, el reproductor va centrado con ella y del mismo ancho (suelto en el
+   ordenador, abajo en el móvil). Sin transform: sería el contenedor de lo fijo que lleva dentro. */
+body.study-float:has(.tabbar) .aid:not([hidden]), body.study-dock:has(.tabbar) .aid:not([hidden]) {
+  left: 0; right: 0; margin-inline: auto; width: min(440px, calc(100vw / var(--k, 1) - 1.4rem));
+}
+/* Y con la lente, de cristal que refracta como la barra (ver lens.js, #cb-lens-player). */
+html.lens body.study-float .aid:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) {
+  background: color-mix(in srgb, var(--surface) 28%, transparent); border-color: transparent;
+  backdrop-filter: url(#cb-lens-player) brightness(1.05); -webkit-backdrop-filter: url(#cb-lens-player) brightness(1.05);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3), 0 12px 30px rgb(10 10 30 / 0.2);
+}
+html.lens[data-theme='dark'] body.study-float .aid:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid:not([hidden]) {
+  background: color-mix(in srgb, var(--surface) 26%, transparent);
+  backdrop-filter: url(#cb-lens-player) brightness(0.95); -webkit-backdrop-filter: url(#cb-lens-player) brightness(0.95);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06), 0 12px 30px rgb(0 0 0 / 0.4);
+}
+html.lens body.study-float .aid.tinted:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
+  background: color-mix(in srgb, var(--tint) 30%, transparent); border-color: transparent;
+}
+html.lens[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
+  background: color-mix(in srgb, var(--tint) 50%, transparent); border-color: transparent;
+}
+
+/* La barra de pestañas, teñida del color del reproductor (como él: más en el tema oscuro). */
+html.song-tinted { --song-mix: 30%; }
+html.song-tinted[data-theme='dark'] { --song-mix: 50%; }
+.tabbar { transition: background-color 0.6s, border-color 0.6s; }
+html.song-tinted.song-tinted .tabbar {
+  background: color-mix(in srgb, rgb(var(--song-tint)) var(--song-mix), color-mix(in srgb, var(--surface) 70%, transparent));
+  border-color: color-mix(in srgb, rgb(var(--song-tint)) 40%, transparent);
+}
+html.song-tinted.lens.lens.lens .tabbar { background: color-mix(in srgb, rgb(var(--song-tint)) var(--song-mix), transparent); border-color: transparent; }
