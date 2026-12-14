@@ -20,8 +20,25 @@ export const COLLECTIONS = ['songs', 'books', 'gigs', 'groups'];
 export function libraryOf(state) {
   const lib = { deleted: state.deleted || {} };
   for (const c of COLLECTIONS) lib[c] = state[c] || [];
+  const player = playerOf(state.player);
+  if (player) lib.player = player;
   return lib;
 }
+
+/**
+ * El estado del reproductor, que va con la biblioteca para seguir en otro dispositivo:
+ * { song, audio, pos (s), src (la lista: 'gig:id' | 'book:id' | null), open, at (cuándo) }.
+ * Devuelve el objeto limpio, o null si no vale.
+ */
+export function playerOf(x) {
+  if (!x || typeof x !== 'object' || typeof x.song !== 'string' || typeof x.audio !== 'string' || !(Number(x.at) > 0)) return null;
+  return { song: x.song, audio: x.audio, pos: Math.max(0, Number(x.pos) || 0), src: typeof x.src === 'string' ? x.src : null, open: x.open !== false, at: Number(x.at) };
+}
+/** El más reciente de dos estados del reproductor (en empate, el primero). */
+export const newerPlayer = (a, b) => {
+  const pa = playerOf(a), pb = playerOf(b);
+  return pb && (!pa || pb.at > pa.at) ? pb : pa;
+};
 
 export function serializeLibrary(lib) {
   return JSON.stringify({ app: 'chordbook', version: SYNC_FORMAT, savedAt: Date.now(), ...libraryOf(lib) });
@@ -32,6 +49,8 @@ export function parseLibrary(text) {
   if (!data || typeof data !== 'object') throw new Error('La copia de la nube no es válida.');
   const lib = { deleted: data.deleted && typeof data.deleted === 'object' ? data.deleted : {} };
   for (const c of COLLECTIONS) lib[c] = Array.isArray(data[c]) ? data[c] : [];
+  const player = playerOf(data.player);
+  if (player) lib.player = player;
   return lib;
 }
 
@@ -53,6 +72,9 @@ export function mergeLibraries(local, remote, now = Date.now()) {
   };
   const out = { deleted };
   for (const c of COLLECTIONS) out[c] = merge(local[c], remote[c]);
+  // El reproductor: el estado más reciente (en empate, el de aquí).
+  const player = newerPlayer(local.player, remote.player);
+  if (player) out.player = player;
   return out;
 }
 
@@ -60,6 +82,7 @@ const canonical = (lib) =>
   JSON.stringify({
     ...Object.fromEntries(COLLECTIONS.map((c) => [c, [...(lib[c] || [])].sort((a, b) => (a.id < b.id ? -1 : 1))])),
     deleted: Object.fromEntries(Object.entries(lib.deleted).sort()),
+    player: playerOf(lib.player),
   });
 export const sameLibrary = (a, b) => canonical(a) === canonical(b);
 

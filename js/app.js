@@ -4,7 +4,7 @@ import { load, persist, uid } from './store.js';
 import * as kv from './kv.js';
 import { ICON } from './icons.js';
 import { createCloud, providers, loadGoogle } from './cloud.js';
-import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
+import { libraryOf, parseLibrary, COLLECTIONS, newerPlayer, playerOf } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
@@ -131,9 +131,13 @@ function applyLibrary(lib) {
     state[c] = reuse(state[c] || [], [...(lib[c] || []).filter((x) => !ids.has(x.id)), ...keep]);
   }
   state.deleted = lib.deleted;
+  // El reproductor de otro dispositivo, si es más reciente: aquí sigue por donde iba allí.
+  const before = playerOf(state.player);
+  state.player = newerPlayer(state.player, lib.player);
   fixGroups();
   persistLocal();
   refreshView?.();
+  if (state.player && state.player.at > (before?.at || 0)) setTimeout(() => adoptPlayer(state.player));
 }
 
 // Otra pestaña o ventana de ChordBook (la app instalada y el navegador, por ejemplo) ha
@@ -599,24 +603,71 @@ function studyPaint(scroll = false) {
 }
 const studyAuto = () => state.settings.studyAuto !== false;
 
-// Lo que tiene el reproductor (canción, audio y por dónde va) se guarda en el dispositivo:
+// Lo que tiene el reproductor (lista, canción, audio y por dónde va) se guarda en el dispositivo:
 // al volver a abrir la app, la lista vuelve a esa canción y el play sigue desde ahí.
+// Y va también con la copia de la nube (state.player, ver playerOf en sync.js) para seguir en
+// otro dispositivo: solo cuando cambia de verdad (otra canción, pausa, cierre, al salir de la
+// app), no cada segundo. Manda lo último que se hizo en cualquiera de ellos.
 const PLAYER_KEY = 'chordbook.player';
 let savedAt = 0;
+const playerPos = () => Math.round((study.resumeAt && study.resumeSong === study.songId ? study.resumeAt : studyNow()) * 10) / 10;
 function savePlayer(force = false) {
   if (!study.songId || !study.loaded) return;
   if (!force && performance.now() - savedAt < 2000) return;
   savedAt = performance.now();
-  const pos = study.resumeAt && study.resumeSong === study.songId ? study.resumeAt : studyNow();
-  kv.set(PLAYER_KEY, JSON.stringify({ song: study.songId, audio: study.loaded, pos: Math.round(pos * 10) / 10, src: study.view?.src || null })).catch(() => {});
+  kv.set(PLAYER_KEY, JSON.stringify({ song: study.songId, audio: study.loaded, pos: playerPos(), src: study.view?.src || null, at: Date.now() })).catch(() => {});
+  if (force) sharePlayer();
 }
+/** Lo guardado aquí o lo que llegó de otro dispositivo: lo más reciente. */
 function loadSavedPlayer() {
+  let here = null;
   try {
     const r = JSON.parse(kv.get(PLAYER_KEY));
-    return r && typeof r.song === 'string' && typeof r.audio === 'string' ? { song: r.song, audio: r.audio, pos: Number(r.pos) || 0, src: typeof r.src === 'string' ? r.src : null } : null;
-  } catch { return null; }
+    here = r && typeof r.song === 'string' && typeof r.audio === 'string' ? { song: r.song, audio: r.audio, pos: Number(r.pos) || 0, src: typeof r.src === 'string' ? r.src : null, at: Number(r.at) || 0 } : null;
+  } catch { /* nada */ }
+  const there = playerOf(state.player);
+  return there && there.at > (here?.at || 0) ? there : here;
+}
+/** Sube el estado del reproductor con la copia de la nube (si ha cambiado). */
+function sharePlayer({ open = listenOn(), soon = false } = {}) {
+  if (!study.songId || !study.loaded) return;
+  const p = { song: study.songId, audio: study.loaded, pos: Math.round(playerPos()), src: study.view?.src || null, open };
+  const cur = playerOf(state.player);
+  if (cur && cur.song === p.song && cur.audio === p.audio && cur.src === p.src && cur.open === p.open && Math.abs(cur.pos - p.pos) < 2) return;
+  state.player = { ...p, at: Date.now() };
+  persistLocal();
+  cloud.changed(soon ? 300 : 2500);
 }
 window.addEventListener('pagehide', () => savePlayer(true));
+// Al dejar la app (otra pestaña, otra app en el móvil), sube ya por dónde iba.
+document.addEventListener('visibilitychange', () => { if (document.hidden) { savePlayer(); sharePlayer({ soon: true }); } });
+/**
+ * Llega el estado del reproductor de otro dispositivo (más reciente que el de aquí). Si aquí no
+ * suena nada, el reproductor se pone igual: abierto o cerrado, con esa lista, en esa canción y
+ * por donde iba (sin darle al play). Si aquí suena algo, manda lo de aquí.
+ */
+function adoptPlayer(p) {
+  if (study.playing || study.wantPlay) return;
+  plog('del otro dispositivo', p.src || '(canción)', p.song, p.pos);
+  kv.set(PLAYER_KEY, JSON.stringify({ song: p.song, audio: p.audio, pos: p.pos, src: p.src, at: p.at })).catch(() => {});
+  if (listenOn() !== p.open) {
+    state.settings.listen = p.open;
+    if (!p.open) state.settings.aid = '';
+    persistLocal();
+    syncPanelBtns();
+  }
+  if (!p.open) {
+    if (study.mounted && studyRefresh) studyRefresh();
+    else if (study.view) studyShow(studyPanel(), false);
+    return;
+  }
+  // En una pantalla con su reproductor: si es la misma lista, va a esa canción.
+  if (study.mounted) {
+    if (study.view && (study.view.src || null) === p.src) { study.restore = undefined; studySync(study.view); }
+    return;
+  }
+  studyOpenLoose(p);
+}
 const studyIndex = () => {
   const v = study.view;
   if (!v) return -1;
@@ -1060,9 +1111,13 @@ function studyAfterViews(panel) {
 /** Al abrir la app: si el reproductor estaba abierto con una lista, vuelve, suelto. */
 function studyBoot() {
   if (study.mounted || !listenOn()) return;
-  const r = loadSavedPlayer();
+  studyOpenLoose(loadSavedPlayer());
+}
+/** Abre el reproductor suelto con la lista de r (lo guardado), en su canción y por donde iba. */
+function studyOpenLoose(r) {
   const seq = seqOfKey(r?.src);
   if (!seq?.steps.length) return;
+  study.restore = undefined;
   const panel = studyPanel();
   studyShow(panel, true, true);
   const v = looseView(seq.steps.map((st) => st.song), 0, r.src, (k) => seq.steps[k]?.entry?.sections);
@@ -1195,7 +1250,8 @@ async function studyClick(e) {
       break;
     }
     case 'close':
-      // Cierra el reproductor y el mástil.
+      // Cierra el reproductor y el mástil (también en los otros dispositivos).
+      sharePlayer({ open: false });
       state.settings.listen = false;
       state.settings.aid = '';
       persistLocal();

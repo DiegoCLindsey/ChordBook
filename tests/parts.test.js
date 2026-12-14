@@ -38,3 +38,17 @@ test('hash estable', () => {
   assert.equal(hashText('hola'), hashText('hola'));
   assert.notEqual(hashText('hola'), hashText('holA'));
 });
+
+test('el estado del reproductor va en el trozo 0, que no lleva canciones', () => {
+  const player = { song: 's3', audio: 'spotify:x', pos: 12, src: 'gig:g1', open: true, at: 100 };
+  const a = splitLibrary(serializeLibrary({ ...lib(1200), player }));
+  const b = splitLibrary(serializeLibrary({ ...lib(1200), player: { ...player, pos: 80, at: 200 } }));
+  assert.deepEqual(JSON.parse(a.parts[0]).items, []);
+  assert.deepEqual(a.hashes.map((h, i) => h !== b.hashes[i]), a.hashes.map((_, i) => i === 0), 'una pausa cambia solo el trozo 0');
+  assert.deepEqual(parseLibrary(joinLibrary(b.parts)).player, { ...player, pos: 80, at: 200 });
+});
+
+test('se leen también los trozos del formato anterior (con elementos en el trozo 0)', () => {
+  const old = [JSON.stringify({ head: { app: 'chordbook' }, collections: ['songs'], deleted: {}, items: [['songs', song(1)]] }), JSON.stringify({ items: [['songs', song(2)]] })];
+  assert.deepEqual(parseLibrary(joinLibrary(old)).songs.map((x) => x.id), ['s1', 's2']);
+});

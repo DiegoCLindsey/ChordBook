@@ -116,3 +116,21 @@ test('los bolos se fusionan y una copia antigua sin bolos no los borra', () => {
   assert.equal(mergeLibraries(local, old).gigs.length, 2);
   assert.ok(!sameLibrary(local, { ...local, gigs: [] }));
 });
+
+test('el estado del reproductor viaja con la biblioteca y gana el más reciente', async () => {
+  const { mergeLibraries, serializeLibrary, parseLibrary, sameLibrary, libraryOf } = await import('../js/sync.js');
+  const base = { songs: [], books: [], gigs: [], groups: [], deleted: {} };
+  const p = (at, song = 's1', pos = 10) => ({ song, audio: 'spotify:x', pos, src: 'gig:g1', open: true, at });
+  // Ida y vuelta (y lo que no vale, fuera)
+  assert.deepEqual(parseLibrary(serializeLibrary({ ...base, player: p(5) })).player, p(5));
+  assert.equal(parseLibrary(serializeLibrary({ ...base, player: { song: 's1' } })).player, undefined);
+  assert.equal(libraryOf({ ...base, player: null }).player, undefined);
+  // Gana el más reciente, esté donde esté; en empate, el de aquí
+  assert.equal(mergeLibraries({ ...base, player: p(5, 'aqui') }, { ...base, player: p(9, 'alli') }).player.song, 'alli');
+  assert.equal(mergeLibraries({ ...base, player: p(9, 'aqui') }, { ...base, player: p(5, 'alli') }).player.song, 'aqui');
+  assert.equal(mergeLibraries({ ...base, player: p(5, 'aqui') }, { ...base, player: p(5, 'alli') }).player.song, 'aqui');
+  assert.equal(mergeLibraries(base, { ...base, player: p(5) }).player.song, 's1');
+  // Un cambio del reproductor es un cambio de la biblioteca (se sube)
+  assert.ok(!sameLibrary({ ...base, player: p(5) }, { ...base, player: p(6, 's1', 80) }));
+  assert.ok(sameLibrary({ ...base, player: p(5) }, { ...base, player: p(5) }));
+});

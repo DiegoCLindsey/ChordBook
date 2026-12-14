@@ -22,6 +22,9 @@ export function load() {
     rehearsals: Array.isArray(data.rehearsals) ? data.rehearsals : [],
     // Borrados recientes { id: cuándo }, para que la sincronización no los resucite.
     deleted: data.deleted && typeof data.deleted === 'object' ? data.deleted : {},
+    // El reproductor (lista, canción, por dónde va): va con la copia de la nube para seguir en
+    // otro dispositivo (ver playerOf en sync.js).
+    player: data.player && typeof data.player === 'object' ? data.player : null,
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
   };
 }
