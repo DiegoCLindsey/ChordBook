@@ -1320,3 +1320,30 @@ body:has(#voicedock:not([hidden])) .sheet { padding-bottom: calc(8rem + env(safe
 .ed-t select { height: 34px; padding: 0 0.4rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 0.85rem; font-weight: 650; }
 .ed-tl { font-size: 0.85rem; color: var(--muted); }
 .edp-tools > .chip-btn { justify-self: start; }
+
+/* Calendario: al tocar un día, sus acciones; y elegir los días de una ausencia. */
+.cal-actions { display: flex; gap: 0.5rem; margin: 0.8rem 0 0; }
+.cal-actions[hidden] { display: none; }
+.cal-actions .btn { flex: 1; justify-content: center; }
+.cal-day.in-range { background: color-mix(in srgb, var(--danger, #d33) 16%, var(--surface)); border-color: color-mix(in srgb, var(--danger, #d33) 45%, transparent); }
+.cal-day.r-start, .cal-day.r-end { background: color-mix(in srgb, var(--danger, #d33) 32%, var(--surface)); font-weight: 800; }
+.cal-day:disabled { cursor: default; }
+.away-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; gap: 0.5rem;
+  padding: 0.7rem max(0.9rem, env(safe-area-inset-right)) calc(0.7rem + env(safe-area-inset-bottom)) max(0.9rem, env(safe-area-inset-left));
+  background: var(--glass); backdrop-filter: blur(18px) saturate(1.6); -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); box-shadow: 0 -6px 24px rgb(0 0 0 / 0.1);
+}
+.away-bar[hidden] { display: none; }
+.away-bar p { margin: 0; }
+.ab-head { display: grid; gap: 0.1rem; }
+.ab-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.ab-groups .chip-btn[aria-pressed='false'] { opacity: 0.55; text-decoration: line-through; }
+.ab-groups .chip-btn[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.ab-row { display: flex; gap: 0.5rem; align-items: center; }
+.ab-row input, .ab-row select { flex: 1; min-width: 0; min-height: 42px; padding: 0 0.7rem; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; }
+.ab-row select { flex: 0 1 auto; }
+.ab-btns .btn { flex: 1; justify-content: center; }
+body:has(#awaybar:not([hidden])) .tabbar { display: none; }
+body:has(#awaybar:not([hidden])) main.calendar { padding-bottom: calc(16rem + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) { .away-bar { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; width: min(640px, calc(100vw - 2rem)); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; } }
