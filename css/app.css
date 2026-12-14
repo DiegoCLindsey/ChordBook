@@ -1074,10 +1074,10 @@ body.study-float .aid:not([hidden]) {
 body.study-float:has(.tabbar) .aid:not([hidden]) { bottom: calc(5.2rem + env(safe-area-inset-bottom)); }
 body.study-float .study { border-bottom: 0; padding-bottom: 0; }
 body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  bottom: calc(4.9rem + env(safe-area-inset-bottom)); left: 0.5rem; right: 0.5rem;
+  bottom: calc(5.2rem + env(safe-area-inset-bottom)); left: 0.5rem; right: 0.5rem;
   border: 1px solid var(--border); border-radius: 20px; padding-bottom: 0.45rem;
 }
-body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.5rem); }
+body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.8rem); }
 .sp-src[data-src=youtube] iframe { display: block; width: 100%; height: 200px; border: 0; }
 .sp-frame:has(.sp-src[data-src=youtube]:not([hidden])) { min-height: 200px; }
 .entries .entry > .row-play { flex: none; }
