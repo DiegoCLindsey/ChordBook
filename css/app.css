@@ -1347,3 +1347,16 @@ body:has(#voicedock:not([hidden])) .sheet { padding-bottom: calc(8rem + env(safe
 body:has(#awaybar:not([hidden])) .tabbar { display: none; }
 body:has(#awaybar:not([hidden])) main.calendar { padding-bottom: calc(16rem + env(safe-area-inset-bottom)); }
 @media (min-width: 900px) { .away-bar { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; width: min(640px, calc(100vw - 2rem)); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; } }
+
+/* Lente (refracción) en la barra de pestañas: solo ordenador con Chromium (ver lens.js).
+   El fondo es más transparente para que se vea lo que hay detrás, curvado en el borde. */
+html.lens .tabbar {
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  backdrop-filter: url(#cb-lens) blur(7px) saturate(1.9) brightness(1.04);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -1px 0 rgb(255 255 255 / 0.12), inset 0 0 18px rgb(255 255 255 / 0.12), 0 10px 30px rgb(10 10 30 / 0.16), 0 1px 3px rgb(10 10 30 / 0.08);
+}
+html.lens[data-theme='dark'] .tabbar {
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
+  backdrop-filter: url(#cb-lens) blur(7px) saturate(1.6) brightness(0.92);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 0 18px rgb(255 255 255 / 0.05), 0 10px 30px rgb(0 0 0 / 0.4);
+}

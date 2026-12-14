@@ -8,6 +8,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 ### Navegación
 
 - **Barra inferior** (al alcance del pulgar): *Canciones*, *Cancioneros*, *Agenda* y *Grupos*.
+  En el ordenador, con Chrome o Edge, la barra es una **lente**: lo que pasa por detrás se curva
+  en sus bordes, como un cristal grueso (`js/lens.js`, un filtro SVG). En el móvil (aunque se
+  pida «Sitio de ordenador»), en Safari y Firefox, o con «reducir movimiento» o «reducir
+  transparencia», se queda el cristal esmerilado de siempre.
   Cada pestaña tiene su buscador y su botón «Nuevo» flotante; la papelera junto al buscador
   activa el borrado por fila («Hecho» lo cierra).
 - **Cabecera de la portada**: *Sesión* (unirse o volver a una sesión compartida), el estado de

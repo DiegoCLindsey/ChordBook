@@ -8,6 +8,7 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
+import { initLens } from './lens.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
@@ -6505,4 +6506,5 @@ try {
 }
 watchShared();
 route();
+initLens(app);
 initPwa({ toast, updateReady: showUpdateBar });
