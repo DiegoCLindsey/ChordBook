@@ -191,6 +191,14 @@ export function parse(input) {
     const heading = sectionHeading(t);
     if (heading) { section(heading); continue; }
 
+    // "[Intro] G D Em C" (Cifra Club, Ultimate Guitar…) → sección + línea de acordes
+    const blab = /^\s*\[([^\]]{1,30})\]:?\s+(\S.*)$/.exec(raw);
+    if (blab && !parseChord(blab[1].trim()) && isChordLine(blab[2])) {
+      section(blab[1].trim());
+      push({ type: 'chords', items: tokenizeChordLine(blab[2]).items });
+      continue;
+    }
+
     if (BRACKET_RE.test(raw)) {
       const { items, text } = parseInline(raw);
       if (items.length) push({ type: 'chords', items });

@@ -49,7 +49,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Una misma canción puede estar en varios y cada cancionero decide su tono y qué secciones
   se ven (botón de capas en el visor), sin tocar la canción ni los demás cancioneros. Si no
   se elige un tono en el cancionero, se usa el de la canción. Dentro de un cancionero el
-  visor tiene botones de anterior/siguiente.
+  visor tiene botones de anterior/siguiente. En pantallas grandes (desde ~1100 px: PC, tablet
+  grande) la lista del cancionero o bolo se queda a la izquierda y la letra, centrada en el
+  hueco que queda (al entrar, la lista se desliza a su sitio y la letra entra por el lado al
+  que se va). En el móvil, tocar el título («Cancionero · 3/12 ▾») abre el índice para saltar
+  a cualquier canción.
   Desde «Añadir canciones» también se puede crear una canción nueva: al guardarla queda en
   el cancionero (lo mismo en los bolos, como canción suelta).
 - **Bolos**: el repertorio de cada actuación, con nombre, fecha y lugar. Se llena con
@@ -223,6 +227,13 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no
   borra nada) o **reemplazar todo** (con una segunda confirmación que dice qué se borrará).
   También importa canciones `.cho`/`.txt` sueltas y los .zip de copias anteriores.
+- **Importar de webs de acordes** (en el PC): Ajustes → Datos tiene un botón «A ChordBook» que
+  se arrastra a la barra de marcadores del navegador. En la página de una canción de Ultimate
+  Guitar, La Cuerda o Cifra Club, se pulsa el marcador y se abre ChordBook con la canción en el
+  editor (título, artista, secciones y acordes) para revisarla y guardarla; si ya la tienes, lo
+  dice. En cualquier otra web vale seleccionando antes el texto (acordes y letra). La canción
+  viaja en la dirección (`#/import/…`): no pasa por ningún servidor. El código está en
+  `js/grab.js`. El editor entiende también «[Intro] G D Em C» (sección con sus acordes).
 - **Eliminar**: la papelera junto al buscador en la lista de canciones o de cancioneros (aparece una
   papelera por fila), «Eliminar» en el editor de la canción o en el menú del cancionero.
   Siempre se pide confirmación: al borrar una canción se avisa de en qué cancioneros está

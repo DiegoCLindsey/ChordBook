@@ -884,7 +884,71 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
     width: clamp(280px, calc(30vw / var(--k, 1)), 380px); overflow: hidden; padding: 0.6rem 0.75rem 1rem;
     background: var(--surface); border-left: 1px solid var(--border);
   }
-  body.aid-on .sheet { margin-right: clamp(280px, calc(30vw / var(--k, 1)), 380px); margin-left: max(0px, calc((calc(100vw / var(--k, 1)) - clamp(280px, calc(30vw / var(--k, 1)), 380px) - 920px) / 2)); }
+  body.aid-on { --aid-w: clamp(280px, calc(30vw / var(--k, 1)), 380px); }
+  body.aid-on .sheet { margin-right: var(--aid-w); margin-left: max(0px, calc((calc(100vw / var(--k, 1)) - var(--aid-w) - 920px) / 2)); }
+}
+
+/* ---- Lista del cancionero o bolo al lado de la letra (pantallas grandes) ---- */
+.seq-side { display: none; }
+.seq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.seq-item {
+  display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.6rem; border-radius: 12px;
+  color: var(--text); text-decoration: none;
+}
+.seq-item:hover { background: var(--surface-2); }
+.seq-item.cur { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.seq-item.cur .song-title { color: var(--accent); }
+.seq-n { flex: none; min-width: 1.6rem; text-align: right; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.seq-item .song-meta { min-width: 0; }
+.seq-item .song-title, .seq-item .song-artist { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seq-item .song-title { font-weight: 600; font-size: 0.95rem; }
+.seq-item .song-artist { font-size: 0.8rem; color: var(--muted); }
+.seq-dlg .seq-item { padding: 0.6rem 0.6rem; }
+/* El título del visor abre el índice. */
+.bar-title.seq-open { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0.15rem 0.4rem; border-radius: 12px; }
+.bar-title.seq-open:hover { background: var(--surface-2); }
+.seq-open .s { display: inline-flex; align-items: center; gap: 0.15rem; max-width: 100%; }
+.seq-chev { display: inline-flex; flex: none; }
+.seq-chev svg { width: 0.9rem; height: 0.9rem; }
+@media (min-width: 1100px) {
+  #app:has(.seq-side) { --side-w: 270px; }
+  .seq-side {
+    display: flex; flex-direction: column; gap: 0.3rem;
+    position: fixed; z-index: 8; left: 0; top: 57px; bottom: calc(66px + env(safe-area-inset-bottom));
+    width: var(--side-w); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain;
+    padding: 0.6rem 0.5rem 1rem calc(0.5rem + env(safe-area-inset-left));
+    background: var(--surface); border-right: 1px solid var(--border);
+    view-transition-name: seq-side;
+  }
+  .seq-side-h { display: grid; padding: 0.3rem 0.6rem 0.5rem; color: var(--text); text-decoration: none; border-bottom: 1px solid var(--border); margin-bottom: 0.2rem; }
+  .seq-side-h .song-title { font-weight: 750; }
+  .seq-side-h .song-artist { font-size: 0.8rem; color: var(--muted); }
+  /* La letra, centrada en lo que queda entre la lista y el mástil. */
+  #app:has(.seq-side) .sheet {
+    margin-left: calc(var(--side-w) + max(0px, (calc(100vw / var(--k, 1)) - var(--side-w) - var(--aid-w, 0px) - 920px) / 2));
+    margin-right: var(--aid-w, 0px);
+    view-transition-name: sheet;
+  }
+  #app:has(.seq-side) .bar { padding-left: calc(var(--side-w) + 0.5rem); }
+  /* Con la lista al lado, el título ya no hace falta como índice. */
+  #app:has(.seq-side) .seq-chev { display: none; }
+}
+/* Al entrar desde la lista, ella se va a la izquierda y la letra llega deslizándose; entre
+   canciones, la lista se queda quieta y la letra entra por el lado al que se va. */
+::view-transition-new(seq-side):only-child { animation: side-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+::view-transition-old(seq-side):only-child { animation: side-in 0.2s ease-in reverse; }
+::view-transition-new(sheet) { animation: sheet-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+::view-transition-old(sheet) { animation: sheet-out 0.2s ease-in both; }
+html[data-nav-dir='back']::view-transition-new(sheet) { animation-name: sheet-in-back; }
+html[data-nav-dir='back']::view-transition-old(sheet) { animation-name: sheet-out-back; }
+::view-transition-group(sheet) { animation: none; }
+@keyframes side-in { from { transform: translateX(-60%); opacity: 0; } }
+@keyframes sheet-in { from { transform: translateX(70px); opacity: 0; } }
+@keyframes sheet-in-back { from { transform: translateX(-70px); opacity: 0; } }
+@keyframes sheet-out { to { transform: translateX(-50px); opacity: 0; } }
+@keyframes sheet-out-back { to { transform: translateX(50px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(seq-side), ::view-transition-old(seq-side), ::view-transition-new(sheet), ::view-transition-old(sheet) { animation: none; }
 }
 .aid-head, .aid-foot { display: flex; align-items: center; gap: 0.4rem; justify-content: space-between; flex-wrap: wrap; }
 .aid-foot { margin-top: auto; padding-top: 0.4rem; border-top: 1px solid var(--border); }
@@ -951,6 +1015,9 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .sp-title small { color: var(--muted); font-size: 0.74rem; }
 .sp-frame { min-height: 80px; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
 .sp-frame iframe { display: block; border: 0; }
+/* El de Spotify, siempre a todo el ancho y con su alto: si se crea con el panel suelto, plegado
+   o escondido, puede quedarse con otro tamaño (pequeño y con barras de desplazamiento). */
+.sp-src[data-src=spotify] iframe { width: 100% !important; min-width: 100%; height: 80px !important; max-height: none !important; }
 .sp-none { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.6rem; border-radius: 12px; background: var(--surface-2); }
 .sp-none p { margin: 0; }
 /* Plegado: el iframe se queda (sin alto) para que la música siga; fuera el pie y las marcas. */
@@ -1248,6 +1315,11 @@ div.set-row, label.set-row { cursor: default; }
 label.set-row { cursor: pointer; }
 a.set-row:hover, button.set-row:hover { background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
 .set-row.col { flex-direction: column; align-items: stretch; gap: 0.5rem; }
+.bm-row .bm-link { align-self: flex-start; cursor: grab; }
+.import-note {
+  margin: 0 0 0.8rem; padding: 0.6rem 0.8rem; border-radius: 12px; font-size: 0.9rem; line-height: 1.45;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+}
 .set-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); flex: none; }
 .set-ico svg { width: 19px; height: 19px; }
 .set-text { flex: 1; min-width: 0; display: grid; gap: 0.1rem; }

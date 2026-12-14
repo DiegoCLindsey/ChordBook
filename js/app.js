@@ -8,7 +8,8 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
-import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass } from './lens.js';
+import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass, touchOnly } from './lens.js';
+import { bookmarklet, decodeImport } from './grab.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
@@ -5182,6 +5183,33 @@ const ownerLabel = (owner) => (state.gigs.includes(owner) ? `el bolo «${owner.n
  * Muestra una canción. Con seq (cancionero o bolo) y su posición, usa el tono y las
  * secciones de ese recorrido y permite pasar a la anterior o la siguiente.
  */
+/** Índice de un cancionero o bolo: sus canciones, con la que se ve marcada. */
+function seqListHtml(seq, pos) {
+  return `<ol class="seq-list">${seq.steps.map((st, i) => {
+    const from = seq.kind === 'gig' && st.owner && st.owner !== seq.container ? st.owner.name : '';
+    const sub = [st.song.artist, from].filter(Boolean).join(' · ');
+    return `<li><a class="seq-item${i === pos ? ' cur' : ''}" href="${seq.href(i, st)}"${i === pos ? ' aria-current="page"' : ''}>
+      <span class="seq-n">${i + 1}</span><span class="song-meta"><span class="song-title">${esc(st.song.title)}</span>${sub ? `<span class="song-artist">${esc(sub)}</span>` : ''}</span></a></li>`;
+  }).join('')}</ol>`;
+}
+/** En el móvil (o sin sitio para la lista al lado): el índice en un diálogo. */
+function seqIndexDialog(seq, pos) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'picker seq-dlg';
+  dlg.innerHTML = `<div class="picker-head"><h2>${esc(seq.container.name)}</h2><button class="btn" data-act="done">Cerrar</button></div>
+    <div class="picker-list">${seqListHtml(seq, pos)}</div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('click', (e) => {
+    if (e.target.closest('[data-act=done]') || e.target === dlg) dlg.close();
+    else if (e.target.closest('a.seq-item')) dlg.close();
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+  dlg.querySelector('.seq-item.cur')?.scrollIntoView({ block: 'center' });
+}
+/** Lo que se había desplazado la lista de al lado (para que no salte al cambiar de canción). */
+const seqSide = { key: null, top: 0, pos: -1 };
+
 function showViewer(id, seq = null, pos = -1) {
   const step = seq?.steps[pos];
   const song = seq ? step?.song : findSong(id);
@@ -5211,12 +5239,19 @@ function showViewer(id, seq = null, pos = -1) {
   const prev = neighbour(-1);
   const next = neighbour(1);
   const nextFrom = next && seq.kind === 'gig' && next.owner !== owner && next.owner !== seq.container ? ` · ${next.owner.name}` : '';
+  // Con lista (cancionero o bolo): al lado en pantallas grandes; en el título, su índice.
+  const listed = seq && (seq.kind === 'book' || seq.kind === 'gig');
+  const sideKey = listed ? seqKey(seq) : null;
+  // Hacia dónde se va (para que la letra entre por ese lado).
+  document.documentElement.dataset.navDir = sideKey && sideKey === seqSide.key && pos < seqSide.pos ? 'back' : 'fwd';
 
   document.title = `${song.title} · ChordBook`;
   app.innerHTML = `
     <header class="bar">
       <a class="icon-btn" href="${backHref}" aria-label="${seq ? `Volver a ${esc(ownerLabel(seq.container))}` : 'Volver a la biblioteca'}">${ICON.back}</a>
-      <div class="bar-title"><div class="t">${esc(song.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
+      ${listed
+        ? `<button class="bar-title seq-open" data-act="index" aria-label="Índice de ${esc(seq.container.name)}" title="Índice: saltar a otra canción"><div class="t">${esc(song.title)}</div><div class="s">${sub}<span class="seq-chev">${ICON.chevron}</span></div></button>`
+        : `<div class="bar-title"><div class="t">${esc(song.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`}
       ${seq
         ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en ${esc(ownerLabel(owner))}" title="Secciones de ${esc(ownerLabel(owner))}">${ICON.layers}</button>`
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
@@ -5236,6 +5271,9 @@ function showViewer(id, seq = null, pos = -1) {
       <button class="btn sm primary" data-act="comments">Hecho</button>
     </div>
     <div id="rolebar"></div>
+    ${listed ? `<nav class="seq-side" aria-label="Canciones de ${esc(seq.container.name)}">
+      <a class="seq-side-h" href="${backHref}"><span class="song-title">${esc(seq.container.name)}</span><span class="song-artist">${plural(seq.steps.length, 'canción', 'canciones')}</span></a>
+      ${seqListHtml(seq, pos)}</nav>` : ''}
     <main class="sheet" id="sheet"></main>
     <div class="voice-dock" id="voicedock" hidden></div>
     <footer class="controls${prev || next ? ' has-nav' : ''}">
@@ -5251,6 +5289,21 @@ function showViewer(id, seq = null, pos = -1) {
 
   const sheet = $('#sheet');
   const tstep = step || { song, entry: null, owner: null };
+  const side = $('.seq-side');
+  if (side) {
+    // Misma lista: donde estaba; si la actual no se ve, hasta ella.
+    if (seqSide.key === sideKey) side.scrollTop = seqSide.top;
+    const cur = side.querySelector('.seq-item.cur');
+    if (cur) {
+      const r = cur.getBoundingClientRect();
+      const box = side.getBoundingClientRect();
+      if (r.top < box.top + 60 || r.bottom > box.bottom) side.scrollTop += r.top - box.top - box.height / 3;
+    }
+    side.addEventListener('scroll', () => { seqSide.top = side.scrollTop; }, { passive: true });
+  }
+  seqSide.key = sideKey;
+  seqSide.top = side ? side.scrollTop : 0;
+  seqSide.pos = pos;
   let aid = null;
   const draw = () => {
     const off = stepOffset(tstep);
@@ -5333,6 +5386,10 @@ function showViewer(id, seq = null, pos = -1) {
       }
       case 'as':
         chooseViewer(place).then((changed) => changed && sheet.isConnected && draw());
+        break;
+      case 'index':
+        if (side && getComputedStyle(side).display !== 'none') side.querySelector('.seq-item.cur')?.focus();
+        else seqIndexDialog(seq, pos);
         break;
       case 'cont':
         // Modo continuo desde esta canción y por donde se va leyendo.
@@ -5807,6 +5864,9 @@ function guessTitle(lines) {
  *   back: adónde volver · exit: adónde ir si se borra
  *   into + created(song): canción nueva que se añade ahí; created devuelve adónde ir al guardar.
  */
+/** La web de donde viene una canción importada: «ultimate-guitar.com». */
+const importHost = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') || 'otra web'; } catch { return 'otra web'; } };
+
 function showEditor(id, from = null) {
   const existing = id ? findSong(id) : null;
   if (id && !existing) return go('#/');
@@ -5814,8 +5874,16 @@ function showEditor(id, from = null) {
   const draft = existing
     ? structuredClone(existing)
     : { id: null, title: '', artist: '', lines: [], viewTranspose: 0 };
+  // Traída con el marcador desde otra web: el editor ya la tiene, para revisarla y guardarla.
+  const pre = !existing && from?.prefill;
+  if (pre) {
+    const p = parse(pre.text);
+    draft.title = pre.title || p.meta.title || '';
+    draft.artist = pre.artist || p.meta.artist || '';
+    draft.lines = p.lines;
+  }
   const durStr = (sec) => (sec > 0 ? formatDuration(sec) : '');
-  const snapshot = JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines, draft.key || null, audioUrl(audioOf(draft))]);
+  const snapshot = pre ? '' : JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines, draft.key || null, audioUrl(audioOf(draft))]);
   const backTo = from?.back || (existing ? songHref(existing.id) : '#/');
   let textDirty = false;
   let lastRows = '';
@@ -5825,10 +5893,11 @@ function showEditor(id, from = null) {
   app.innerHTML = `
     <header class="bar">
       <button class="icon-btn" data-act="cancel" aria-label="Cancelar">${ICON.close}</button>
-      <div class="bar-title"><div class="t">${existing ? 'Editar canción' : 'Nueva canción'}</div>${!existing && from?.into ? `<div class="s">en ${esc(from.into)}</div>` : ''}</div>
+      <div class="bar-title"><div class="t">${existing ? 'Editar canción' : pre ? 'Canción importada' : 'Nueva canción'}</div>${!existing && from?.into ? `<div class="s">en ${esc(from.into)}</div>` : ''}</div>
       <button class="btn primary" data-act="save">Guardar</button>
     </header>
     <main class="editor">
+      ${pre ? `<p class="import-note">Traída de <b>${esc(importHost(pre.url))}</b>. Revisa que los acordes y las secciones estén bien (en «Vista previa») y guarda.${pre.dup ? ` Ya tienes una canción «${esc(pre.dup)}».` : ''}</p>` : ''}
       <div class="fields">
         <input id="f-title" class="field" placeholder="Título" value="${esc(draft.title)}" autocomplete="off" aria-label="Título">
         <input id="f-artist" class="field" placeholder="Artista" value="${esc(draft.artist)}" autocomplete="off" aria-label="Artista">
@@ -6336,6 +6405,8 @@ function showSettings() {
       <section class="set-group"><h2>Datos</h2>
         <div class="set-card">
           ${setRow(ICON.upload, 'Importar…', 'Copias (.json), ChordPro, texto o .zip', '', '', 'import')}
+          ${touchOnly() ? '' : `<div class="set-row col bm-row"><span class="set-text"><span class="set-t">Importar de webs de acordes</span><span class="set-s">Arrastra este botón a la barra de marcadores del navegador. Luego, en la página de una canción (Ultimate Guitar, La Cuerda, Cifra Club…), púlsalo: se abre aquí para revisarla y guardarla. En otras webs, selecciona antes el texto.</span></span>
+            <a class="btn primary bm-link" href="${esc(bookmarklet(location.href.split('#')[0]))}" data-act="bm" title="Arrástralo a la barra de marcadores">${ICON.download}<span>A ChordBook</span></a></div>`}
           ${setRow(ICON.download, 'Exportar copia', 'Todo en un archivo .json', '', '', 'export')}
         </div></section>
       <section class="set-group" id="install-sec" ${installOption() ? '' : 'hidden'}><h2>App</h2><div class="set-card">${setRow(ICON.download, 'Instalar ChordBook', 'Como una app, a pantalla completa y sin conexión', '', '', 'install')}</div></section>`;
@@ -6357,6 +6428,7 @@ function showSettings() {
     else if (act === 'joinsession') sessionMenu();
     else if (act === 'tuner') openTuner();
     else if (act === 'import') file.click();
+    else if (act === 'bm') { e.preventDefault(); toast('Arrástralo a la barra de marcadores (si no se ve: Ctrl+Mayús+B)'); }
     else if (act === 'export') exportBackup();
     else if (act === 'install') offerInstall();
   };
@@ -6764,6 +6836,13 @@ function renderRoute() {
       },
     });
   } else if (view === 'new') showEditor(null);
+  else if (view === 'import') {
+    const song = decodeImport(id || '');
+    if (!song) { toast('No se ha podido leer la canción importada'); return go('#/'); }
+    const norm = (x) => String(x || '').trim().toLowerCase();
+    const dup = state.songs.find((x) => norm(x.title) === norm(song.title) && norm(x.artist) === norm(song.artist));
+    showEditor(null, { back: '#/', created: (sg) => { toast('Canción importada'); return songHref(sg.id); }, prefill: { ...song, dup: dup ? dup.title : '' } });
+  }
   else if (view === 'sync') showSync();
   else if (view === 'admin') showAdmin();
   else if (view === 'group' && id) showGroup(id);
