@@ -8,6 +8,7 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
+import { initLens } from './lens.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
@@ -1796,6 +1797,8 @@ const TABS = [
   { id: 'agenda', href: '#/agenda', icon: 'calendar', label: 'Agenda' },
   { id: 'groups', href: '#/groups', icon: 'users', label: 'Grupos' },
 ];
+/** Añadir algo: una tarjeta al principio de la lista (en lugar de un botón flotante). */
+const addCard = (act, label, extra = '') => `<button class="add-card" data-act="${act}"${extra}><span class="add-ic">${ICON.plus}</span><span>${label}</span></button>`;
 const tabBar = (cur) => `<nav class="tabbar" aria-label="Secciones">${TABS.map((t) =>
   `<a href="${t.href}" data-tab="${t.id}"${t.id === cur ? ' aria-current="page"' : ''}>${ICON[t.icon]}<span>${t.label}</span></a>`).join('')}</nav>`;
 /** Ajustes, con un punto si hay algo pendiente (solicitudes de acceso). */
@@ -1823,15 +1826,12 @@ function showHome(tab) {
         ${gigs ? `<a class="btn month-btn" href="#/agenda" aria-label="Ver el mes">${ICON.calendar}<span>Mes</span></a>` : ''}
         <button class="icon-btn manage-btn" data-act="manage" aria-pressed="false" aria-label="Gestionar (borrar)" title="Gestionar">${ICON.trash}</button>
       </div>
+      ${books ? addCard('newbook', 'Nuevo cancionero')
+        : gigs ? addCard('newgig', 'Nuevo bolo o ensayo')
+          : groups ? addCard('newgroup', 'Nuevo grupo')
+            : `<a class="add-card" href="#/new"><span class="add-ic">${ICON.plus}</span><span>Nueva canción</span></a>`}
       <ul class="songs" id="list"></ul>
     </main>
-    ${books
-      ? `<button class="fab" data-act="newbook">${ICON.plus}<span>Nuevo cancionero</span></button>`
-      : gigs
-        ? `<button class="fab" data-act="newgig">${ICON.plus}<span>Nuevo</span></button>`
-        : groups
-          ? `<button class="fab" data-act="newgroup">${ICON.plus}<span>Nuevo grupo</span></button>`
-          : `<a class="fab" href="#/new">${ICON.plus}<span>Nueva canción</span></a>`}
     ${tabBar(cur.id)}`;
 
   const q = $('#q');
@@ -1986,9 +1986,9 @@ function showBook(id) {
       ${tip('book', `Dentro de este cancionero, el tono que elijas y las secciones que ocultes (abre una canción y pulsa ${ICON.layers}) son solo suyos: no afectan a la canción ni a otros cancioneros.`)}
       ${playRow('playrow', '#')}
       <div id="bookrole"></div>
+      ${addCard('add', 'Añadir canciones')}
       <ol class="songs entries" id="list"></ol>
-    </main>
-    <button class="fab" data-act="add">${ICON.plus}<span>Añadir canciones</span></button>`;
+    </main>`;
 
   const list = $('#list');
   const menu = $('details.menu');
@@ -2243,9 +2243,9 @@ function showGig(id) {
       ${tip('gig', `Los cancioneros suenan con sus tonos y secciones. Las canciones sueltas pueden tener tono y secciones propios en este bolo (abre una y pulsa ${ICON.layers}).`)}
       ${playRow('playrow', '#')}
       <div id="gigrole"></div>
+      ${addCard('add', 'Añadir canciones o cancioneros')}
       <ol class="songs entries gig-items" id="list"></ol>
-    </main>
-    <button class="fab" data-act="add">${ICON.plus}<span>Añadir</span></button>`;
+    </main>`;
 
   const list = $('#list');
   const menu = $('details.menu');
@@ -3032,11 +3032,11 @@ function showGroup(id) {
       <h3 class="list-head">Instrumentos y voces</h3>
       <div class="role-chips role-list" id="roles"></div>
       <h3 class="list-head">Integrantes</h3>
+      ${addCard('add', 'Añadir integrante', ' data-manage')}
       <ul class="songs" id="list"></ul>
       <h3 class="list-head" id="gigs-head" hidden>Bolos</h3>
       <ul class="songs" id="gigs"></ul>
-    </main>
-    <button class="fab" data-act="add" data-manage>${ICON.plus}<span>Añadir integrante</span></button>`;
+    </main>`;
 
   const list = $('#list');
   const menu = $('details.menu');
@@ -3864,10 +3864,10 @@ function showCalendar(only) {
       <div class="cal-grid" id="calgrid"></div>
       <div class="cal-legend"><span><i class="cal-dot gig"></i>Bolo</span><span><i class="cal-dot ok"></i>Ensayo</span><span><i class="cal-dot tent"></i>Propuesta</span><span><i class="cal-dot away"></i>Ausencia</span></div>
       <div class="cal-actions" id="calacts" hidden></div>
+      ${addCard('propose', 'Proponer ensayo', ' hidden')}
       <h3 class="list-head" id="calhead"></h3>
       <ul class="songs" id="list"></ul>
     </main>
-    <button class="fab" data-act="propose" hidden>${ICON.plus}<span>Proponer ensayo</span></button>
     <div class="away-bar" id="awaybar" hidden></div>
     ${tab ? tabBar('agenda') : ''}`;
 
@@ -3959,7 +3959,7 @@ function showCalendar(only) {
     $('#list').innerHTML = list.length
       ? (day ? list.map((e) => eventItem(e, multi)) : list.map((e, i) => `${i === 0 || list[i - 1].date !== e.date ? `<li class="ev-date">${esc(longDate(e.date))}</li>` : ''}${eventItem(e, multi)}`)).join('')
       : `<li class="empty">${day ? 'Nada este día.' : 'No hay nada programado.'}${!day && (canAway || canPropose) ? '<br>Toca un día para marcar una ausencia o proponer un ensayo.' : ''}</li>`;
-    app.querySelector('.fab[data-act=propose]').hidden = !!aw || !!day || !canPropose;
+    app.querySelector('.add-card[data-act=propose]').hidden = !!aw || !!day || !canPropose;
     // La barra de la ausencia no se rehace mientras se escribe en ella.
     if (!$('#awaybar').contains(document.activeElement)) drawBar();
   };
@@ -6505,4 +6505,5 @@ try {
 }
 watchShared();
 route();
+initLens(app);
 initPwa({ toast, updateReady: showUpdateBar });
