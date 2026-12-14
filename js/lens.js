@@ -1,8 +1,9 @@
-// Efecto lente (refracción) en la barra de pestañas: solo en navegadores de ordenador
-// basados en Chromium (Chrome, Edge…), que son los que aplican un filtro SVG como
-// backdrop-filter. Safari y Firefox se quedan con el cristal esmerilado de siempre.
-// Tampoco en pantallas táctiles (aunque el móvil pida «Sitio de ordenador»), ni con
-// «reducir movimiento» o «reducir transparencia».
+// Interfaz de cristal: fondo con color, elementos translúcidos y, en la barra de pestañas y la
+// cabecera, una lente (refracción). Se elige en cada navegador (Ajustes → «Interfaz de cristal»;
+// por defecto sí, salvo con «reducir transparencia»). La lente solo la hacen los navegadores
+// basados en Chromium (Chrome, Edge, Samsung Internet…), que aplican un filtro SVG como
+// backdrop-filter; en Safari (y todo el iPhone) y Firefox queda el cristal esmerilado.
+// Tampoco con «reducir movimiento».
 
 const EDGE = 13; // ancho del borde que curva, en px
 const SCALE = 100; // cuánto desplaza el borde (px)
@@ -13,7 +14,23 @@ export function lensSupported(win = globalThis) {
   const chromium = nav?.userAgentData?.brands?.some((b) => /Chromium/i.test(b.brand)) ?? false;
   if (!chromium || !win.CSS?.supports?.('backdrop-filter', 'url(#a)')) return false;
   const mq = (q) => win.matchMedia?.(q).matches;
-  return !!mq('(hover: hover) and (pointer: fine)') && !mq('(prefers-reduced-motion: reduce)') && !mq('(prefers-reduced-transparency: reduce)');
+  return !mq('(prefers-reduced-motion: reduce)') && !mq('(prefers-reduced-transparency: reduce)');
+}
+
+const KEY = 'chordbook-glass'; // fuera de «chordbook.»: es de este navegador y se lee antes de pintar
+/** ¿Interfaz de cristal en este navegador? */
+export function glassOn() {
+  try {
+    const v = localStorage.getItem(KEY);
+    if (v) return v === '1';
+  } catch { /* sin almacenamiento */ }
+  return !globalThis.matchMedia?.('(prefers-reduced-transparency: reduce)').matches;
+}
+/** Enciende o apaga la interfaz de cristal (solo en este navegador). */
+export function setGlass(on) {
+  try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* sin sitio */ }
+  document.documentElement.classList.toggle('glass', on);
+  if (on) initLens(); else document.documentElement.classList.remove('lens');
 }
 
 /**
@@ -101,7 +118,9 @@ function fit() {
 
 /** Activa la lente si se puede: añade los filtros y la clase `lens` en <html>. */
 export function initLens(root = document.getElementById('app')) {
-  if (!lensSupported()) return false;
+  document.documentElement.classList.toggle('glass', glassOn());
+  if (!glassOn() || !lensSupported()) return false;
+  if (svg) { document.documentElement.classList.add('lens'); fit(); return true; }
   svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('width', '0');

@@ -8,15 +8,19 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 ### Navegación
 
 - **Barra inferior** (al alcance del pulgar): *Canciones*, *Cancioneros*, *Agenda* y *Grupos*.
-  En el ordenador, con Chrome o Edge, la barra y la cabecera de la portada son **cristal
-  líquido**: lo que pasa por detrás se curva en los bordes (con un leve arcoíris), con un filo
-  de luz y sombra (`js/lens.js`, un filtro SVG). En el móvil (aunque se pida «Sitio de
-  ordenador»), en Safari y Firefox, o con «reducir movimiento» o «reducir transparencia», se
-  queda el cristal esmerilado. En todos: fondo con un poco de color, tarjetas con relieve,
-  la pestaña activa como una gota y un halo para que los iconos se lean.
+  Al tocar una pestaña, la pantalla cambia al instante y la marca de la pestaña activa se
+  desliza hasta la nueva.
   Cada pestaña tiene su buscador y, al principio de la lista, una **tarjeta para añadir**
   («Nueva canción», «Nuevo cancionero»…; igual en cancioneros, bolos, grupos y calendario, sin
   botones flotantes). La papelera junto al buscador activa el borrado por fila («Hecho» lo cierra).
+- **Interfaz de cristal** (Ajustes → Apariencia; se elige en cada navegador, por defecto sí salvo
+  con «reducir transparencia»): fondo con un degradado de color y, encima, tarjetas, buscador,
+  botones, ajustes y calendario translúcidos con un filo de luz (sin desenfoque: va fluido en
+  el móvil). La barra de pestañas y la cabecera de la portada son además una **lente**: lo que
+  pasa por detrás se curva en los bordes, con un leve arcoíris (`js/lens.js`, un filtro SVG).
+  La lente solo la hacen los navegadores basados en Chromium (Chrome, Edge, Samsung
+  Internet…, también en el móvil); en Safari (todo el iPhone) y Firefox, o con «reducir
+  movimiento», se queda el cristal esmerilado. Apagada, la interfaz vuelve a ser lisa.
 - **Cabecera de la portada**: *Sesión* (unirse o volver a una sesión compartida), el estado de
   la **nube** y **Ajustes** (con un punto si hay solicitudes de administración pendientes).
 - **Ajustes** (`#/settings`) reúne lo que antes estaba repartido en menús: cuenta y nube,

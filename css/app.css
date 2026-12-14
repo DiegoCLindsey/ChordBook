@@ -1131,7 +1131,15 @@ body { font-feature-settings: 'cv11', 'ss01'; text-rendering: optimizeLegibility
   transition: background 0.18s, color 0.18s;
 }
 .tabbar a svg { width: 22px; height: 22px; }
-.tabbar a[aria-current='page'] { color: var(--accent); background: var(--accent-soft); }
+.tabbar a[aria-current='page'] { color: var(--accent); }
+.tabbar a { position: relative; z-index: 1; }
+/* Lo que marca la pestaña activa: una pieza aparte que se desliza al cambiar de pestaña. */
+.tab-pill {
+  position: absolute; z-index: 0; top: 5px; bottom: 5px; left: 0; width: 0; border-radius: 19px;
+  background: var(--accent-soft); pointer-events: none;
+  transition: transform 0.32s cubic-bezier(0.3, 0.8, 0.25, 1.08), width 0.32s cubic-bezier(0.3, 0.8, 0.25, 1.08);
+}
+@media (prefers-reduced-motion: reduce) { .tab-pill { transition: none; } }
 .tabbar a:active { transform: scale(0.96); }
 .library.home { padding-bottom: calc(10rem + env(safe-area-inset-bottom)); }
 main.home ~ .fab { bottom: calc(5.4rem + env(safe-area-inset-bottom)); }
@@ -1372,39 +1380,80 @@ html.lens .tabbar::before {
 }
 html.lens[data-theme='dark'] .tabbar::before { opacity: 0.55; }
 
-/* ---- Profundidad (en todos los navegadores): fondo con color, tarjetas con relieve,
-   pestaña activa como gota y halo en la barra ---- */
-body:has(main.library) { background: transparent; }
-body:has(main.library)::before {
+/* ---- Interfaz de cristal (html.glass, se elige en cada navegador; ver lens.js) ----
+   Un fondo con degradado de color y, encima, elementos translúcidos con un filo de luz: dejan
+   ver el color de detrás sin desenfoque (barato también en el móvil: el fondo ya es suave).
+   La barra y la cabecera llevan además la lente, donde se puede. */
+html.glass body:has(main.library) { background: transparent; }
+html.glass body:has(main.library)::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
-    radial-gradient(60% 40% at 8% 6%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
-    radial-gradient(50% 35% at 96% 42%, color-mix(in srgb, #ff7a59 11%, transparent), transparent 70%),
-    radial-gradient(60% 40% at 18% 92%, color-mix(in srgb, #2ec4b6 10%, transparent), transparent 70%);
+    radial-gradient(70% 50% at 0% 0%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 72%),
+    radial-gradient(60% 45% at 100% 30%, color-mix(in srgb, #ff6b4a 26%, transparent), transparent 72%),
+    radial-gradient(65% 45% at 10% 100%, color-mix(in srgb, #14b8a6 26%, transparent), transparent 72%),
+    radial-gradient(55% 40% at 90% 95%, color-mix(in srgb, #f5b700 20%, transparent), transparent 72%),
+    var(--bg);
 }
-.songs a, .songs button.item, .songs div.item { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 1px rgb(20 20 40 / 0.04), 0 4px 14px rgb(20 20 40 / 0.07); }
-[data-theme='dark'] .songs a, [data-theme='dark'] .songs button.item, [data-theme='dark'] .songs div.item { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 6px 18px rgb(0 0 0 / 0.35); }
-.tabbar a[aria-current='page'] {
+html.glass[data-theme='dark'] body:has(main.library)::before {
+  background:
+    radial-gradient(70% 50% at 0% 0%, color-mix(in srgb, #5b6cff 30%, transparent), transparent 72%),
+    radial-gradient(60% 45% at 100% 30%, color-mix(in srgb, #ff5a3c 18%, transparent), transparent 72%),
+    radial-gradient(65% 45% at 10% 100%, color-mix(in srgb, #14b8a6 20%, transparent), transparent 72%),
+    radial-gradient(55% 40% at 90% 95%, color-mix(in srgb, #c084fc 16%, transparent), transparent 72%),
+    var(--bg);
+}
+html.glass {
+  --glass-fill: color-mix(in srgb, var(--surface) 62%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.65);
+  --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.85), inset 0 -1px 0 rgb(255 255 255 / 0.25);
+  --glass-drop: 0 1px 1px rgb(20 20 40 / 0.04), 0 6px 18px rgb(20 20 60 / 0.08);
+}
+html.glass[data-theme='dark'] {
+  --glass-fill: color-mix(in srgb, var(--surface) 58%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.09);
+  --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.1);
+  --glass-drop: 0 8px 22px rgb(0 0 0 / 0.35);
+}
+/* Los elementos: tarjetas de las listas, buscador, ajustes, calendario, ayudas y botones. */
+html.glass .songs a, html.glass .songs button.item, html.glass .songs div.item,
+html.glass .search, html.glass .set-card, html.glass .cal-day:not(.empty), html.glass .tip,
+html.glass .list-tools .icon-btn, html.glass .chip-btn, html.glass .month-btn, html.glass .home-bar .icon-btn {
+  background: var(--glass-fill); border-color: var(--glass-edge); box-shadow: var(--glass-shine), var(--glass-drop);
+}
+html.glass .home-bar .icon-btn, html.glass .list-tools .icon-btn { border: 1px solid var(--glass-edge); }
+html.glass .search input { background: transparent; }
+html.glass .cal-day.sel { background: color-mix(in srgb, var(--accent) 24%, var(--glass-fill)); }
+html.glass .cal-day.in-range { background: color-mix(in srgb, var(--danger) 18%, var(--glass-fill)); }
+html.glass .cal-day.r-start, html.glass .cal-day.r-end { background: color-mix(in srgb, var(--danger) 34%, var(--glass-fill)); }
+html.glass .chip-btn[aria-pressed='true'] { background: var(--accent); }
+html.glass .songs a:active, html.glass .songs button.item:active { background: color-mix(in srgb, var(--surface) 80%, transparent); }
+/* Barra de pestañas: pestaña activa como una gota y halo para que los iconos se lean. */
+html.glass .tab-pill {
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 18%, rgb(255 255 255 / 0.35)), color-mix(in srgb, var(--accent) 10%, transparent));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), inset 0 -1px 2px color-mix(in srgb, var(--accent) 20%, transparent), 0 2px 8px color-mix(in srgb, var(--accent) 22%, transparent);
 }
-[data-theme='dark'] .tabbar a[aria-current='page'] {
+html.glass[data-theme='dark'] .tab-pill {
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, rgb(255 255 255 / 0.08)), color-mix(in srgb, var(--accent) 12%, transparent));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 2px 10px rgb(0 0 0 / 0.4);
 }
-.tabbar a { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
-.tabbar a svg { filter: drop-shadow(0 0 3px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
+html.glass .tabbar a { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+html.glass .tabbar a svg { filter: drop-shadow(0 0 3px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
+html.glass .tabbar { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+html.glass .home-bar { background: color-mix(in srgb, var(--bg) 60%, transparent); }
 
 /* Añadir: una tarjeta discreta al principio de la lista (en lugar de un botón flotante). */
 .add-card {
-  display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 54px; margin: 0 0 0.6rem; padding: 0.55rem 0.9rem;
+  display: flex; align-items: center; gap: 0.75rem; width: 100%; min-height: 56px; margin: 0.75rem 0 0.9rem; padding: 0.6rem 1rem;
   border: 1.5px dashed color-mix(in srgb, var(--accent) 38%, var(--border)); border-radius: var(--radius);
   background: color-mix(in srgb, var(--accent) 5%, transparent); color: var(--accent);
   font: inherit; font-weight: 650; text-align: left; cursor: pointer; text-decoration: none;
   transition: background 0.15s, border-color 0.15s;
 }
+.list-tools + .add-card { margin-top: 0.25rem; }
+.list-head + .add-card { margin-top: 0.6rem; }
 .add-card[hidden] { display: none; }
 .add-card:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
 .add-card:active { transform: scale(0.99); }
+html.glass .add-card { background: color-mix(in srgb, var(--accent) 8%, var(--glass-fill)); box-shadow: var(--glass-shine); }
 .add-card .add-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--accent); color: var(--accent-ink); flex: none; }
 .add-card .add-ic svg { width: 20px; height: 20px; }

@@ -18,10 +18,10 @@ const win = ({ brands = [{ brand: 'Chromium' }], fine = true, motion = false } =
   matchMedia: (q) => ({ matches: q.includes('pointer: fine') ? fine : q.includes('reduced-motion') ? motion : false }),
 });
 
-test('la lente: solo Chromium de ordenador y sin «reducir movimiento»', () => {
+test('la lente: Chromium (ordenador o móvil) y sin «reducir movimiento»', () => {
   assert.equal(lensSupported(win()), true);
   assert.equal(lensSupported(win({ brands: [] })), false, 'Safari/Firefox no');
-  assert.equal(lensSupported(win({ fine: false })), false, 'táctil no (aunque pida sitio de ordenador)');
+  assert.equal(lensSupported(win({ fine: false })), true, 'también en el móvil');
   assert.equal(lensSupported(win({ motion: true })), false);
   assert.equal(lensSupported({ navigator: {} }), false);
 });

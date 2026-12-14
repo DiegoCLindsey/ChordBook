@@ -20,6 +20,9 @@
       var d = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.theme = d ? 'dark' : 'light';
       if (d) document.querySelector('meta[name=theme-color]').setAttribute('content', '#0e0e11');
+      // Interfaz de cristal (se elige en cada navegador; por defecto sí, salvo «reducir transparencia»).
+      var g = localStorage.getItem('chordbook-glass');
+      if (g ? g === '1' : !matchMedia('(prefers-reduced-transparency: reduce)').matches) document.documentElement.classList.add('glass');
     } catch (e) {}
   </script>
   <link rel="stylesheet" href="css/app.css">
