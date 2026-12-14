@@ -8,7 +8,7 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
-import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass, touchOnly } from './lens.js';
+import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass, touchOnly, glassFilter, posterFilter } from './lens.js';
 import { bookmarklet, decodeImport } from './grab.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
@@ -17,7 +17,7 @@ import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortO
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
-import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap } from './roles.js';
+import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
 
 const app = document.getElementById('app');
 const state = load();
@@ -2672,6 +2672,8 @@ function roleDialog(group, role = null) {
       <form method="dialog">
         <h2>${role ? esc(role.name) : `Nuevo en «${esc(group.name)}»`}</h2>
         <label class="form-field"><span>Nombre</span><input name="name" value="${esc(role?.name || '')}" required autocomplete="off" placeholder="Guitarra, Teclado, Coros…"${role ? '' : ' autofocus'}></label>
+        <label class="form-field"><span>Emoji</span><input name="emoji" class="emoji-in" value="${esc(role?.emoji || '')}" autocomplete="off" maxlength="16" placeholder="${esc(roleLook(role || { kind }).emoji)}"></label>
+        <div class="emoji-pick" role="group" aria-label="Elegir emoji">${EMOJIS.map((e) => `<button type="button" class="emoji-opt" data-emo="${e}">${e}</button>`).join('')}</div>
         <fieldset class="role-opts"><legend>Qué ve en las canciones</legend>
           <div class="role-row">${Object.entries(KINDS).map(([k, label]) => `<label class="role-opt"><input type="radio" name="kind" value="${k}"${k === kind ? ' checked' : ''}><span>${esc(label)}</span></label>`).join('')}</div>
         </fieldset>
@@ -2686,9 +2688,11 @@ function roleDialog(group, role = null) {
     const form = dlg.querySelector('form');
     let result = null;
     form.addEventListener('submit', () => {
-      result = { name: form.elements.name.value.trim(), kind: form.elements.kind.value };
+      result = { name: form.elements.name.value.trim(), kind: form.elements.kind.value, emoji: form.elements.emoji.value.trim() };
     });
     dlg.addEventListener('click', (e) => {
+      const emo = e.target.closest('[data-emo]');
+      if (emo) { form.elements.emoji.value = emo.dataset.emo; return; }
       if (e.target.closest('[data-r=del]')) { result = { remove: true }; dlg.close(); }
       else if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close();
     });
@@ -3250,15 +3254,113 @@ function memberDialog(group, member = null) {
   });
 }
 
-function showGroup(id) {
+/** Un día como bloque (número y mes), para las listas por fecha. */
+const dayBlock = (d) => {
+  if (!d) return `<span class="book-icon">${ICON.calendar}</span>`;
+  const t = new Date(`${d}T12:00:00`);
+  return `<span class="gig-day"><b>${t.getDate()}</b><small>${esc(t.toLocaleDateString('es-ES', { month: 'short' }).replace('.', ''))}</small></span>`;
+};
+
+/** Filtros de las tarjetas de integrante: cristal (si se puede) y el posterizado de cada color. */
+function memberFx(hues, refract) {
+  return `<svg class="fx-defs" width="0" height="0" aria-hidden="true"><defs>
+    ${refract ? glassFilter('cb-mem-card', 168, 112, 14, { edge: 24, scale: 40, blur: 2, sat: 1.4 }) + glassFilter('cb-mem-bead', 56, 56, 28, { edge: 6, scale: 22, blur: 0.5, sat: 1.3 }) : ''}
+    ${[...hues].map((h) => posterFilter(`pz-${h}`, h)).join('')}</defs></svg>`;
+}
+
+/** Tarjeta de integrante: su instrumento principal da el color y el emoji (detrás de un cristal). */
+function memberCard(group, m, { can, me, perm }) {
+  const look = mainLook(group, m);
+  const tag = can ? 'button' : 'div';
+  return `<li><${tag} class="item mem-card"${can ? ` data-act="member" data-id="${esc(m.id)}"` : ''} style="--h:${look.hue};--mem-poster:url(#pz-${look.hue})">
+    <span class="mem-bead" aria-hidden="true"><span class="mem-emo">${esc(look.emoji)}</span><span class="mem-lens"></span></span>
+    <span class="mem-body">
+      <span class="mem-main">${esc(look.name)}</span>
+      <span class="song-title">${esc(m.name)}${m.id === me ? ' <span class="badge">yo</span>' : ''}${perm(m)}</span>
+      ${group.shared ? `<span class="song-artist mem-mail">${m.email ? esc(m.email) : 'Sin correo: no ve el grupo'}</span>` : ''}
+      <span class="role-chips">${roleChips(group, m.roles) || '<span class="muted">Sin rol</span>'}${m.voice ? voiceChip(m.voice) : ''}</span>
+    </span></${tag}></li>`;
+}
+
+/** Ensayos (abiertos o cerrados) y bolos que vienen de un grupo, por fecha; los bolos sin fecha, al final. */
+function groupAgenda(group) {
+  const today = todayStr();
+  const out = [];
+  for (const g of state.gigs) {
+    if (g.groupId !== group.id || (g.date && g.date < today)) continue;
+    const n = gigSetlist(g).length;
+    out.push({ date: g.date || '', html: `<li><a class="item ev-item" href="${gigHref(g)}">${dayBlock(g.date)}
+      <div class="song-meta"><div class="song-title"><span class="ev-tag gig">Bolo</span>${esc(g.name)}</div>
+      <div class="song-artist">${esc([g.date ? `${gigDate(g, { weekday: 'long' })}${g.time ? ` · ${g.time}` : ''}` : 'Sin fecha', g.place, plural(n, 'canción', 'canciones')].filter(Boolean).join(' · '))}</div></div>
+      <span class="chev-r">${ICON.next}</span></a></li>` });
+  }
+  for (const r of state.rehearsals) {
+    if (r.groupId !== group.id) continue;
+    const st = statusOf(r, group);
+    const date = st.confirmed ? st.confirmed.date : st.options.map((o) => o.date).find((d) => d >= today);
+    if (!date || date < today) continue;
+    const title = r.title || 'Ensayo';
+    const answered = st.people.filter((m) => st.options.some((o) => o.yes.includes(m) || (o.no.includes(m) && !o.away[m.id]))).length;
+    const sub = st.confirmed
+      ? [longDate(st.confirmed.date, { weekday: 'long' }), `${st.confirmed.time}–${endTime(st.confirmed.time, r.duration)}`, r.place].filter(Boolean)
+      : [plural(st.options.length, 'fecha propuesta', 'fechas propuestas'), `${answered} de ${st.people.length} han respondido`, r.place].filter(Boolean);
+    out.push({ date, html: `<li><a class="item ev-item" href="${rehearsalHref(r)}">${dayBlock(date)}
+      <div class="song-meta"><div class="song-title"><span class="ev-tag reh">Ensayo</span>${esc(title)}</div><div class="song-artist">${esc(sub.join(' · '))}</div></div>
+      <span class="ev-state ${st.confirmed ? 'ok' : 'vote'}">${st.confirmed ? 'Confirmado' : 'Votar'}</span></a></li>` });
+  }
+  return out.sort((x, y) => (!x.date) - (!y.date) || x.date.localeCompare(y.date)).map((x) => x.html);
+}
+
+/** Ausencias de un grupo que vienen; puedo quitar las mías (y, si edito, las de todos). */
+function awayDialog(group) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'picker away-dlg';
+  const mine = myMember(group);
+  const list = () => {
+    const away = awayOf(group.id);
+    const today = todayStr();
+    const rows = group.members.flatMap((m) => (away.get(voterKey(m)) || []).filter((a) => a.to >= today).map((a) => ({ m, a })))
+      .sort((x, y) => (x.a.from < y.a.from ? -1 : 1));
+    return rows.length
+      ? rows.map(({ m, a }) => `<div class="item away-item"><span class="book-icon">${ICON.calendar}</span>
+          <div class="song-meta"><div class="song-title">${esc(m.name)}${m === mine ? ' <span class="badge">yo</span>' : ''}</div>
+          <div class="song-artist">${esc(rangeText(a))}${a.note ? ` · ${esc(a.note)}` : ''}</div></div>
+          ${m === mine || canEditIn(group.id) ? `<button class="icon-btn" data-del="${esc(m.id)}" data-a="${esc(a.id)}" aria-label="Quitar esta ausencia">${ICON.trash}</button>` : ''}</div>`).join('')
+      : '<p class="empty">Nadie ha marcado que no está. Si sabes que un día no puedes (una boda, un viaje…), márcalo y se tendrá en cuenta al proponer ensayos.</p>';
+  };
+  dlg.innerHTML = `<div class="picker-head"><h2>Ausencias</h2><button class="btn" data-act="done">Cerrar</button></div>
+    <div class="picker-list">${list()}</div>
+    <div class="picker-foot"><button class="btn primary" data-act="mark">${ICON.calendar}<span>Marcar ausencia en el calendario</span></button></div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      const m = group.members.find((x) => x.id === del.dataset.del);
+      if (!m) return;
+      const cur = awayOf(group.id).get(voterKey(m)) || [];
+      await saveAway(group.id, m, cur.filter((a) => a.id !== del.dataset.a && a.to >= todayStr()));
+      dlg.querySelector('.picker-list').innerHTML = list();
+      return;
+    }
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'mark') { dlg.close(); calState.startAway = true; go(`#/calendar/${encodeURIComponent(group.id)}`); }
+    else if (act === 'done' || e.target === dlg) dlg.close();
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+}
+
+function showGroup(id, sub = '') {
   let group = findGroup(id);
   if (!group) return go('#/groups');
-  document.title = `${group.name} · ChordBook`;
+  const settings = sub === 'settings';
+  document.title = `${settings ? 'Ajustes de ' : ''}${group.name} · ChordBook`;
   const manage = () => canManage(group);
   app.innerHTML = `
     <header class="bar">
-      <a class="icon-btn" href="#/groups" aria-label="Volver a grupos">${ICON.back}</a>
+      <a class="icon-btn" href="${settings ? groupHref(group) : '#/groups'}" aria-label="${settings ? 'Volver al grupo' : 'Volver a grupos'}">${ICON.back}</a>
       <div class="bar-title"><div class="t" id="gname"></div><div class="s" id="ginfo"></div></div>
+      ${settings ? '' : `<a class="icon-btn" href="${groupHref(group)}/settings" aria-label="Ajustes del grupo" title="Ajustes del grupo: instrumentos y voces">${ICON.gear}</a>`}
       <details class="menu">
         <summary class="icon-btn" aria-label="Más opciones">${ICON.more}</summary>
         <div class="menu-pop">
@@ -3269,80 +3371,78 @@ function showGroup(id) {
         </div>
       </details>
     </header>
-    <main class="library">
+    <main class="library group-page">
       <p class="hint online-hint" id="online-hint" hidden></p>
-      <p class="cal-link" id="cal-link" hidden><a class="btn" href="#/calendar/${encodeURIComponent(group.id)}">${ICON.calendar}<span>Agenda del grupo: bolos y ensayos</span></a></p>
-      <section id="away-sec" hidden>
-        <h3 class="list-head">Ausencias</h3>
-        <ul class="songs away-list" id="away"></ul>
-        <button class="chip-btn" data-act="away">${ICON.calendar}<span>Marcar ausencia en el calendario</span></button>
-      </section>
+      ${settings ? `
       ${tip('group', `Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.`)}
       <h3 class="list-head">Instrumentos y voces</h3>
-      <div class="role-chips role-list" id="roles"></div>
-      <h3 class="list-head">Integrantes</h3>
-      ${addCard('add', 'Añadir integrante', ' data-manage')}
-      <ul class="songs" id="list"></ul>
-      <h3 class="list-head" id="gigs-head" hidden>Bolos</h3>
-      <ul class="songs" id="gigs"></ul>
+      <p class="hint small">Cada uno con su emoji: el del instrumento principal de cada integrante le da el color a su tarjeta.</p>
+      <div class="role-chips role-list" id="roles"></div>` : `
+      <section class="grp-sec">
+        <div class="grp-head"><h2>Próximos ensayos y bolos</h2>
+          <a class="chip-btn" href="#/calendar/${encodeURIComponent(group.id)}">${ICON.calendar}<span>Calendario</span></a>
+          <button class="chip-btn primary-chip" data-act="propose" id="g-propose" hidden>${ICON.plus}<span>Proponer ensayo</span></button></div>
+        <ul class="songs" id="gevents"></ul>
+        <div class="away-line" id="away-line" hidden></div>
+      </section>
+      <section class="grp-sec">
+        <div class="grp-head"><h2>Integrantes</h2><button class="chip-btn" data-act="add" data-manage>${ICON.plus}<span>Añadir integrante</span></button></div>
+        <ul class="mem-list" id="list"></ul>
+        <div id="mem-fx"></div>
+      </section>`}
     </main>`;
 
   const list = $('#list');
   const menu = $('details.menu');
+  let fxKey = '';
   const draw = () => {
     // Si llega de la nube otra versión (o desaparece porque ya no soy del grupo):
     const fresh = findGroup(id);
     if (!fresh) { toast(`Ya no estás en «${group.name}»`); return go('#/groups'); }
     group = fresh;
     const can = manage();
-    $('#gname').textContent = group.name;
-    $('#ginfo').textContent = `${group.shared ? 'Online · ' : ''}${plural(group.members.length, 'integrante', 'integrantes')}`;
+    $('#gname').textContent = settings ? 'Ajustes del grupo' : group.name;
+    $('#ginfo').textContent = settings ? group.name : `${group.shared ? 'Online · ' : ''}${plural(group.members.length, 'integrante', 'integrantes')}`;
     for (const el of app.querySelectorAll('[data-manage]')) el.hidden = !can;
     app.querySelector('[data-share]').hidden = group.shared || !canCreateOnline();
     const hint = $('#online-hint');
     hint.hidden = !group.shared;
-    $('#cal-link').hidden = !group.shared && !state.gigs.some((g) => g.groupId === group.id && g.date);
     hint.textContent = !group.shared ? '' : !myEmail() ? 'Grupo online: conéctate con «Google (ChordBook)» en «Copia en la nube» para ver sus cambios.'
       : can ? 'Grupo online: lo ven sus integrantes al entrar con su cuenta de Google. Tú lo administras.'
       : 'Grupo online: solo sus admins pueden cambiar integrantes e instrumentos.';
-    const me = meId(group);
-    $('#roles').innerHTML = groupRoles(group).map((r) => can
-      ? `<button class="role-edit" data-act="role" data-id="${esc(r.id)}" title="${esc(KINDS[r.kind])}">${roleChip(r)}</button>`
-      : `<span class="role-edit" title="${esc(KINDS[r.kind])}">${roleChip(r)}</span>`).join('')
-      + (can ? `<button class="chip-btn" data-act="addrole">${ICON.plus}<span>Añadir</span></button>` : '');
-    const perm = (m) => (!group.shared ? '' : m.admin ? ' <span class="badge">admin</span>' : m.edit ? ' <span class="badge">edita</span>' : '');
-    list.innerHTML = group.members.length
-      ? group.members.map((m) => {
-        const body = `<span class="book-icon">${ICON.person}</span>
-          <div class="song-meta"><div class="song-title">${esc(m.name)}${m.id === me ? ' <span class="badge">yo</span>' : ''}${perm(m)}</div>
-            ${group.shared ? `<div class="song-artist">${m.email ? esc(m.email) : 'Sin correo: no ve el grupo'}</div>` : ''}
-            <div class="role-chips">${roleChips(group, m.roles) || '<span class="muted">Sin rol</span>'}${m.voice ? voiceChip(m.voice) : ''}</div></div>`;
+    if (settings) {
+      $('#roles').innerHTML = groupRoles(group).map((r) => {
+        const chip = `<span class="role-chip"><span class="role-emo" style="--h:${roleLook(r).hue}">${esc(roleLook(r).emoji)}</span>${esc(r.name)}</span>`;
         return can
-          ? `<li><button class="item" data-act="member" data-id="${esc(m.id)}">${body}<span class="chev-r">${ICON.edit}</span></button></li>`
-          : `<li><div class="item">${body}</div></li>`;
-      }).join('')
-      : '<li class="empty">Aún no hay integrantes.<br>Pulsa «Añadir integrante».</li>';
-    // Ausencias que vienen (grupos online): cada uno marca las suyas; quien edita, las de cualquiera.
-    const awaySec = $('#away-sec');
-    awaySec.hidden = !group.shared || !myEmail() || (!myMember(group) && !canEditIn(group.id));
-    if (!awaySec.hidden) {
-      const away = awayOf(group.id);
-      const today = todayStr();
-      const rows = group.members.flatMap((m) => (away.get(voterKey(m)) || []).filter((a) => a.to >= today).map((a) => ({ m, a })))
-        .sort((x, y) => (x.a.from < y.a.from ? -1 : 1));
-      const mine = myMember(group);
-      $('#away').innerHTML = rows.length
-        ? rows.map(({ m, a }) => `<li><div class="item away-item">
-            <span class="book-icon">${ICON.calendar}</span>
-            <div class="song-meta"><div class="song-title">${esc(m.name)}${m === mine ? ' <span class="badge">yo</span>' : ''}</div>
-              <div class="song-artist">${esc(rangeText(a))}${a.note ? ` · ${esc(a.note)}` : ''}</div></div>
-            ${m === mine || canEditIn(group.id) ? `<button class="icon-btn" data-act="delaway" data-m="${esc(m.id)}" data-a="${esc(a.id)}" aria-label="Quitar esta ausencia">${ICON.trash}</button>` : ''}
-          </div></li>`).join('')
-        : '<li class="empty">Nadie ha marcado que no está. Si sabes que un día no puedes (una boda, un viaje…), márcalo y se tendrá en cuenta al proponer ensayos.</li>';
+          ? `<button class="role-edit" data-act="role" data-id="${esc(r.id)}" title="${esc(KINDS[r.kind])}">${chip}</button>`
+          : `<span class="role-edit" title="${esc(KINDS[r.kind])}">${chip}</span>`;
+      }).join('') + (can ? `<button class="chip-btn" data-act="addrole">${ICON.plus}<span>Añadir</span></button>` : '');
+      return;
     }
-    const gigs = sortGigs(state.gigs.filter((g) => g.groupId === group.id));
-    $('#gigs-head').hidden = !gigs.length;
-    $('#gigs').innerHTML = gigs.map(gigItem).join('');
+    const evs = groupAgenda(group);
+    $('#gevents').innerHTML = evs.length ? evs.join('')
+      : `<li class="empty">No hay ensayos ni bolos a la vista.${group.shared && canEditIn(group.id) ? '<br>Propón un ensayo y cada uno dirá qué día puede.' : ''}</li>`;
+    $('#g-propose').hidden = !group.shared || !canEditIn(group.id);
+    // Ausencias (grupos online): una línea; se editan en un diálogo o desde el calendario.
+    const line = $('#away-line');
+    const mine = myMember(group);
+    line.hidden = !group.shared || !myEmail() || (!mine && !canEditIn(group.id));
+    if (!line.hidden) {
+      const today = todayStr();
+      const my = mine ? (awayOf(group.id).get(voterKey(mine)) || []).filter((a) => a.to >= today).sort((x, y) => (x.from < y.from ? -1 : 1)) : [];
+      line.innerHTML = `<span>${mine ? `Tus ausencias: ${my.length ? `<b>${esc(plural(my.length, 'próxima', 'próximas'))}</b> (${esc(my.slice(0, 3).map(rangeText).join(', '))}${my.length > 3 ? '…' : ''})` : 'ninguna marcada'}. Se tienen en cuenta al proponer ensayos.` : 'Ausencias del grupo.'}</span>
+        <button class="btn sm" data-act="myaway">${mine ? 'Editar mis ausencias' : 'Ver ausencias'}</button>`;
+    }
+    const perm = (m) => (!group.shared ? '' : m.admin ? ' <span class="badge">admin</span>' : m.edit ? ' <span class="badge">edita</span>' : '');
+    const me = meId(group);
+    const refract = glassOn() && lensSupported();
+    list.classList.toggle('refract', refract);
+    list.innerHTML = group.members.length
+      ? group.members.map((m) => memberCard(group, m, { can, me, perm })).join('')
+      : '<li class="empty">Aún no hay integrantes.<br>Pulsa «Añadir integrante».</li>';
+    const hues = new Set(group.members.map((m) => mainLook(group, m).hue));
+    const key = `${refract}|${[...hues].join(',')}`;
+    if (key !== fxKey) { fxKey = key; $('#mem-fx').innerHTML = memberFx(hues, refract); }
   };
   draw();
   refreshView = draw;
@@ -3376,7 +3476,7 @@ function showGroup(id) {
         const roles = ownRoles();
         let id = norm(v.name).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'rol';
         while (roles.some((r) => r.id === id)) id += '-';
-        roles.push({ id, name: v.name, kind: v.kind });
+        roles.push({ id, name: v.name, kind: v.kind, ...(v.emoji ? { emoji: v.emoji } : {}) });
         save(group);
         draw();
         break;
@@ -3401,6 +3501,8 @@ function showGroup(id) {
           r.name = v.name;
           r.kind = v.kind;
           delete r.color;
+          if (v.emoji) r.emoji = v.emoji;
+          else delete r.emoji;
         }
         save(group);
         draw();
@@ -3459,15 +3561,12 @@ function showGroup(id) {
         menu.open = false;
         createGig(group.id);
         break;
-      case 'away':
-        calState.startAway = true;
-        go('#/agenda');
+      case 'myaway':
+        awayDialog(group);
         break;
-      case 'delaway': {
-        const m = group.members.find((x) => x.id === b.dataset.m);
-        if (!m) break;
-        const cur = awayOf(group.id).get(voterKey(m)) || [];
-        await saveAway(group.id, m, cur.filter((a) => a.id !== b.dataset.a && a.to >= todayStr()));
+      case 'propose': {
+        const r = await rehearsalDialog(null, { groups: [group] });
+        if (r) go(rehearsalHref(r));
         break;
       }
       case 'delgroup':
@@ -6845,7 +6944,7 @@ function renderRoute() {
   }
   else if (view === 'sync') showSync();
   else if (view === 'admin') showAdmin();
-  else if (view === 'group' && id) showGroup(id);
+  else if (view === 'group' && id) showGroup(id, sub);
   else if (view === 'settings') showSettings();
   else showHome(view === 'gigs' ? 'agenda' : ['books', 'groups'].includes(view) ? view : 'songs');
   window.scrollTo(0, 0);

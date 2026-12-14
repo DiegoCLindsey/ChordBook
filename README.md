@@ -110,9 +110,15 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   con las herramientas dentro: tocar una línea deja cambiar su tipo, ocultarla sin borrarla,
   borrarla o insertar una sección encima; el nombre y la pausa de cada sección se cambian en
   su cabecera, y lo oculto se ve atenuado con un botón para volver a mostrarlo.
-- **Grupos**: pestaña «Grupos» de la portada. Cada grupo configura sus **instrumentos y
+- **Grupos**: pestaña «Grupos» de la portada. La página del grupo empieza por sus **próximos
+  ensayos y bolos** por fecha (ensayos confirmados o por votar, bolos sin fecha al final), con
+  «Calendario» y «Proponer ensayo»; en los grupos online, una línea con tus ausencias y «Editar
+  mis ausencias». Abajo, los **integrantes**: cada tarjeta lleva el color y el emoji (posterizado
+  en ese color, detrás de un cristal que curva en el borde) de su instrumento principal (el
+  primero que no es voz; si solo canta o no tiene nada, voz). En PC son tarjetas; en el móvil,
+  filas con una bola de cristal. En la rueda (Ajustes del grupo) están sus **instrumentos y
   voces** (los nuevos empiezan con Guitarra, Bajo, Batería y Voz; se añaden, renombran o quitan
-  tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en `D/F♯`,
+  tocándolos; cada uno con su emoji, elegible o el que toca por su nombre) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en `D/F♯`,
   `F♯`), *Solo letra* o *Voz*. Cada integrante tiene uno o varios roles y, si canta, su **voz
   habitual** (Voz 1, Voz 2…). Un bolo se asocia a un grupo (en «Nombre, fecha, lugar y grupo»;
   los nuevos toman el del último bolo), y un cancionero también (menú ⋮ → «Grupo…»). Con «Ver
@@ -359,8 +365,8 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
     son varios (vacaciones), toca el último. Abajo se elige a qué **grupos** afecta (por defecto,
     a todos en los que estás: un bolo con un grupo puede ser una ausencia para el otro) y el
     motivo (p. ej. una boda). Cada uno marca las suyas; con un solo grupo elegido, quien edita
-    también las de los demás. En la página del grupo se ven y se quitan (y su botón lleva al
-    calendario).
+    también las de los demás. En la página del grupo, «Editar mis ausencias» las lista (las de
+    todos; quitas las tuyas, o todas si editas) y lleva al calendario para marcar otra.
     Salen en el calendario (en gris, todos los días que duran) y en la agenda; al proponer un
     ensayo se avisa de quién no está en esas fechas, y en el ensayo cuentan como «no puede»
     mientras no respondan otra cosa. Van con las respuestas (sin reglas nuevas).

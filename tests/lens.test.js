@@ -44,3 +44,13 @@ test('ajustes del cristal por navegador: lo caro, apagado de entrada en los móv
     delete globalThis.matchMedia;
   }
 });
+
+test('OKLCH a sRGB y posterizado del color de un instrumento', async () => {
+  const { oklchToRgb, posterFilter } = await import('../js/lens.js');
+  assert.deepEqual(oklchToRgb(1, 0, 0), [255, 255, 255]);
+  assert.deepEqual(oklchToRgb(0, 0, 0), [0, 0, 0]);
+  assert.deepEqual(oklchToRgb(0.82, 0.12, 70), [246, 182, 105]);
+  const f = posterFilter('pz-70', 70);
+  assert.match(f, /^<filter id="pz-70"/);
+  assert.equal(f.match(/tableValues="([^"]+)"/)[1].split(' ').length, 4, 'cuatro niveles');
+});
