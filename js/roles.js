@@ -238,14 +238,15 @@ export function roleLook(r) {
 /** Emojis para elegir en un instrumento. */
 export const EMOJIS = ['🎸', '🥁', '🎹', '🎤', '🎷', '🎺', '🎻', '🪕', '🪗', '🪈', '🪇', '🎵', '🎶', '🎧', '🔊', '⭐'];
 /**
- * Instrumento principal de un integrante: el primero que no es voz; si solo canta, su voz; sin
+ * Instrumento principal de un integrante: el primero que no es voz; si solo canta o no tiene
  * nada, «Voz». → { role | null, name, emoji, hue }
  */
 export function mainLook(group, member) {
   const rs = (member?.roles || []).map((id) => roleOf(group, id)).filter(Boolean);
   const r = rs.find((x) => x.kind !== 'voice') || rs[0] || null;
-  if (r) return { role: r, name: r.name, ...roleLook(r) };
-  return { role: null, name: member?.voice ? voiceName(member.voice) : 'Voz', ...roleLook({ kind: 'voice' }) };
+  // Una voz se llama como sea en el grupo (a veces, como quien canta), pero en la tarjeta dice «Voz».
+  if (r) return { role: r, name: r.kind === 'voice' ? 'Voz' : r.name, ...roleLook(r) };
+  return { role: null, name: 'Voz', ...roleLook({ kind: 'voice' }) };
 }
 
 // ---------- Limpieza de lo importado o de la nube ----------

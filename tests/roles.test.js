@@ -158,7 +158,8 @@ test('cada instrumento con su emoji y su color; el principal de un integrante', 
   const g = { roles: [R('voice', 'voz'), { id: 'gtr', name: 'Guitarra', kind: 'chords' }, { id: 'bj', name: 'Bajo', kind: 'bass' }] };
   assert.equal(mainLook(g, { roles: ['voz', 'gtr'] }).name, 'Guitarra', 'el primero que no es voz');
   assert.equal(mainLook(g, { roles: ['voz'] }).role.id, 'voz', 'si solo canta, su voz');
-  assert.deepEqual(mainLook(g, { roles: [], voice: 2 }), { role: null, name: 'Voz 2', emoji: '🎤', hue: 300 });
+  assert.equal(mainLook({ roles: [{ id: 'm', name: 'Marta', kind: 'voice' }] }, { roles: ['m'] }).name, 'Voz', 'una voz con nombre propio dice «Voz»');
+  assert.deepEqual(mainLook(g, { roles: [], voice: 2 }), { role: null, name: 'Voz', emoji: '🎤', hue: 300 });
   assert.equal(mainLook(g, { roles: [] }).name, 'Voz', 'sin nada, voz');
   assert.equal(sanitizeRoles([{ id: 'a', name: 'A', kind: 'chords', emoji: ' 🎻 ' }])[0].emoji, '🎻', 'se guarda el emoji');
 });
