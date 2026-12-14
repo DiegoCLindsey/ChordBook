@@ -1348,15 +1348,64 @@ body:has(#awaybar:not([hidden])) .tabbar { display: none; }
 body:has(#awaybar:not([hidden])) main.calendar { padding-bottom: calc(16rem + env(safe-area-inset-bottom)); }
 @media (min-width: 900px) { .away-bar { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; width: min(640px, calc(100vw - 2rem)); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; } }
 
-/* Lente (refracción) en la barra de pestañas: solo ordenador con Chromium (ver lens.js).
-   El fondo es más transparente para que se vea lo que hay detrás, curvado en el borde. */
+/* Lente (refracción) en la barra de pestañas y la cabecera: solo ordenador con Chromium (ver lens.js).
+   Ajustes del banco de pruebas: velo 40 %, desenfoque 0,5 px, filo brillante y sombra marcada. */
 html.lens .tabbar {
-  background: color-mix(in srgb, var(--surface) 55%, transparent);
-  backdrop-filter: url(#cb-lens) blur(7px) saturate(1.9) brightness(1.04);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.55), inset 0 -1px 0 rgb(255 255 255 / 0.12), inset 0 0 18px rgb(255 255 255 / 0.12), 0 10px 30px rgb(10 10 30 / 0.16), 0 1px 3px rgb(10 10 30 / 0.08);
+  background: color-mix(in srgb, var(--surface) 40%, transparent); border-color: transparent;
+  backdrop-filter: url(#cb-lens) blur(0.5px) saturate(1.6) brightness(1.05);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3), 0 14px 36px rgb(10 10 30 / 0.28);
 }
 html.lens[data-theme='dark'] .tabbar {
-  background: color-mix(in srgb, var(--surface) 58%, transparent);
-  backdrop-filter: url(#cb-lens) blur(7px) saturate(1.6) brightness(0.92);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18), inset 0 0 18px rgb(255 255 255 / 0.05), 0 10px 30px rgb(0 0 0 / 0.4);
+  backdrop-filter: url(#cb-lens) blur(0.5px) saturate(1.6) brightness(0.95);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06), 0 14px 36px rgb(0 0 0 / 0.45);
 }
+html.lens .home-bar {
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  backdrop-filter: url(#cb-lens-head) blur(0.5px) saturate(1.6) brightness(1.05);
+  -webkit-backdrop-filter: blur(0.5px) saturate(1.6);
+}
+html.lens[data-theme='dark'] .home-bar { backdrop-filter: url(#cb-lens-head) blur(0.5px) saturate(1.6) brightness(0.95); }
+/* El filo de luz del cristal (más fuerte arriba a la izquierda). */
+html.lens .tabbar::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.6px; pointer-events: none; z-index: 2;
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.25) 28%, rgb(255 255 255 / 0.06) 55%, rgb(255 255 255 / 0.35) 85%, rgb(255 255 255 / 0.8));
+  -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+html.lens[data-theme='dark'] .tabbar::before { opacity: 0.55; }
+
+/* ---- Profundidad (en todos los navegadores): fondo con color, tarjetas con relieve,
+   pestaña activa como gota y halo en la barra ---- */
+body:has(main.library) { background: transparent; }
+body:has(main.library)::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(60% 40% at 8% 6%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    radial-gradient(50% 35% at 96% 42%, color-mix(in srgb, #ff7a59 11%, transparent), transparent 70%),
+    radial-gradient(60% 40% at 18% 92%, color-mix(in srgb, #2ec4b6 10%, transparent), transparent 70%);
+}
+.songs a, .songs button.item, .songs div.item { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), 0 1px 1px rgb(20 20 40 / 0.04), 0 4px 14px rgb(20 20 40 / 0.07); }
+[data-theme='dark'] .songs a, [data-theme='dark'] .songs button.item, [data-theme='dark'] .songs div.item { box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06), 0 6px 18px rgb(0 0 0 / 0.35); }
+.tabbar a[aria-current='page'] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 18%, rgb(255 255 255 / 0.35)), color-mix(in srgb, var(--accent) 10%, transparent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.7), inset 0 -1px 2px color-mix(in srgb, var(--accent) 20%, transparent), 0 2px 8px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+[data-theme='dark'] .tabbar a[aria-current='page'] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 26%, rgb(255 255 255 / 0.08)), color-mix(in srgb, var(--accent) 12%, transparent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 2px 10px rgb(0 0 0 / 0.4);
+}
+.tabbar a { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+.tabbar a svg { filter: drop-shadow(0 0 3px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
+
+/* Añadir: una tarjeta discreta al principio de la lista (en lugar de un botón flotante). */
+.add-card {
+  display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 54px; margin: 0 0 0.6rem; padding: 0.55rem 0.9rem;
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 38%, var(--border)); border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent) 5%, transparent); color: var(--accent);
+  font: inherit; font-weight: 650; text-align: left; cursor: pointer; text-decoration: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+.add-card[hidden] { display: none; }
+.add-card:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+.add-card:active { transform: scale(0.99); }
+.add-card .add-ic { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--accent); color: var(--accent-ink); flex: none; }
+.add-card .add-ic svg { width: 20px; height: 20px; }

@@ -8,19 +8,22 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 ### Navegación
 
 - **Barra inferior** (al alcance del pulgar): *Canciones*, *Cancioneros*, *Agenda* y *Grupos*.
-  En el ordenador, con Chrome o Edge, la barra es una **lente**: lo que pasa por detrás se curva
-  en sus bordes, como un cristal grueso (`js/lens.js`, un filtro SVG). En el móvil (aunque se
-  pida «Sitio de ordenador»), en Safari y Firefox, o con «reducir movimiento» o «reducir
-  transparencia», se queda el cristal esmerilado de siempre.
-  Cada pestaña tiene su buscador y su botón «Nuevo» flotante; la papelera junto al buscador
-  activa el borrado por fila («Hecho» lo cierra).
+  En el ordenador, con Chrome o Edge, la barra y la cabecera de la portada son **cristal
+  líquido**: lo que pasa por detrás se curva en los bordes (con un leve arcoíris), con un filo
+  de luz y sombra (`js/lens.js`, un filtro SVG). En el móvil (aunque se pida «Sitio de
+  ordenador»), en Safari y Firefox, o con «reducir movimiento» o «reducir transparencia», se
+  queda el cristal esmerilado. En todos: fondo con un poco de color, tarjetas con relieve,
+  la pestaña activa como una gota y un halo para que los iconos se lean.
+  Cada pestaña tiene su buscador y, al principio de la lista, una **tarjeta para añadir**
+  («Nueva canción», «Nuevo cancionero»…; igual en cancioneros, bolos, grupos y calendario, sin
+  botones flotantes). La papelera junto al buscador activa el borrado por fila («Hecho» lo cierra).
 - **Cabecera de la portada**: *Sesión* (unirse o volver a una sesión compartida), el estado de
   la **nube** y **Ajustes** (con un punto si hay solicitudes de administración pendientes).
 - **Ajustes** (`#/settings`) reúne lo que antes estaba repartido en menús: cuenta y nube,
   administración, tema (automático / día / noche), notación, sostenidos y bemoles, tamaño de
   letra, interfaz grande, unirse a una sesión, afinador, importar, exportar e instalar la app.
 - **Agenda**: abre en el **mes** (el calendario). «Lista» muestra los bolos y los ensayos de los
-  grupos juntos, por fecha (próximos, sin fecha y «Ver anteriores»), y «Nuevo» crea un bolo o
+  grupos juntos, por fecha (próximos, sin fecha y «Ver anteriores»), y «Nuevo bolo o ensayo» crea un bolo o
   propone un ensayo; «Mes» vuelve al calendario.
 - **Cancioneros y bolos** muestran arriba **Empezar** y **Sesión**; el menú ⋮ queda para lo
   menos frecuente (renombrar, grupo, pasillos, afinador, eliminar…).

@@ -4,8 +4,8 @@
 // Tampoco en pantallas táctiles (aunque el móvil pida «Sitio de ordenador»), ni con
 // «reducir movimiento» o «reducir transparencia».
 
-const EDGE = 22; // ancho del borde que curva, en px
-const SCALE = 46; // cuánto desplaza el borde (px)
+const EDGE = 13; // ancho del borde que curva, en px
+const SCALE = 100; // cuánto desplaza el borde (px)
 
 /** ¿Este navegador puede (y conviene) hacer la lente? */
 export function lensSupported(win = globalThis) {
@@ -47,7 +47,11 @@ export function lensMap(w, h, r, edge = EDGE) {
 }
 
 let svg = null;
-let size = '';
+const sizes = {};
+
+// Dónde va la lente (ajustes elegidos en el banco de pruebas: curva 100, borde 13 px, arcoíris 10 %).
+const TARGETS = [['cb-lens', '.tabbar'], ['cb-lens-head', '.home-bar']];
+const CHROMA = 0.1;
 
 function mapUrl(w, h, r) {
   const c = document.createElement('canvas');
@@ -57,24 +61,40 @@ function mapUrl(w, h, r) {
   return c.toDataURL();
 }
 
-/** Ajusta el filtro al tamaño de la barra (si está en pantalla). */
+/** El filtro: el borde curva lo de detrás, y cada color un poco distinto (un leve arcoíris). */
+const filterSvg = (id) => {
+  const dm = (k, res) => `<feDisplacementMap in="SourceGraphic" in2="map" scale="${SCALE * k}" xChannelSelector="R" yChannelSelector="G" result="${res}"/>`;
+  const only = (res, row, out) => `<feColorMatrix in="${res}" type="matrix" values="${row}" result="${out}"/>`;
+  return `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feImage x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map"/>
+    ${dm(1, 'dr')}${dm(1 + CHROMA / 2, 'dg')}${dm(1 + CHROMA, 'db')}
+    ${only('dr', '1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0', 'r')}
+    ${only('dg', '0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0', 'g')}
+    ${only('db', '0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0', 'b')}
+    <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen"/>
+  </filter>`;
+};
+
+/** Ajusta cada filtro al tamaño de su elemento (si está en pantalla). */
 function fit() {
-  const bar = document.querySelector('.tabbar');
-  if (!bar) return;
-  const b = bar.getBoundingClientRect();
-  const w = Math.round(b.width), h = Math.round(b.height);
-  if (!w || !h) return;
-  const r = Math.min(parseFloat(getComputedStyle(bar).borderTopLeftRadius) || 24, h / 2);
-  const key = `${w}x${h}x${r}`;
-  if (key === size) return;
-  size = key;
-  const img = svg.querySelector('feImage');
-  img.setAttribute('width', w);
-  img.setAttribute('height', h);
-  img.setAttribute('href', mapUrl(w, h, r));
+  for (const [id, sel] of TARGETS) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const b = el.getBoundingClientRect();
+    const w = Math.round(b.width), h = Math.round(b.height);
+    if (!w || !h) continue;
+    const r = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, h / 2);
+    const key = `${w}x${h}x${r}`;
+    if (sizes[id] === key) continue;
+    sizes[id] = key;
+    const img = svg.querySelector(`#${id} feImage`);
+    img.setAttribute('width', w);
+    img.setAttribute('height', h);
+    img.setAttribute('href', mapUrl(w, h, r));
+  }
 }
 
-/** Activa la lente si se puede: añade el filtro y la clase `lens` en <html>. */
+/** Activa la lente si se puede: añade los filtros y la clase `lens` en <html>. */
 export function initLens(root = document.getElementById('app')) {
   if (!lensSupported()) return false;
   svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -82,13 +102,10 @@ export function initLens(root = document.getElementById('app')) {
   svg.setAttribute('width', '0');
   svg.setAttribute('height', '0');
   svg.style.position = 'absolute';
-  svg.innerHTML = `<filter id="cb-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-    <feImage x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map"/>
-    <feDisplacementMap in="SourceGraphic" in2="map" scale="${SCALE}" xChannelSelector="R" yChannelSelector="G"/>
-  </filter>`;
+  svg.innerHTML = TARGETS.map(([id]) => filterSvg(id)).join('');
   document.body.append(svg);
   document.documentElement.classList.add('lens');
-  // La barra se vuelve a pintar al cambiar de pantalla; su tamaño cambia con la ventana.
+  // Las barras se vuelven a pintar al cambiar de pantalla; su tamaño cambia con la ventana.
   new MutationObserver(fit).observe(root, { childList: true });
   addEventListener('resize', fit);
   fit();
