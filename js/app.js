@@ -1820,7 +1820,7 @@ function showHome(tab) {
       <a class="live-banner" id="live" hidden></a>
       <div class="list-tools">
         <label class="search">${ICON.search}<input type="search" id="q" placeholder="${books ? 'Buscar cancionero' : gigs ? 'Buscar bolo, ensayo o lugar' : groups ? 'Buscar grupo o integrante' : 'Buscar por título o artista'}" autocomplete="off"></label>
-        ${gigs ? `<a class="btn month-btn" href="#/calendar" aria-label="Ver el mes">${ICON.calendar}<span>Mes</span></a>` : ''}
+        ${gigs ? `<a class="btn month-btn" href="#/agenda" aria-label="Ver el mes">${ICON.calendar}<span>Mes</span></a>` : ''}
         <button class="icon-btn manage-btn" data-act="manage" aria-pressed="false" aria-label="Gestionar (borrar)" title="Gestionar">${ICON.trash}</button>
       </div>
       <ul class="songs" id="list"></ul>
@@ -3026,7 +3026,7 @@ function showGroup(id) {
       <section id="away-sec" hidden>
         <h3 class="list-head">Ausencias</h3>
         <ul class="songs away-list" id="away"></ul>
-        <button class="chip-btn" data-act="away">${ICON.plus}<span>Marcar que no estoy</span></button>
+        <button class="chip-btn" data-act="away">${ICON.calendar}<span>Marcar ausencia en el calendario</span></button>
       </section>
       ${tip('group', `Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.`)}
       <h3 class="list-head">Instrumentos y voces</h3>
@@ -3210,18 +3210,10 @@ function showGroup(id) {
         menu.open = false;
         createGig(group.id);
         break;
-      case 'away': {
-        const mine = myMember(group);
-        const who = canEditIn(group.id) ? [...(mine ? [mine] : []), ...group.members.filter((m) => m !== mine)] : mine ? [mine] : [];
-        if (!who.length) break;
-        const r = await awayDialog(group, who);
-        if (!r) break;
-        const cur = awayOf(group.id).get(voterKey(r.m)) || [];
-        // Las ya pasadas se quitan al guardar: no hace falta guardarlas.
-        await saveAway(group.id, r.m, [...cur.filter((a) => a.to >= todayStr()), r.a]);
-        toast(`Marcado: ${r.m.name} no está ${r.a.from === r.a.to ? `el ${longDate(r.a.from)}` : rangeText(r.a)}`);
+      case 'away':
+        calState.startAway = true;
+        go('#/agenda');
         break;
-      }
       case 'delaway': {
         const m = group.members.find((x) => x.id === b.dataset.m);
         if (!m) break;
@@ -3786,7 +3778,7 @@ function showSession(code) {
 
 // ---------- Calendario y ensayos (grupos online) ----------
 
-const calState = { y: null, m: null, day: null };
+const calState = { y: null, m: null, day: null, away: null, startAway: false };
 const longDate = (d, opts = { weekday: 'long', day: 'numeric', month: 'long' }) => {
   const t = new Date(`${d}T12:00:00`).toLocaleDateString('es-ES', opts);
   return t.charAt(0).toUpperCase() + t.slice(1);
@@ -3843,16 +3835,26 @@ const eventItem = (e, showGroup) => `<li><a class="item ev ev-${e.kind}" href="$
     <span class="chev-r">${ICON.next}</span></a></li>`;
 
 function showCalendar(only) {
-  document.title = 'Calendario · ChordBook';
+  // Sin grupo es la pestaña «Agenda» (el mes, por defecto); con grupo, la agenda de ese grupo.
+  const tab = !only;
+  document.title = tab ? 'Agenda · ChordBook' : 'Calendario · ChordBook';
   const now = todayStr();
   if (calState.y == null) { calState.y = +now.slice(0, 4); calState.m = +now.slice(5, 7) - 1; }
   calState.day = null; // al entrar, «Próximamente»
+  // Marcar ausencia: { from, to, gids: Set, who, note } mientras se eligen los días.
+  calState.away = calState.startAway ? { from: null, to: null, gids: null, who: null, note: '' } : null;
+  calState.startAway = false;
   app.innerHTML = `
-    <header class="bar">
-      <a class="icon-btn" href="${only && findGroup(only) ? groupHref(findGroup(only)) : '#/agenda'}" aria-label="Volver">${ICON.back}</a>
+    ${tab ? `<header class="bar home-bar">
+      <h1 class="big-title">Agenda</h1>
+      <span class="spacer"></span>
+      <a class="btn month-btn" href="#/gigs" aria-label="Ver la lista">${ICON.layers}<span>Lista</span></a>
+      ${settingsBtn()}
+    </header>` : `<header class="bar">
+      <a class="icon-btn" href="${findGroup(only) ? groupHref(findGroup(only)) : '#/agenda'}" aria-label="Volver">${ICON.back}</a>
       <div class="bar-title"><div class="t">Calendario</div><div class="s">Bolos y ensayos</div></div>
-    </header>
-    <main class="library calendar">
+    </header>`}
+    <main class="library calendar${tab ? ' home' : ''}">
       <div class="cal-filter" id="calfilter" role="group" aria-label="Grupos"></div>
       <div class="cal-nav">
         <button class="icon-btn" data-act="prev" aria-label="Mes anterior">${ICON.back}</button>
@@ -3861,10 +3863,55 @@ function showCalendar(only) {
       </div>
       <div class="cal-grid" id="calgrid"></div>
       <div class="cal-legend"><span><i class="cal-dot gig"></i>Bolo</span><span><i class="cal-dot ok"></i>Ensayo</span><span><i class="cal-dot tent"></i>Propuesta</span><span><i class="cal-dot away"></i>Ausencia</span></div>
+      <div class="cal-actions" id="calacts" hidden></div>
       <h3 class="list-head" id="calhead"></h3>
       <ul class="songs" id="list"></ul>
     </main>
-    <button class="fab" data-act="propose" hidden>${ICON.plus}<span>Proponer ensayo</span></button>`;
+    <button class="fab" data-act="propose" hidden>${ICON.plus}<span>Proponer ensayo</span></button>
+    <div class="away-bar" id="awaybar" hidden></div>
+    ${tab ? tabBar('agenda') : ''}`;
+
+  // Grupos donde puedo marcar ausencias: online, con mi correo, y estoy en él (o lo edito).
+  const awayGroups = () => (myEmail() ? state.groups.filter((g) => g.shared && (myMember(g) || canEditIn(g.id))).sort(byName) : []);
+  const proposeGroups = () => {
+    const all = state.groups.filter((g) => g.shared && canEditIn(g.id));
+    const hidden = new Set(only ? all.filter((g) => g.id !== only).map((g) => g.id) : state.settings.calHidden || []);
+    const pick = all.filter((g) => !hidden.has(g.id));
+    return pick.length ? pick : all;
+  };
+  /** A quién se le marca la ausencia en un grupo (yo, o a quien elija si solo hay un grupo y lo edito). */
+  const awayMember = (g, aw = calState.away) => {
+    if (aw.gids.size === 1 && aw.who && canEditIn(g.id)) return g.members.find((m) => m.id === aw.who) || myMember(g);
+    return myMember(g);
+  };
+
+  const drawBar = () => {
+    const bar = $('#awaybar');
+    const aw = calState.away;
+    bar.hidden = !aw;
+    if (!aw) { bar.innerHTML = ''; return; }
+    const groups = awayGroups();
+    if (!aw.gids) aw.gids = new Set(groups.filter((g) => myMember(g)).map((g) => g.id)); // por defecto, todos
+    const sel = groups.filter((g) => aw.gids.has(g.id));
+    const one = sel.length === 1 ? sel[0] : null;
+    const whoOpts = one && canEditIn(one.id) && one.members.length > 1 ? one.members : null;
+    if (whoOpts && !whoOpts.some((m) => m.id === aw.who)) aw.who = myMember(one)?.id || whoOpts[0].id;
+    const missing = sel.filter((g) => !awayMember(g));
+    const range = aw.from ? rangeText({ from: aw.from, to: aw.to }) : '';
+    bar.innerHTML = `
+      <div class="ab-head"><strong>${aw.from ? `No estoy ${aw.from === aw.to ? `el ${esc(range)}` : esc(range)}` : 'Toca el primer día'}</strong>
+        <span class="muted small">${aw.from ? (aw.from === aw.to ? 'Toca otro día para que sean varios (vacaciones…)' : 'Toca otro día para cambiar el último') : 'Luego, si son varios días, toca el último'}</span></div>
+      ${groups.length > 1 ? `<div class="ab-groups" role="group" aria-label="Grupos a los que afecta"><span class="muted small">Afecta a</span>${groups.map((g) => `<button class="chip-btn" data-act="awayg" data-id="${esc(g.id)}" aria-pressed="${aw.gids.has(g.id)}">${esc(g.name)}</button>`).join('')}</div>` : ''}
+      <div class="ab-row">
+        ${whoOpts ? `<select name="awaywho" aria-label="Quién">${whoOpts.map((m) => `<option value="${esc(m.id)}"${m.id === aw.who ? ' selected' : ''}>${esc(m.name)}${m === myMember(one) ? ' (yo)' : ''}</option>`).join('')}</select>` : ''}
+        <input name="awaynote" maxlength="120" placeholder="Motivo (opcional)" autocomplete="off" value="${esc(aw.note)}">
+      </div>
+      ${missing.length ? `<p class="muted small">No estás en ${missing.map((g) => esc(g.name)).join(', ')}: elige solo ese grupo para marcarla a alguien.</p>` : ''}
+      <div class="ab-row ab-btns">
+        <button class="btn" data-act="awaycancel">Cancelar</button>
+        <button class="btn primary" data-act="awaysave"${!aw.from || !sel.length || missing.length ? ' disabled' : ''}>Guardar</button>
+      </div>`;
+  };
 
   const draw = () => {
     // Todos los grupos con algo en la agenda (los online, por los ensayos) se pueden filtrar.
@@ -3886,30 +3933,49 @@ function showCalendar(only) {
         add(k, e);
       }
     }
+    const aw = calState.away;
     const first = `${calState.y}-${String(calState.m + 1).padStart(2, '0')}-01`;
     $('#calmonth').textContent = longDate(first, { month: 'long', year: 'numeric' });
     $('#calgrid').innerHTML = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<div class="cal-dow">${d}</div>`).join('')
       + monthGrid(calState.y, calState.m).flat().map((d) => {
         if (!d) return '<div class="cal-day empty"></div>';
         const kinds = [...new Set((byDay.get(d) || []).map((e) => e.kind))];
-        return `<button class="cal-day${d === now ? ' today' : ''}${d === calState.day ? ' sel' : ''}${d < now ? ' past' : ''}" data-act="day" data-d="${d}" aria-label="${esc(longDate(d))}${kinds.length ? `: ${kinds.map((k) => KIND_LABEL[k]).join(', ')}` : ''}">
+        const inRange = aw?.from && d >= aw.from && d <= aw.to;
+        const cls = `${d === now ? ' today' : ''}${!aw && d === calState.day ? ' sel' : ''}${d < now ? ' past' : ''}${inRange ? ' in-range' : ''}${inRange && d === aw.from ? ' r-start' : ''}${inRange && d === aw.to ? ' r-end' : ''}`;
+        return `<button class="cal-day${cls}" data-act="day" data-d="${d}"${aw && d < now ? ' disabled' : ''} aria-pressed="${!!inRange}" aria-label="${esc(longDate(d))}${kinds.length ? `: ${kinds.map((k) => KIND_LABEL[k]).join(', ')}` : ''}">
           <span>${+d.slice(8)}</span><span class="cal-dots">${kinds.map((k) => `<i class="cal-dot ${k}"></i>`).join('')}</span></button>`;
       }).join('');
     const day = calState.day;
+    // Al tocar un día (de hoy en adelante): marcar ausencia o proponer ensayo.
+    const acts = $('#calacts');
+    const canAway = awayGroups().length > 0;
+    const canPropose = shown.some((g) => canEditIn(g.id));
+    acts.hidden = !!aw || !day || day < now || (!canAway && !canPropose);
+    acts.innerHTML = acts.hidden ? '' : `${canAway ? `<button class="btn" data-act="markaway">${ICON.calendar}<span>Marcar ausencia</span></button>` : ''}
+      ${canPropose ? `<button class="btn primary" data-act="propose">${ICON.plus}<span>Proponer ensayo</span></button>` : ''}`;
     const list = day ? byDay.get(day) || [] : events.filter((e) => e.date >= now).slice(0, 30);
     $('#calhead').textContent = day ? longDate(day) : 'Próximamente';
     const multi = shown.length > 1;
     $('#list').innerHTML = list.length
       ? (day ? list.map((e) => eventItem(e, multi)) : list.map((e, i) => `${i === 0 || list[i - 1].date !== e.date ? `<li class="ev-date">${esc(longDate(e.date))}</li>` : ''}${eventItem(e, multi)}`)).join('')
-      : `<li class="empty">${day ? 'Nada este día.' : 'No hay nada programado.'}</li>`;
-    app.querySelector('[data-act=propose]').hidden = !shown.some((g) => canEditIn(g.id));
+      : `<li class="empty">${day ? 'Nada este día.' : 'No hay nada programado.'}${!day && (canAway || canPropose) ? '<br>Toca un día para marcar una ausencia o proponer un ensayo.' : ''}</li>`;
+    app.querySelector('.fab[data-act=propose]').hidden = !!aw || !!day || !canPropose;
+    // La barra de la ausencia no se rehace mientras se escribe en ella.
+    if (!$('#awaybar').contains(document.activeElement)) drawBar();
   };
   draw();
   refreshView = draw;
 
+  app.oninput = (e) => {
+    if (e.target.name === 'awaynote' && calState.away) calState.away.note = e.target.value;
+  };
+  app.onchange = (e) => {
+    if (e.target.name === 'awaywho' && calState.away) { calState.away.who = e.target.value; drawBar(); }
+  };
   app.onclick = async (e) => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
+    const aw = calState.away;
     switch (b.dataset.act) {
       case 'prev': case 'next': {
         const t = calState.y * 12 + calState.m + (b.dataset.act === 'next' ? 1 : -1);
@@ -3917,10 +3983,50 @@ function showCalendar(only) {
         draw();
         break;
       }
-      case 'day':
-        calState.day = calState.day === b.dataset.d ? null : b.dataset.d;
+      case 'day': {
+        const d = b.dataset.d;
+        if (aw) {
+          // Primer toque: el primer día; luego, el último (o un día antes pasa a ser el primero).
+          if (d < now) break;
+          if (!aw.from || d < aw.from) { aw.to = aw.from && d < aw.from ? aw.to : d; aw.from = d; } else aw.to = d;
+          draw(); drawBar();
+          break;
+        }
+        calState.day = calState.day === d ? null : d;
         draw();
         break;
+      }
+      case 'markaway':
+        calState.away = { from: calState.day, to: calState.day, gids: null, who: null, note: '' };
+        draw(); drawBar();
+        break;
+      case 'awayg':
+        if (aw.gids.has(b.dataset.id)) aw.gids.delete(b.dataset.id); else aw.gids.add(b.dataset.id);
+        drawBar();
+        break;
+      case 'awaycancel':
+        calState.away = null;
+        draw(); drawBar();
+        break;
+      case 'awaysave': {
+        if (!aw?.from) break;
+        const sel = awayGroups().filter((g) => aw.gids.has(g.id));
+        const a = { id: uid(), from: aw.from, to: aw.to, note: aw.note.trim() };
+        const who = [];
+        calState.away = null;
+        calState.day = null;
+        for (const g of sel) {
+          const m = awayMember(g, aw);
+          if (!m) continue;
+          const cur = awayOf(g.id).get(voterKey(m)) || [];
+          // Las ya pasadas se quitan al guardar: no hace falta guardarlas.
+          await saveAway(g.id, m, [...cur.filter((x) => x.to >= todayStr()), a]);
+          who.push(m);
+        }
+        draw(); drawBar();
+        if (who.length) toast(`Marcado: ${who[0] === myMember(sel[0]) ? 'no estás' : `${who[0].name} no está`} ${a.from === a.to ? `el ${longDate(a.from)}` : rangeText(a)}${sel.length > 1 ? ` (en ${sel.length} grupos)` : ''}`);
+        break;
+      }
       case 'filter': {
         if (only) { only = null; }
         const all = state.groups.filter((g) => g.shared || state.gigs.some((x) => x.groupId === g.id && x.date)).map((g) => g.id);
@@ -3933,10 +4039,7 @@ function showCalendar(only) {
         break;
       }
       case 'propose': {
-        const all = state.groups.filter((g) => g.shared && canEditIn(g.id));
-        const hidden = new Set(only ? all.filter((g) => g.id !== only).map((g) => g.id) : state.settings.calHidden || []);
-        const pick = all.filter((g) => !hidden.has(g.id));
-        const r = await rehearsalDialog(null, { groups: pick.length ? pick : all, date: calState.day && calState.day >= todayStr() ? calState.day : '' });
+        const r = await rehearsalDialog(null, { groups: proposeGroups(), date: calState.day && calState.day >= todayStr() ? calState.day : '' });
         if (r) go(rehearsalHref(r));
         break;
       }
@@ -4085,42 +4188,6 @@ async function saveAway(gid, member, list) {
   } catch (e) {
     toast(e?.code === 'permission-denied' ? 'No puedes marcar ausencias por esa persona.' : `No se pudo guardar: ${e?.message || e}`);
   }
-}
-
-/** «No estoy»: de qué día a qué día, con una nota opcional. who: integrantes por los que puedo marcarla. */
-function awayDialog(group, who) {
-  return new Promise((resolve) => {
-    const dlg = document.createElement('dialog');
-    dlg.className = 'confirm form-dlg';
-    const today = todayStr();
-    dlg.innerHTML = `
-      <form method="dialog">
-        <h2>Marcar que no estoy</h2>
-        <p class="muted small">Así se sabe con antelación al proponer ensayos: esos días cuentas como «no puedo» si no respondes otra cosa.</p>
-        ${who.length > 1 ? `<label class="form-field"><span>Quién</span><select name="who">${who.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}${m.id === meId(group) ? ' (yo)' : ''}</option>`).join('')}</select></label>` : ''}
-        <div class="form-row">
-          <label class="form-field"><span>Desde</span><input type="date" name="from" value="${today}" min="${today}" required></label>
-          <label class="form-field"><span>Hasta</span><input type="date" name="to" value="${today}" min="${today}" required></label>
-        </div>
-        <label class="form-field"><span>Motivo</span><input name="note" maxlength="120" placeholder="Opcional (p. ej., una boda)" autocomplete="off"></label>
-        <div class="confirm-actions">
-          <button class="btn" type="button" data-r="cancel">Cancelar</button>
-          <button class="btn primary" type="submit">Guardar</button>
-        </div>
-      </form>`;
-    document.body.append(dlg);
-    const f = dlg.querySelector('form');
-    // «Hasta» no puede ser antes que «Desde».
-    f.elements.from.addEventListener('change', () => { f.elements.to.min = f.elements.from.value; if (f.elements.to.value < f.elements.from.value) f.elements.to.value = f.elements.from.value; });
-    let result = null;
-    f.addEventListener('submit', () => {
-      const m = who.find((x) => x.id === (f.elements.who?.value || who[0].id));
-      result = { m, a: { id: uid(), from: f.elements.from.value, to: f.elements.to.value || f.elements.from.value, note: f.elements.note.value.trim() } };
-    });
-    dlg.addEventListener('click', (e) => { if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close(); });
-    dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
-    dlg.showModal();
-  });
 }
 
 /** Mi respuesta (o la de alguien sin correo, si edito) a una opción de un ensayo. */
@@ -6383,7 +6450,7 @@ function renderRoute() {
     if (!gig) return go('#/gigs');
     showContinuous(gigSeq(gig), Number(sid) || 1);
   } else if (view === 'gig' && id) showGig(id);
-  else if (view === 'calendar') showCalendar(id || null);
+  else if (view === 'calendar' || view === 'agenda') showCalendar(id || null);
   else if (view === 'session' && id) showSession(normCode(id));
   else if (view === 'rehearsal' && id) showRehearsal(id);
   else if (view === 'edit' && id && sub === 'gig') {
@@ -6420,7 +6487,7 @@ function renderRoute() {
   else if (view === 'admin') showAdmin();
   else if (view === 'group' && id) showGroup(id);
   else if (view === 'settings') showSettings();
-  else showHome(view === 'gigs' || view === 'agenda' ? 'agenda' : ['books', 'groups'].includes(view) ? view : 'songs');
+  else showHome(view === 'gigs' ? 'agenda' : ['books', 'groups'].includes(view) ? view : 'songs');
   window.scrollTo(0, 0);
 }
 

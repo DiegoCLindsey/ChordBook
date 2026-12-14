@@ -15,8 +15,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 - **Ajustes** (`#/settings`) reúne lo que antes estaba repartido en menús: cuenta y nube,
   administración, tema (automático / día / noche), notación, sostenidos y bemoles, tamaño de
   letra, interfaz grande, unirse a una sesión, afinador, importar, exportar e instalar la app.
-- **Agenda**: los bolos y los ensayos de los grupos juntos, por fecha (próximos, sin fecha y
-  «Ver anteriores»). «Mes» abre el calendario; «Nuevo» crea un bolo o propone un ensayo.
+- **Agenda**: abre en el **mes** (el calendario). «Lista» muestra los bolos y los ensayos de los
+  grupos juntos, por fecha (próximos, sin fecha y «Ver anteriores»), y «Nuevo» crea un bolo o
+  propone un ensayo; «Mes» vuelve al calendario.
 - **Cancioneros y bolos** muestran arriba **Empezar** y **Sesión**; el menú ⋮ queda para lo
   menos frecuente (renombrar, grupo, pasillos, afinador, eliminar…).
 - **Panel Aa** en el pie del visor, del modo continuo y de la sesión: notación, alteraciones,
@@ -292,8 +293,9 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   acceso; si es admin del grupo, se crea una solicitud que aparece en «Administración».
 - Los cambios llegan a los demás al momento mientras tienen la app abierta. Sin conexión
   se ve la última copia; al desconectar la cuenta, los grupos online se quitan del dispositivo.
-- **Calendario** (Agenda → «Mes», o «Agenda del grupo» en un grupo): cuadrícula del mes con los bolos (ahora con hora opcional) y los ensayos, y debajo lo
+- **Calendario** (la pestaña Agenda, o «Agenda del grupo» en un grupo): cuadrícula del mes con los bolos (ahora con hora opcional) y los ensayos, y debajo lo
   próximo o lo del día que se toque. Se filtra por grupo (se recuerda en el dispositivo).
+  Al tocar un día (de hoy en adelante) salen **«Marcar ausencia»** y **«Proponer ensayo»**.
 - **Ensayos**: quien puede editar propone uno con **varias opciones** de día y hora (más
   lugar, duración, repertorio y nota). Cada integrante marca en cada opción «Puedo» o «No
   puedo» (aunque solo pueda ver); por los que no tienen correo responde quien edita.
@@ -304,8 +306,12 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   - **Cerrar a mano**: quien edita puede cerrar cualquier opción aunque no puedan todos («Cerrar
     aquí (pueden 2 de 3)»). Sale confirmado en la agenda y el aviso dice quién no puede o no ha
     respondido. «Reabrir» vuelve a esperar respuestas.
-  - **Ausencias**: en la página del grupo, «Marcar que no estoy» (de qué día a qué día y el
-    motivo, p. ej. una boda). Cada uno marca las suyas; quien edita, también las de los demás.
+  - **Ausencias**: en el calendario, toca un día → «Marcar ausencia». Ese es el primer día; si
+    son varios (vacaciones), toca el último. Abajo se elige a qué **grupos** afecta (por defecto,
+    a todos en los que estás: un bolo con un grupo puede ser una ausencia para el otro) y el
+    motivo (p. ej. una boda). Cada uno marca las suyas; con un solo grupo elegido, quien edita
+    también las de los demás. En la página del grupo se ven y se quitan (y su botón lleva al
+    calendario).
     Salen en el calendario (en gris, todos los días que duran) y en la agenda; al proponer un
     ensayo se avisa de quién no está en esas fechas, y en el ensayo cuentan como «no puede»
     mientras no respondan otra cosa. Van con las respuestas (sin reglas nuevas).
