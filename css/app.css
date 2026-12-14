@@ -1296,3 +1296,27 @@ dialog.confirm::backdrop, dialog.picker::backdrop { backdrop-filter: blur(2px); 
 body:has(#voicedock:not([hidden])) .controls { display: none; }
 body:has(#voicedock:not([hidden])) .sheet { padding-bottom: calc(8rem + env(safe-area-inset-bottom)); }
 @media (min-width: 900px) { .voice-dock { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; width: min(720px, calc(100vw - 2rem)); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; } }
+
+/* Editor: vista previa (como en el visor) con las herramientas dentro */
+.ed-sheet { padding: 0.25rem 0 1rem; max-width: none; margin: 0; }
+.ed-blk, .ed-sec { position: relative; border-radius: 10px; margin: 0 -0.4rem; padding: 0.1rem 0.4rem; cursor: pointer; transition: background 0.15s; }
+.ed-sec { margin-top: 0.9rem; margin-bottom: 0.35rem; padding-top: 0.2rem; padding-bottom: 0.2rem; }
+.ed-blk:hover, .ed-sec:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+.ed-blk.sel, .ed-sec.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.ed-blk.is-hidden > .ln, .ed-blk.in-hidden > .ln { opacity: 0.35; }
+.ed-blk.is-hidden > .ln { text-decoration: line-through; text-decoration-thickness: 1px; }
+.ed-sec.is-hidden .sec-input { text-decoration: line-through; opacity: 0.55; }
+.ed-blank { min-height: 0.7em; }
+.ed-blk.sel .ed-blank { min-height: 1.4em; border: 1px dashed var(--border); border-radius: 6px; }
+.ed-sec-h { cursor: default; padding: 0.25rem 0.4rem 0.25rem 0.5rem; gap: 0.5rem; }
+.ed-sec-h .sec-input { flex: 1; min-width: 0; height: 32px; background: transparent; border: 1px solid transparent; color: inherit; font: inherit; letter-spacing: inherit; text-transform: uppercase; padding: 0 0.35rem; }
+.ed-sec-h .sec-input:hover { border-color: var(--border); }
+.ed-sec-h .sec-input:focus { border-color: var(--accent); background: var(--surface); text-transform: none; outline: none; }
+.ed-sec-h .sec-pause input { width: 4em; padding: 0.2rem 0.35rem; font-size: 0.9rem; text-transform: none; letter-spacing: 0; }
+.ed-quick { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0.15rem 0 0.1rem; padding: 0.15rem 0.55rem; border: 1px dashed var(--border); border-radius: 999px; background: var(--surface); color: var(--muted); font-size: 0.78rem; cursor: pointer; }
+.ed-quick svg { width: 14px; height: 14px; }
+.edp-tools { display: grid; gap: 0.35rem; margin: 0.4rem 0 0.3rem; padding: 0.5rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-size: 0.9rem; cursor: default; box-shadow: var(--lift); }
+.ed-t { display: flex; align-items: center; gap: 0.35rem; }
+.ed-t select { height: 34px; padding: 0 0.4rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); font-size: 0.85rem; font-weight: 650; }
+.ed-tl { font-size: 0.85rem; color: var(--muted); }
+.edp-tools > .chip-btn { justify-self: start; }

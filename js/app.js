@@ -5537,7 +5537,7 @@ function showEditor(id, from = null) {
       </div>
       <div class="tabs" role="tablist">
         <button role="tab" data-act="tab" data-tab="text" aria-selected="true">Texto</button>
-        <button role="tab" data-act="tab" data-tab="lines" aria-selected="false">Revisar líneas</button>
+        <button role="tab" data-act="tab" data-tab="lines" aria-selected="false">Vista previa</button>
       </div>
       <div class="panes" data-tab="text">
         <section class="pane pane-text">
@@ -5548,8 +5548,8 @@ function showEditor(id, from = null) {
           <div class="pane-actions"><button class="btn" data-act="convert">Convertir al formato estándar</button></div>
         </section>
         <section class="pane pane-lines">
-          <h3 class="pane-title">Revisar líneas</h3>
-          <p class="hint">Corrige el tipo de cualquier línea mal detectada, oculta lo que no quieras ver sin borrarlo e inserta secciones (se pueden plegar en el visor).</p>
+          <h3 class="pane-title">Vista previa</h3>
+          <p class="hint">Así se verá. Toca una línea para cambiar su tipo (si se detectó mal), ocultarla sin borrarla, borrarla o insertar una sección encima. El nombre de cada sección se cambia tocándolo.</p>
           <div class="rows" id="rows"></div>
         </section>
       </div>
@@ -5592,42 +5592,56 @@ function showEditor(id, from = null) {
     refresh();
   };
 
+  // Vista previa: la canción como se verá (acordes sobre la letra, secciones), con las herramientas
+  // dentro. Tocar una línea (o una pareja acordes + letra) la elige y enseña sus herramientas.
+  let sel = null; // índice de la primera línea del bloque elegido
   function renderRows() {
     const c = ctx(true);
+    const L = draft.lines;
+    if (sel != null && !L[sel]) sel = null;
     let html;
-    if (!draft.lines.length) {
+    if (!L.length) {
       html = '<p class="empty">Todavía no hay líneas.<br>Escribe o pega la canción en «Texto».</p>';
     } else {
-      let inHiddenSection = false;
-      html = draft.lines.map((l, i) => {
-        if (l.type === 'section') inHiddenSection = !!l.hidden;
-        const prev = draft.lines[i - 1];
-        const next = draft.lines[i + 1];
-        const pairTop = l.type === 'chords' && next?.type === 'lyrics';
-        const pairBot = l.type === 'lyrics' && prev?.type === 'chords';
-        const cls = ['row', `t-${l.type}`, pairTop && 'pair-top', pairBot && 'pair-bot', l.hidden && 'is-hidden',
-          inHiddenSection && l.type !== 'section' && 'in-hidden'].filter(Boolean).join(' ');
-        let body;
+      const kind = { chords: 'Acordes', lyrics: 'Letra', section: 'Sección', blank: 'En blanco' };
+      const tools = (idx) => `<div class="edp-tools">${idx.map((j) => {
+        const l = L[j];
+        const hideLabel = l.hidden ? 'Mostrar' : 'Ocultar';
+        return `<div class="ed-t" data-i="${j}">
+          ${l.type === 'blank' ? `<span class="ed-tl">${kind.blank}</span>` : `<select data-act="type" aria-label="Tipo de línea">${Object.entries(TYPE_LABELS).map(([v, t]) => `<option value="${v}"${v === l.type ? ' selected' : ''}>${t}</option>`).join('')}</select>`}
+          <span class="spacer"></span>
+          ${l.type === 'blank' ? '' : `<button class="chip-btn" data-act="hide" aria-pressed="${!!l.hidden}">${l.hidden ? ICON.eyeOff : ICON.eye}<span>${hideLabel}</span></button>`}
+          <button class="icon-btn sm" data-act="del" aria-label="Borrar línea" title="Borrar línea">${ICON.trash}</button></div>`;
+      }).join('')}
+        <button class="chip-btn" data-act="addsec" data-i="${idx[0]}">${ICON.section}<span>Insertar sección encima</span></button></div>`;
+      // Tocar lo oculto lo vuelve a mostrar sin tener que elegirlo antes.
+      const quick = (idx) => idx.filter((j) => L[j].hidden).map((j) => `<button class="ed-quick" data-act="hide" data-i="${j}" aria-pressed="true" title="Mostrar">${ICON.eyeOff}<span>${kind[L[j].type]} oculta</span></button>`).join('');
+      let inHidden = false;
+      let out = '';
+      for (let i = 0; i < L.length; i++) {
+        const l = L[i];
         if (l.type === 'section') {
-          body = `<div class="sec-edit"><input class="sec-input" data-act="label" value="${esc(l.label)}" aria-label="Nombre de la sección">
-            <label class="sec-pause" title="Instrumental: cuánto se para el teleprompter en esta sección (vacío: no se para)">${ICON.pause}<input data-act="pause" value="${l.pause ? formatDuration(l.pause) : ''}" placeholder="m:ss" inputmode="numeric" aria-label="Pausa de instrumental (m:ss)"></label></div>`;
+          inHidden = !!l.hidden;
+          out += `<div class="ed-sec${l.hidden ? ' is-hidden' : ''}${sel === i ? ' sel' : ''}" data-b="${i}">
+            <div class="sec-head"><div class="sec-h ed-sec-h">
+              <input class="sec-input" data-act="label" data-i="${i}" value="${esc(l.label)}" aria-label="Nombre de la sección">
+              <label class="sec-pause" title="Instrumental: cuánto se para el teleprompter en esta sección (vacío: no se para)">${ICON.pause}<input data-act="pause" data-i="${i}" value="${l.pause ? formatDuration(l.pause) : ''}" placeholder="m:ss" inputmode="numeric" aria-label="Pausa de instrumental (m:ss)"></label></div>
+              <button class="icon-btn sm" data-act="hide" data-i="${i}" aria-pressed="${!!l.hidden}" aria-label="${l.hidden ? 'Mostrar sección' : 'Ocultar sección'}" title="${l.hidden ? 'Mostrar sección' : 'Ocultar sección'}">${l.hidden ? ICON.eyeOff : ICON.eye}</button>
+              <button class="icon-btn sm" data-act="del" data-i="${i}" aria-label="Quitar la sección (las líneas se quedan)" title="Quitar la sección">${ICON.trash}</button></div>
+            ${sel === i ? tools([i]) : ''}</div>`;
+          continue;
         }
-        else if (l.type === 'chords') body = pairLine(l.items, null, c) || '<span class="muted">(sin acordes)</span>';
-        else if (l.type === 'lyrics') body = lyricLine(l.text);
-        else body = '<span class="muted small">Línea en blanco</span>';
-        const select = l.type === 'blank' ? '' :
-          `<select data-act="type" aria-label="Tipo de línea">${Object.entries(TYPE_LABELS)
-            .map(([v, t]) => `<option value="${v}"${v === l.type ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-        const hideLabel = l.hidden ? 'Mostrar' : (l.type === 'section' ? 'Ocultar sección' : 'Ocultar');
-        return `<div class="${cls}" data-i="${i}">
-          <div class="row-head">${select}${pairTop ? '<span class="tag">sobre la letra ↓</span>' : ''}${l.hidden ? '<span class="tag">oculta</span>' : ''}
-            <span class="spacer"></span>
-            <button class="icon-btn sm" data-act="addsec" aria-label="Insertar sección encima" title="Insertar sección encima">${ICON.section}</button>
-            <button class="icon-btn sm" data-act="hide" aria-pressed="${!!l.hidden}" aria-label="${hideLabel}" title="${hideLabel}">${l.hidden ? ICON.eyeOff : ICON.eye}</button>
-            <button class="icon-btn sm" data-act="del" aria-label="Borrar línea" title="Borrar línea">${ICON.trash}</button>
-          </div>
-          <div class="row-body">${body}</div></div>`;
-      }).join('');
+        const n = L[i + 1];
+        const pair = l.type === 'chords' && n?.type === 'lyrics' && !l.hidden && !n.hidden;
+        const idx = pair ? [i, i + 1] : [i];
+        const body = pair ? pairLine(l.items, n.text, c)
+          : l.type === 'chords' ? pairLine(l.items, null, c) || '<div class="ln muted small">(sin acordes)</div>'
+          : l.type === 'lyrics' ? lyricLine(l.text)
+          : '<div class="ln ed-blank"></div>';
+        out += `<div class="ed-blk${l.hidden ? ' is-hidden' : ''}${inHidden ? ' in-hidden' : ''}${sel === i ? ' sel' : ''}" data-b="${i}">${body}${quick(idx)}${sel === i ? tools(idx) : ''}</div>`;
+        if (pair) i++;
+      }
+      html = `<div class="sheet ed-sheet" style="--fs:${Math.min(state.settings.fontSize, 22)}px">${out}</div>`;
     }
     if (html !== lastRows) rows.innerHTML = lastRows = html;
   }
@@ -5668,7 +5682,7 @@ function showEditor(id, from = null) {
 
   app.onchange = (e) => {
     const t = e.target;
-    const row = t.closest('.row');
+    const row = t.closest('#rows [data-i]');
     if (!row) return;
     const i = Number(row.dataset.i);
     if (t.dataset.act === 'type') {
@@ -5693,8 +5707,14 @@ function showEditor(id, from = null) {
 
   app.onclick = (e) => {
     const b = e.target.closest('[data-act]');
-    if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
-    const row = b.closest('.row');
+    if (b && (b.tagName === 'SELECT' || b.tagName === 'INPUT')) return;
+    if (!b) {
+      // Vista previa: tocar una línea la elige (y otra vez, la suelta).
+      const blk = e.target.closest('#rows [data-b]');
+      if (blk && !e.target.closest('.edp-tools, label')) { const k = Number(blk.dataset.b); sel = sel === k ? null : k; renderRows(); }
+      return;
+    }
+    const row = b.closest('#rows [data-i]');
     const i = row ? Number(row.dataset.i) : -1;
     switch (b.dataset.act) {
       case 'cancel':
@@ -5765,10 +5785,11 @@ function showEditor(id, from = null) {
       case 'hide': draft.lines[i].hidden = !draft.lines[i].hidden; refresh(); break;
       case 'addsec':
         draft.lines.splice(i, 0, { type: 'section', label: 'Sección', hidden: false });
+        sel = null;
         refresh();
-        rows.querySelector(`.row[data-i="${i}"] .sec-input`)?.select();
+        rows.querySelector(`.sec-input[data-i="${i}"]`)?.select();
         break;
-      case 'del': draft.lines.splice(i, 1); refresh(); break;
+      case 'del': draft.lines.splice(i, 1); sel = null; refresh(); break;
     }
   };
 

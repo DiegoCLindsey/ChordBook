@@ -59,7 +59,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   solo pausa: no pliega secciones ni abre nada. Parado, tocar la letra sigue y las cabeceras
   pliegan como siempre.
 - **Instrumentales**: una sección puede llevar cuánto dura (`[Solo (0:20)]`, `Instrumental (20s):`
-  o, en «Revisar líneas», el campo ⏸ de la sección). En el visor se ve con su duración; en el
+  o, en «Vista previa», el campo ⏸ de la cabecera de la sección). En el visor se ve con su duración; en el
   modo continuo, al llegar su cabecera a la altura de lectura la hoja se para ese tiempo
   (ajustado por el ritmo) con cuenta atrás, y luego sigue. Pausar conserva lo que queda; mover
   la hoja con el dedo deja de esperar. La duración estimada de la canción la incluye. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
@@ -85,8 +85,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   no se apaga mientras se muestra una canción.
 - **Editor**: pega la canción en texto plano (acordes encima de la letra) o en ChordPro.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
-  estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
-  secciones enteras sin borrarlas y se insertan secciones.
+  estándar. «Vista previa» enseña la canción como se verá (acordes sobre la letra, secciones)
+  con las herramientas dentro: tocar una línea deja cambiar su tipo, ocultarla sin borrarla,
+  borrarla o insertar una sección encima; el nombre y la pausa de cada sección se cambian en
+  su cabecera, y lo oculto se ve atenuado con un botón para volver a mostrarlo.
 - **Grupos**: pestaña «Grupos» de la portada. Cada grupo configura sus **instrumentos y
   voces** (los nuevos empiezan con Guitarra, Bajo, Batería y Voz; se añaden, renombran o quitan
   tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en `D/F♯`,
