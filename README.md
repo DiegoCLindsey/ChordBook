@@ -350,6 +350,9 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   se ve la última copia; al desconectar la cuenta, los grupos online se quitan del dispositivo.
 - **Calendario** (la pestaña Agenda, o «Agenda del grupo» en un grupo): cuadrícula del mes con los bolos (ahora con hora opcional) y los ensayos, y debajo lo
   próximo o lo del día que se toque. Se filtra por grupo (se recuerda en el dispositivo).
+  Los días se realzan: un **bolo** llena el día de color, un **ensayo** lo bordea en verde (una
+  propuesta, en amarillo discontinuo) y una **ausencia** raya el fondo en rosa. Al marcar una
+  ausencia, el tramo que eliges va en rojo.
   Al tocar un día (de hoy en adelante) salen **«Marcar ausencia»** y **«Proponer ensayo»**.
 - **Ensayos**: quien puede editar propone uno con **varias opciones** de día y hora (más
   lugar, duración, repertorio y nota). Cada integrante marca en cada opción «Puedo» o «No
@@ -367,7 +370,7 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
     motivo (p. ej. una boda). Cada uno marca las suyas; con un solo grupo elegido, quien edita
     también las de los demás. En la página del grupo, «Editar mis ausencias» las lista (las de
     todos; quitas las tuyas, o todas si editas) y lleva al calendario para marcar otra.
-    Salen en el calendario (en gris, todos los días que duran) y en la agenda; al proponer un
+    Salen en el calendario (el día rayado en rosa, todos los días que dura) y en la agenda; al proponer un
     ensayo se avisa de quién no está en esas fechas, y en el ensayo cuentan como «no puede»
     mientras no respondan otra cosa. Van con las respuestas (sin reglas nuevas).
   - **Disponibilidad por integrante**: una tabla con cada convocado y cada opción (✓, ✗ o sin

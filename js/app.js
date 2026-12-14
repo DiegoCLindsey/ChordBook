@@ -4210,7 +4210,7 @@ function showCalendar(only) {
         <button class="icon-btn" data-act="next" aria-label="Mes siguiente">${ICON.next}</button>
       </div>
       <div class="cal-grid" id="calgrid"></div>
-      <div class="cal-legend"><span><i class="cal-dot gig"></i>Bolo</span><span><i class="cal-dot ok"></i>Ensayo</span><span><i class="cal-dot tent"></i>Propuesta</span><span><i class="cal-dot away"></i>Ausencia</span></div>
+      <div class="cal-legend">${['gig', 'ok', 'tent', 'away'].map((k) => `<span><i class="cal-sw ${k}"></i>${KIND_LABEL[k]}</span>`).join('')}</div>
       <div class="cal-actions" id="calacts" hidden></div>
       ${addCard('propose', 'Proponer ensayo', ' hidden')}
       <h3 class="list-head" id="calhead"></h3>
@@ -4289,9 +4289,10 @@ function showCalendar(only) {
         if (!d) return '<div class="cal-day empty"></div>';
         const kinds = [...new Set((byDay.get(d) || []).map((e) => e.kind))];
         const inRange = aw?.from && d >= aw.from && d <= aw.to;
-        const cls = `${d === now ? ' today' : ''}${!aw && d === calState.day ? ' sel' : ''}${d < now ? ' past' : ''}${inRange ? ' in-range' : ''}${inRange && d === aw.from ? ' r-start' : ''}${inRange && d === aw.to ? ' r-end' : ''}`;
+        // Realces: el bolo llena el día, el ensayo (o la propuesta) lo bordea y la ausencia raya el fondo.
+        const cls = `${kinds.map((k) => ` has-${k}`).join('')}${d === now ? ' today' : ''}${!aw && d === calState.day ? ' sel' : ''}${d < now ? ' past' : ''}${inRange ? ' in-range' : ''}${inRange && d === aw.from ? ' r-start' : ''}${inRange && d === aw.to ? ' r-end' : ''}`;
         return `<button class="cal-day${cls}" data-act="day" data-d="${d}"${aw && d < now ? ' disabled' : ''} aria-pressed="${!!inRange}" aria-label="${esc(longDate(d))}${kinds.length ? `: ${kinds.map((k) => KIND_LABEL[k]).join(', ')}` : ''}">
-          <span>${+d.slice(8)}</span><span class="cal-dots">${kinds.map((k) => `<i class="cal-dot ${k}"></i>`).join('')}</span></button>`;
+          <span class="cal-n">${+d.slice(8)}</span></button>`;
       }).join('');
     const day = calState.day;
     // Al tocar un día (de hoy en adelante): marcar ausencia o proponer ensayo.

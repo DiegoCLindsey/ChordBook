@@ -1107,6 +1107,8 @@ body.study-dock .spm-list { max-height: calc(28vh / var(--k, 1)); }
 /* ---------- Calendario y ensayos ---------- */
 :root { --ev-ok: #22994a; --ev-tent: #d99a00; }
 [data-theme='dark'] { --ev-ok: #4cd07a; --ev-tent: #ffc23d; }
+:root { --ev-away: #d0409f; }
+[data-theme='dark'] { --ev-away: #ff8ad8; }
 .cal-link { margin: 0 0 0.6rem; }
 .cal-link .chip-btn svg { width: 18px; height: 18px; }
 .cal-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0.4rem; }
@@ -1125,11 +1127,34 @@ body.study-dock .spm-list { max-height: calc(28vh / var(--k, 1)); }
 .cal-day.past { opacity: 0.6; }
 .cal-day.today { border: 2px solid var(--accent); font-weight: 800; }
 .cal-day.sel { background: color-mix(in srgb, var(--accent) 20%, var(--surface)); }
-.cal-dots { display: flex; gap: 3px; margin-top: auto; min-height: 8px; }
-.cal-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
-.cal-dot.gig { background: var(--accent); }
-.cal-dot.ok { background: var(--ev-ok); }
-.cal-dot.tent { border: 2px solid var(--ev-tent); width: 6px; height: 6px; }
+/* Realces de cada día. Van en ::before (relleno, rayas, rojo al marcar) y ::after (borde), así no
+   les afecta el fondo de cristal del botón. */
+.cal-day { position: relative; isolation: isolate; justify-content: center; }
+.cal-day::before, .cal-day::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; z-index: -1; }
+.cal-day::after { z-index: 1; }
+.cal-n { position: relative; }
+.cal-day.has-gig::before { background: var(--accent); }
+.cal-day.has-gig { color: var(--accent-ink); font-weight: 700; }
+.cal-day.has-away::before {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ev-away) 38%, transparent) 0 5px, transparent 5px 10px);
+}
+.cal-day.has-gig.has-away::before {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ev-away) 55%, transparent) 0 5px, transparent 5px 10px), var(--accent);
+}
+.cal-day.has-tent::after { border: 2px dashed var(--ev-tent); }
+.cal-day.has-ok::after { border: 2px solid var(--ev-ok); }
+.cal-day.sel.has-gig, .cal-day.sel.has-away { outline: 2px solid var(--text); outline-offset: 1px; }
+/* Marcando una ausencia: el tramo elegido en rojo, por encima de todo. */
+.cal-day.in-range::before { background: color-mix(in srgb, var(--danger, #d33) 22%, var(--surface)); }
+.cal-day.in-range::after { border: 1px solid color-mix(in srgb, var(--danger, #d33) 60%, transparent); }
+.cal-day.r-start::before, .cal-day.r-end::before { background: color-mix(in srgb, var(--danger, #d33) 40%, var(--surface)); }
+.cal-day.r-start::after, .cal-day.r-end::after { border: 2px solid var(--danger, #d33); }
+.cal-day.in-range { color: var(--text); }
+.cal-sw { display: inline-block; width: 16px; height: 12px; border-radius: 4px; box-sizing: border-box; }
+.cal-sw.gig { background: var(--accent); }
+.cal-sw.ok { border: 2px solid var(--ev-ok); }
+.cal-sw.tent { border: 2px dashed var(--ev-tent); }
+.cal-sw.away { border: 1px solid var(--border); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--ev-away) 55%, transparent) 0 3px, transparent 3px 6px); }
 .cal-legend { display: flex; gap: 1rem; justify-content: center; margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--muted); }
 .cal-legend span { display: inline-flex; align-items: center; gap: 0.35rem; }
 .songs .ev-date { font-weight: 700; font-size: 0.85rem; color: var(--muted); margin: 0.5rem 0 -0.1rem; }
@@ -1374,9 +1399,9 @@ dialog.confirm::backdrop, dialog.picker::backdrop { backdrop-filter: blur(2px); 
 .av-sum { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Ausencias marcadas con antelación */
-.cal-dot.away { background: var(--muted); }
-.ev-away .ev-kind { color: var(--muted); }
-.av-away { color: var(--muted); font-weight: 700; }
+.songs .ev-away { border-left-color: var(--ev-away); }
+.ev-away .ev-kind { color: var(--ev-away); }
+.av-away { color: var(--ev-away); font-weight: 700; }
 .away-item { align-items: center; }
 .away-list + .chip-btn { margin: 0.2rem 0 1rem; }
 .reh-warn { margin: 0.4rem 0 0.6rem; padding: 0.5rem 0.7rem; border-radius: 10px; background: color-mix(in srgb, var(--ev-tent) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--ev-tent) 60%, transparent); font-size: 0.88rem; }
