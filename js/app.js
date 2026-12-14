@@ -11,7 +11,7 @@ import { openTuner as tunerDialog } from './tuner.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
-import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE } from './calendar.js';
+import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE, AWAY_RID, awayRanges, awayOn } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
@@ -338,6 +338,14 @@ const aaMenu = () => `<details class="menu aa-menu">
         <button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button></div></div>
       <div class="aa-row"><span>Día / noche</span>${themeBtn()}</div>
     </div></details>`;
+// Las notas de los formularios crecen con lo que se escribe (donde el navegador no lo hace solo).
+const fitsItself = CSS.supports?.('field-sizing', 'content');
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (fitsItself || !(t instanceof HTMLTextAreaElement) || !t.closest('.form-dlg, .form-field')) return;
+  t.style.height = 'auto';
+  t.style.height = `${t.scrollHeight + 2}px`;
+});
 // Los paneles «Aa» (y otros menús desplegables) se cierran al tocar fuera.
 document.addEventListener('click', (e) => {
   // composedPath: el botón tocado puede cambiar de contenido (día/noche) y dejar de estar en el panel.
@@ -3015,6 +3023,11 @@ function showGroup(id) {
     <main class="library">
       <p class="hint online-hint" id="online-hint" hidden></p>
       <p class="cal-link" id="cal-link" hidden><a class="btn" href="#/calendar/${encodeURIComponent(group.id)}">${ICON.calendar}<span>Agenda del grupo: bolos y ensayos</span></a></p>
+      <section id="away-sec" hidden>
+        <h3 class="list-head">Ausencias</h3>
+        <ul class="songs away-list" id="away"></ul>
+        <button class="chip-btn" data-act="away">${ICON.plus}<span>Marcar que no estoy</span></button>
+      </section>
       ${tip('group', `Cada integrante ve las canciones según sus roles: acordes, solo las notas del bajo o solo la letra. Quien canta ve subrayada su voz de cada canción (Voz 1, Voz 2…; la principal, toda la letra): la de su voz habitual, salvo que en la canción, el cancionero o el bolo se diga otra cosa (visor → «Voces» → «Quién canta»). Quien toca y canta ve sus acordes y su letra subrayada.`)}
       <h3 class="list-head">Instrumentos y voces</h3>
       <div class="role-chips role-list" id="roles"></div>
@@ -3060,6 +3073,24 @@ function showGroup(id) {
           : `<li><div class="item">${body}</div></li>`;
       }).join('')
       : '<li class="empty">Aún no hay integrantes.<br>Pulsa «Añadir integrante».</li>';
+    // Ausencias que vienen (grupos online): cada uno marca las suyas; quien edita, las de cualquiera.
+    const awaySec = $('#away-sec');
+    awaySec.hidden = !group.shared || !myEmail() || (!myMember(group) && !canEditIn(group.id));
+    if (!awaySec.hidden) {
+      const away = awayOf(group.id);
+      const today = todayStr();
+      const rows = group.members.flatMap((m) => (away.get(voterKey(m)) || []).filter((a) => a.to >= today).map((a) => ({ m, a })))
+        .sort((x, y) => (x.a.from < y.a.from ? -1 : 1));
+      const mine = myMember(group);
+      $('#away').innerHTML = rows.length
+        ? rows.map(({ m, a }) => `<li><div class="item away-item">
+            <span class="book-icon">${ICON.calendar}</span>
+            <div class="song-meta"><div class="song-title">${esc(m.name)}${m === mine ? ' <span class="badge">yo</span>' : ''}</div>
+              <div class="song-artist">${esc(rangeText(a))}${a.note ? ` · ${esc(a.note)}` : ''}</div></div>
+            ${m === mine || canEditIn(group.id) ? `<button class="icon-btn" data-act="delaway" data-m="${esc(m.id)}" data-a="${esc(a.id)}" aria-label="Quitar esta ausencia">${ICON.trash}</button>` : ''}
+          </div></li>`).join('')
+        : '<li class="empty">Nadie ha marcado que no está. Si sabes que un día no puedes (una boda, un viaje…), márcalo y se tendrá en cuenta al proponer ensayos.</li>';
+    }
     const gigs = sortGigs(state.gigs.filter((g) => g.groupId === group.id));
     $('#gigs-head').hidden = !gigs.length;
     $('#gigs').innerHTML = gigs.map(gigItem).join('');
@@ -3179,6 +3210,25 @@ function showGroup(id) {
         menu.open = false;
         createGig(group.id);
         break;
+      case 'away': {
+        const mine = myMember(group);
+        const who = canEditIn(group.id) ? [...(mine ? [mine] : []), ...group.members.filter((m) => m !== mine)] : mine ? [mine] : [];
+        if (!who.length) break;
+        const r = await awayDialog(group, who);
+        if (!r) break;
+        const cur = awayOf(group.id).get(voterKey(r.m)) || [];
+        // Las ya pasadas se quitan al guardar: no hace falta guardarlas.
+        await saveAway(group.id, r.m, [...cur.filter((a) => a.to >= todayStr()), r.a]);
+        toast(`Marcado: ${r.m.name} no está ${r.a.from === r.a.to ? `el ${longDate(r.a.from)}` : rangeText(r.a)}`);
+        break;
+      }
+      case 'delaway': {
+        const m = group.members.find((x) => x.id === b.dataset.m);
+        if (!m) break;
+        const cur = awayOf(group.id).get(voterKey(m)) || [];
+        await saveAway(group.id, m, cur.filter((a) => a.id !== b.dataset.a && a.to >= todayStr()));
+        break;
+      }
       case 'delgroup':
         menu.open = false;
         deleteGroup(group).then((ok) => ok && go('#/groups'));
@@ -3756,12 +3806,24 @@ function calendarEvents(groups, hidden = null) {
   for (const r of state.rehearsals) {
     const group = findGroup(r.groupId);
     if (!group || !ids.has(r.groupId)) continue;
-    const st = rehearsalStatus(r, group, votesOf(r));
+    const st = statusOf(r, group);
     const title = r.title || 'Ensayo';
     if (st.confirmed) {
       out.push({ date: st.confirmed.date, time: st.confirmed.time, kind: 'ok', title, sub: [`hasta ${endTime(st.confirmed.time, r.duration)}`, r.place].filter(Boolean).join(' · '), href: rehearsalHref(r), group });
     } else {
       for (const o of st.options) out.push({ date: o.date, time: o.time, kind: 'tent', title: `${title} (propuesta)`, sub: `${o.yes.length} de ${st.people.length} pueden${o.no.length ? ` · ${o.no.length} no` : ''}`, href: rehearsalHref(r), group });
+    }
+  }
+  // Ausencias marcadas: una entrada por ausencia (la que dura varios días sale ya en curso desde hoy).
+  const today = todayStr();
+  for (const group of groups) {
+    if (!group.shared) continue;
+    const away = awayOf(group.id);
+    for (const m of group.members) {
+      for (const a of away.get(voterKey(m)) || []) {
+        out.push({ date: a.from < today && a.to >= today ? today : a.from, from: a.from, to: a.to, time: '', kind: 'away', title: `${m.name} no está`,
+          sub: [a.from !== a.to ? rangeText(a) : '', a.note].filter(Boolean).join(' · '), href: groupHref(group), group });
+      }
     }
   }
   return out.sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
@@ -3773,7 +3835,7 @@ const rehearsalEvents = () => {
   online.forEach((g) => watchVotes(g.id));
   return calendarEvents(online).filter((e) => e.kind !== 'gig');
 };
-const KIND_LABEL = { gig: 'Bolo', ok: 'Ensayo', tent: 'Propuesta' };
+const KIND_LABEL = { gig: 'Bolo', ok: 'Ensayo', tent: 'Propuesta', away: 'Ausencia' };
 const eventItem = (e, showGroup) => `<li><a class="item ev ev-${e.kind}" href="${e.href}">
     <span class="ev-time">${e.time ? esc(e.time) : '—'}</span>
     <div class="song-meta"><div class="song-title"><span class="ev-kind">${KIND_LABEL[e.kind]}</span> ${esc(e.title)}</div>
@@ -3798,7 +3860,7 @@ function showCalendar(only) {
         <button class="icon-btn" data-act="next" aria-label="Mes siguiente">${ICON.next}</button>
       </div>
       <div class="cal-grid" id="calgrid"></div>
-      <div class="cal-legend"><span><i class="cal-dot gig"></i>Bolo</span><span><i class="cal-dot ok"></i>Ensayo</span><span><i class="cal-dot tent"></i>Propuesta</span></div>
+      <div class="cal-legend"><span><i class="cal-dot gig"></i>Bolo</span><span><i class="cal-dot ok"></i>Ensayo</span><span><i class="cal-dot tent"></i>Propuesta</span><span><i class="cal-dot away"></i>Ausencia</span></div>
       <h3 class="list-head" id="calhead"></h3>
       <ul class="songs" id="list"></ul>
     </main>
@@ -3813,7 +3875,17 @@ function showCalendar(only) {
     $('#calfilter').innerHTML = all.length > 1 ? all.map((g) => `<button class="chip-btn" data-act="filter" data-id="${esc(g.id)}" aria-pressed="${!hidden.has(g.id)}">${esc(g.name)}</button>`).join('') : '';
     const events = calendarEvents(shown.filter((g) => g.shared), only ? new Set([...hidden, '']) : hidden);
     const byDay = new Map();
-    for (const e of events) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
+    const add = (d, e) => byDay.set(d, [...(byDay.get(d) || []), e]);
+    for (const e of events) {
+      if (e.kind !== 'away') { add(e.date, e); continue; }
+      // Una ausencia sale en cada día que dura (hasta dos meses).
+      const d = new Date(`${e.from}T12:00:00Z`);
+      for (let i = 0; i < 62; i++, d.setUTCDate(d.getUTCDate() + 1)) {
+        const k = d.toISOString().slice(0, 10);
+        if (k > e.to) break;
+        add(k, e);
+      }
+    }
     const first = `${calState.y}-${String(calState.m + 1).padStart(2, '0')}-01`;
     $('#calmonth').textContent = longDate(first, { month: 'long', year: 'numeric' });
     $('#calgrid').innerHTML = ['L', 'M', 'X', 'J', 'V', 'S', 'D'].map((d) => `<div class="cal-dow">${d}</div>`).join('')
@@ -3897,6 +3969,7 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
         ${!r && groups.length > 1 ? `<label class="form-field"><span>Grupo</span><select name="group">${groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select></label>` : ''}
         <fieldset class="reh-opts"><legend>Opciones de día y hora</legend>
           <div id="optrows">${opts.map(optRow).join('')}</div>
+          <div id="awaywarn" class="reh-warn" hidden></div>
           <button type="button" class="chip-btn" data-r="addopt">${ICON.plus}<span>Añadir otra opción</span></button>
           <p class="muted small">Cada integrante marca las que puede. Se confirma la primera en la que puedan todos.</p>
         </fieldset>
@@ -3916,10 +3989,25 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
       </form>`;
     document.body.append(dlg);
     const form = dlg.querySelector('form');
+    // Quién ha marcado que no está en alguna de las fechas (de los convocados).
+    const warn = () => {
+      const g = findGroup(form.elements.group?.value || firstGid);
+      const box = dlg.querySelector('#awaywarn');
+      if (!g?.shared) { box.hidden = true; return; }
+      const ids = [...dlg.querySelectorAll('[name=who]:checked')].map((x) => x.value);
+      const dates = [...new Set([...dlg.querySelectorAll('.reh-opt-row [name=d]')].map((x) => x.value).filter((d) => DATE_RE.test(d)))].sort();
+      const lines = dates.map((d) => ({ d, who: awayPeople(g, d, ids) })).filter((x) => x.who.length);
+      box.hidden = !lines.length;
+      box.innerHTML = lines.map(({ d, who }) => `<p>${ICON.info}<span><b>${esc(shortDate(d))}</b>: no está${who.length > 1 ? 'n' : ''} ${who.map(({ m, a }) => `${esc(m.name)}${a.note ? ` (${esc(a.note)})` : ''}`).join(', ')}</span></p>`).join('');
+    };
     form.elements.group?.addEventListener('change', () => {
       form.elements.rep.innerHTML = selectHtml(form.elements.group.value);
       dlg.querySelector('#whorows').innerHTML = whoHtml(form.elements.group.value);
+      warn();
     });
+    form.addEventListener('input', warn);
+    form.addEventListener('change', warn);
+    warn();
     let result = null;
     form.addEventListener('submit', (e) => {
       const rows = [...dlg.querySelectorAll('.reh-opt-row')].map((row) => ({ id: row.dataset.id, date: row.querySelector('[name=d]').value, time: row.querySelector('[name=t]').value }));
@@ -3948,6 +4036,7 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
         dlg.querySelector('#optrows').append(wrap.firstElementChild);
       } else if (e.target.closest('[data-r=delopt]')) {
         if (dlg.querySelectorAll('.reh-opt-row').length > 1) e.target.closest('.reh-opt-row').remove();
+        warn();
       } else if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close();
     });
     dlg.addEventListener('close', () => {
@@ -3968,6 +4057,68 @@ function rehearsalDialog(r, { groups = [], date = '' } = {}) {
       save(target);
       resolve(target);
     });
+    dlg.showModal();
+  });
+}
+
+/** Ausencias marcadas en un grupo online: Map(voter → [{ id, from, to, note }]). */
+const awayOf = (gid) => { watchVotes(gid); return awayRanges(votesBy[gid] || []); };
+/** Estado de un ensayo con sus respuestas y las ausencias del grupo. */
+const statusOf = (r, group) => rehearsalStatus(r, group, votesOf(r), awayOf(r.groupId));
+/** Quiénes no están un día (con su ausencia): [{ m, a }]. */
+const awayPeople = (group, date, ids = null) => {
+  const away = awayOf(group.id);
+  return group.members.filter((m) => !ids || ids.includes(m.id)).map((m) => ({ m, a: awayOn(away, voterKey(m), date) })).filter((x) => x.a);
+};
+const rangeText = (a) => (a.from === a.to ? longDate(a.from) : `del ${shortDate(a.from)} al ${shortDate(a.to)}`);
+const shortDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' });
+
+/** Guarda las ausencias de un integrante (las mías o, si edito, las de quien no tiene correo). */
+async function saveAway(gid, member, list) {
+  const voter = voterKey(member);
+  const answers = Object.fromEntries(list.map((a) => [a.id, { from: a.from, to: a.to, note: a.note || '' }]));
+  const all = votesBy[gid] || [];
+  votesBy = { ...votesBy, [gid]: [...all.filter((v) => !(v.rid === AWAY_RID && v.voter === voter)), { rid: AWAY_RID, voter, answers }] };
+  refreshView?.();
+  try {
+    await providers.firebase.votes.set(gid, AWAY_RID, voter, answers);
+  } catch (e) {
+    toast(e?.code === 'permission-denied' ? 'No puedes marcar ausencias por esa persona.' : `No se pudo guardar: ${e?.message || e}`);
+  }
+}
+
+/** «No estoy»: de qué día a qué día, con una nota opcional. who: integrantes por los que puedo marcarla. */
+function awayDialog(group, who) {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'confirm form-dlg';
+    const today = todayStr();
+    dlg.innerHTML = `
+      <form method="dialog">
+        <h2>Marcar que no estoy</h2>
+        <p class="muted small">Así se sabe con antelación al proponer ensayos: esos días cuentas como «no puedo» si no respondes otra cosa.</p>
+        ${who.length > 1 ? `<label class="form-field"><span>Quién</span><select name="who">${who.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}${m.id === meId(group) ? ' (yo)' : ''}</option>`).join('')}</select></label>` : ''}
+        <div class="form-row">
+          <label class="form-field"><span>Desde</span><input type="date" name="from" value="${today}" min="${today}" required></label>
+          <label class="form-field"><span>Hasta</span><input type="date" name="to" value="${today}" min="${today}" required></label>
+        </div>
+        <label class="form-field"><span>Motivo</span><input name="note" maxlength="120" placeholder="Opcional (p. ej., una boda)" autocomplete="off"></label>
+        <div class="confirm-actions">
+          <button class="btn" type="button" data-r="cancel">Cancelar</button>
+          <button class="btn primary" type="submit">Guardar</button>
+        </div>
+      </form>`;
+    document.body.append(dlg);
+    const f = dlg.querySelector('form');
+    // «Hasta» no puede ser antes que «Desde».
+    f.elements.from.addEventListener('change', () => { f.elements.to.min = f.elements.from.value; if (f.elements.to.value < f.elements.from.value) f.elements.to.value = f.elements.from.value; });
+    let result = null;
+    f.addEventListener('submit', () => {
+      const m = who.find((x) => x.id === (f.elements.who?.value || who[0].id));
+      result = { m, a: { id: uid(), from: f.elements.from.value, to: f.elements.to.value || f.elements.from.value, note: f.elements.note.value.trim() } };
+    });
+    dlg.addEventListener('click', (e) => { if (e.target.closest('[data-r=cancel]') || e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
     dlg.showModal();
   });
 }
@@ -4008,7 +4159,7 @@ function showRehearsal(id) {
     const r = findRehearsal(id);
     if (!r) { toast('Ese ensayo ya no existe'); return go('#/calendar'); }
     const group = findGroup(r.groupId);
-    const st = rehearsalStatus(r, group, votesOf(r));
+    const st = statusOf(r, group);
     const me = myMember(group);
     const edit = canEditIn(r.groupId);
     document.title = `${r.title || 'Ensayo'} · ChordBook`;
@@ -4021,7 +4172,8 @@ function showRehearsal(id) {
     const mark = (m, o) => {
       const a = o.yes.includes(m) ? 'yes' : o.no.includes(m) ? 'no' : 'pend';
       const can = !m.email && edit; // quien edita responde por quien no tiene correo
-      const label = `${esc(m.name)}${m === me ? ' (tú)' : ''}`;
+      const off = o.away[m.id];
+      const label = `${esc(m.name)}${m === me ? ' (tú)' : ''}${off ? ` · no está${off.note ? `: ${esc(off.note)}` : ''}` : ''}`;
       const sym = a === 'yes' ? '✓' : a === 'no' ? '✗' : '·';
       return can
         ? `<button class="who who-${a}" data-act="proxy" data-m="${esc(m.id)}" data-o="${esc(o.id)}" title="Responder por ${esc(m.name)}">${sym} ${label}</button>`
@@ -4031,7 +4183,9 @@ function showRehearsal(id) {
     const c = st.confirmed;
     const allIn = st.people.length === (group?.members.length || 0);
     const short = (o) => `${esc(o.date.slice(8))}/${esc(o.date.slice(5, 7))}<br>${esc(o.time)}`;
-    const cell = (m, o) => (o.yes.includes(m) ? '<td class="av-yes" title="Puede">✓</td>' : o.no.includes(m) ? '<td class="av-no" title="No puede">✗</td>' : '<td class="av-pend" title="Sin responder">·</td>');
+    const cell = (m, o) => (o.yes.includes(m) ? '<td class="av-yes" title="Puede">✓</td>'
+      : o.away[m.id] ? `<td class="av-away" title="No está${o.away[m.id].note ? `: ${esc(o.away[m.id].note)}` : ''}">✗</td>`
+      : o.no.includes(m) ? '<td class="av-no" title="No puede">✗</td>' : '<td class="av-pend" title="Sin responder">·</td>');
     $('#rmain').innerHTML = `
       ${c
         ? `<p class="reh-banner ok">✓ ${st.manual ? 'Cerrado' : 'Confirmado'}: <strong>${esc(longDate(c.date).toLowerCase())}</strong>, de ${esc(c.time)} a ${esc(endTime(c.time, r.duration))}${st.manual && (c.no.length || c.pending.length)
@@ -4066,6 +4220,7 @@ function showRehearsal(id) {
         <thead><tr><th></th>${st.options.map((o) => `<th class="${c?.id === o.id ? 'chosen' : ''}">${short(o)}</th>`).join('')}<th>Puede</th></tr></thead>
         <tbody>${st.people.map((m) => `<tr><th>${esc(m.name)}${m === me ? ' (tú)' : ''}</th>${st.options.map((o) => cell(m, o)).join('')}<td class="av-sum">${st.options.filter((o) => o.yes.includes(m)).length}/${st.options.length}</td></tr>`).join('')}</tbody>
       </table></div>` : ''}
+      ${st.options.some((o) => Object.keys(o.away).length) ? '<p class="hint">El ✗ en gris es de quien marcó con antelación que no está ese día (en el grupo, «Ausencias»). Si responde, manda su respuesta.</p>' : ''}
       ${me && !st.people.includes(me) ? '<p class="hint">Entraste en el grupo después de proponerlo: tu respuesta no cuenta para este ensayo.</p>' : ''}`;
   };
   draw();
@@ -4639,19 +4794,31 @@ function voiceTools(song, place, pens, scope, byLine = false) {
       <span class="seg" role="group" aria-label="Guardar quién canta en">
         ${scopes.map((sc) => `<button class="pen scope" data-act="vscope" data-s="${sc}" aria-pressed="${sc === scope}" title="Guardar quién canta en ${esc(LAYER_NAMES[sc])}">${SCOPE_LABEL[sc]}</button>`).join('')}</span></div>`;
   }
-  return `<div class="vt-row" role="group" aria-label="Subrayar con">
+  return `<div class="vt-row">
+      <label class="vt-label">Principal <select id="vmain">${[{ n: '', name: 'Ninguna' }, ...nums.map((n) => ({ n, name: voiceName(n) }))].map((v) => `<option value="${v.n}"${(cfg.main || '') === v.n ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <button class="pen eraser" data-act="vcolors" data-count="${count}">Colores</button></div>
+    ${who}
+    <p class="vt-help">El subrayado es de la canción y vale en cualquier grupo. Elige abajo una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras${byLine ? '; con «Línea», tocar una palabra subraya (o quita) la línea entera' : ''}.</p>`;
+}
+
+/**
+ * Lo que se usa a cada momento al subrayar (con qué voz, goma, palabra o línea, «Hecho»): abajo,
+ * fijo y al alcance del pulgar, en lugar de los controles del visor; no se va al desplazar la hoja.
+ */
+function voicePens(song, pens, byLine = false) {
+  const count = Math.max(songVoices(song).count, 2);
+  const nums = Array.from({ length: count }, (_, i) => i + 1);
+  return `<div class="vd-pens" role="group" aria-label="Subrayar con">
       ${nums.map((n) => `<button class="pen" data-act="pen" data-v="${n}" style="${voiceVar(n)}" aria-pressed="${pens.has(n)}">${esc(voiceName(n))}</button>`).join('')}
       ${count < 8 ? `<button class="pen add" data-act="addvoice" aria-label="Añadir una voz">${ICON.plus}</button>` : ''}
       <button class="pen eraser" data-act="pen" data-v="" aria-pressed="${!pens.size}">Goma</button>
-      <button class="pen eraser" data-act="vcolors" data-count="${count}">Colores</button>
+    </div>
+    <div class="vd-row">
       <span class="seg" role="group" aria-label="Subrayar por">
         <button class="pen scope" data-act="vline" data-l="0" aria-pressed="${!byLine}">Palabra</button>
         <button class="pen scope" data-act="vline" data-l="1" aria-pressed="${byLine}">Línea</button></span>
-      <button class="btn sm vt-done" data-act="voices">Hecho</button></div>
-    <div class="vt-row">
-      <label class="vt-label">Principal <select id="vmain">${[{ n: '', name: 'Ninguna' }, ...nums.map((n) => ({ n, name: voiceName(n) }))].map((v) => `<option value="${v.n}"${(cfg.main || '') === v.n ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select></label></div>
-    ${who}
-    <p class="vt-help">El subrayado es de la canción y vale en cualquier grupo. Elige una o varias voces (todo el coro) y toca o arrastra en horizontal sobre las palabras${byLine ? '; con «Línea», tocar una palabra subraya (o quita) la línea entera' : ''}.</p>`;
+      <button class="btn sm primary vt-done" data-act="voices">Hecho</button>
+    </div>`;
 }
 
 /** Quién canta la Voz n de la canción, guardado en el grupo, el cancionero o el bolo (scope). */
@@ -4755,6 +4922,7 @@ function showViewer(id, seq = null, pos = -1) {
     </div>
     <div id="rolebar"></div>
     <main class="sheet" id="sheet"></main>
+    <div class="voice-dock" id="voicedock" hidden></div>
     <footer class="controls${prev || next ? ' has-nav' : ''}">
       ${prev ? `<a class="icon-btn nav-btn" href="${prev.href}" aria-label="Anterior: ${esc(prev.s.title)}">${ICON.back}</a>` : ''}
       <div class="stepper" role="group" aria-label="Transposición">
@@ -4781,6 +4949,8 @@ function showViewer(id, seq = null, pos = -1) {
     const who = viewerOf(place);
     $('#voicebar').hidden = !voicing;
     if (voicing) $('#voicebar').innerHTML = voiceTools(song, place, pens, singerScope, !!state.settings.voiceByLine);
+    $('#voicedock').hidden = !voicing;
+    if (voicing) $('#voicedock').innerHTML = voicePens(song, pens, !!state.settings.voiceByLine);
     sheet.classList.toggle('voicing', voicing);
     const role = voicing ? { chords: 'full', voices: [] } : viewFor(who.roles);
     sheet.innerHTML = renderSheet(song.lines, ctx, collapsed, { overrides: entry?.sections, editing: editingSections, role, hl: highlighter(song, place, who, voicing), notes: voicing ? null : notesView(song, notes, commenting) })
@@ -5367,7 +5537,7 @@ function showEditor(id, from = null) {
       </div>
       <div class="tabs" role="tablist">
         <button role="tab" data-act="tab" data-tab="text" aria-selected="true">Texto</button>
-        <button role="tab" data-act="tab" data-tab="lines" aria-selected="false">Revisar líneas</button>
+        <button role="tab" data-act="tab" data-tab="lines" aria-selected="false">Vista previa</button>
       </div>
       <div class="panes" data-tab="text">
         <section class="pane pane-text">
@@ -5378,8 +5548,8 @@ function showEditor(id, from = null) {
           <div class="pane-actions"><button class="btn" data-act="convert">Convertir al formato estándar</button></div>
         </section>
         <section class="pane pane-lines">
-          <h3 class="pane-title">Revisar líneas</h3>
-          <p class="hint">Corrige el tipo de cualquier línea mal detectada, oculta lo que no quieras ver sin borrarlo e inserta secciones (se pueden plegar en el visor).</p>
+          <h3 class="pane-title">Vista previa</h3>
+          <p class="hint">Así se verá. Toca una línea para cambiar su tipo (si se detectó mal), ocultarla sin borrarla, borrarla o insertar una sección encima. El nombre de cada sección se cambia tocándolo.</p>
           <div class="rows" id="rows"></div>
         </section>
       </div>
@@ -5422,42 +5592,56 @@ function showEditor(id, from = null) {
     refresh();
   };
 
+  // Vista previa: la canción como se verá (acordes sobre la letra, secciones), con las herramientas
+  // dentro. Tocar una línea (o una pareja acordes + letra) la elige y enseña sus herramientas.
+  let sel = null; // índice de la primera línea del bloque elegido
   function renderRows() {
     const c = ctx(true);
+    const L = draft.lines;
+    if (sel != null && !L[sel]) sel = null;
     let html;
-    if (!draft.lines.length) {
+    if (!L.length) {
       html = '<p class="empty">Todavía no hay líneas.<br>Escribe o pega la canción en «Texto».</p>';
     } else {
-      let inHiddenSection = false;
-      html = draft.lines.map((l, i) => {
-        if (l.type === 'section') inHiddenSection = !!l.hidden;
-        const prev = draft.lines[i - 1];
-        const next = draft.lines[i + 1];
-        const pairTop = l.type === 'chords' && next?.type === 'lyrics';
-        const pairBot = l.type === 'lyrics' && prev?.type === 'chords';
-        const cls = ['row', `t-${l.type}`, pairTop && 'pair-top', pairBot && 'pair-bot', l.hidden && 'is-hidden',
-          inHiddenSection && l.type !== 'section' && 'in-hidden'].filter(Boolean).join(' ');
-        let body;
+      const kind = { chords: 'Acordes', lyrics: 'Letra', section: 'Sección', blank: 'En blanco' };
+      const tools = (idx) => `<div class="edp-tools">${idx.map((j) => {
+        const l = L[j];
+        const hideLabel = l.hidden ? 'Mostrar' : 'Ocultar';
+        return `<div class="ed-t" data-i="${j}">
+          ${l.type === 'blank' ? `<span class="ed-tl">${kind.blank}</span>` : `<select data-act="type" aria-label="Tipo de línea">${Object.entries(TYPE_LABELS).map(([v, t]) => `<option value="${v}"${v === l.type ? ' selected' : ''}>${t}</option>`).join('')}</select>`}
+          <span class="spacer"></span>
+          ${l.type === 'blank' ? '' : `<button class="chip-btn" data-act="hide" aria-pressed="${!!l.hidden}">${l.hidden ? ICON.eyeOff : ICON.eye}<span>${hideLabel}</span></button>`}
+          <button class="icon-btn sm" data-act="del" aria-label="Borrar línea" title="Borrar línea">${ICON.trash}</button></div>`;
+      }).join('')}
+        <button class="chip-btn" data-act="addsec" data-i="${idx[0]}">${ICON.section}<span>Insertar sección encima</span></button></div>`;
+      // Tocar lo oculto lo vuelve a mostrar sin tener que elegirlo antes.
+      const quick = (idx) => idx.filter((j) => L[j].hidden).map((j) => `<button class="ed-quick" data-act="hide" data-i="${j}" aria-pressed="true" title="Mostrar">${ICON.eyeOff}<span>${kind[L[j].type]} oculta</span></button>`).join('');
+      let inHidden = false;
+      let out = '';
+      for (let i = 0; i < L.length; i++) {
+        const l = L[i];
         if (l.type === 'section') {
-          body = `<div class="sec-edit"><input class="sec-input" data-act="label" value="${esc(l.label)}" aria-label="Nombre de la sección">
-            <label class="sec-pause" title="Instrumental: cuánto se para el teleprompter en esta sección (vacío: no se para)">${ICON.pause}<input data-act="pause" value="${l.pause ? formatDuration(l.pause) : ''}" placeholder="m:ss" inputmode="numeric" aria-label="Pausa de instrumental (m:ss)"></label></div>`;
+          inHidden = !!l.hidden;
+          out += `<div class="ed-sec${l.hidden ? ' is-hidden' : ''}${sel === i ? ' sel' : ''}" data-b="${i}">
+            <div class="sec-head"><div class="sec-h ed-sec-h">
+              <input class="sec-input" data-act="label" data-i="${i}" value="${esc(l.label)}" aria-label="Nombre de la sección">
+              <label class="sec-pause" title="Instrumental: cuánto se para el teleprompter en esta sección (vacío: no se para)">${ICON.pause}<input data-act="pause" data-i="${i}" value="${l.pause ? formatDuration(l.pause) : ''}" placeholder="m:ss" inputmode="numeric" aria-label="Pausa de instrumental (m:ss)"></label></div>
+              <button class="icon-btn sm" data-act="hide" data-i="${i}" aria-pressed="${!!l.hidden}" aria-label="${l.hidden ? 'Mostrar sección' : 'Ocultar sección'}" title="${l.hidden ? 'Mostrar sección' : 'Ocultar sección'}">${l.hidden ? ICON.eyeOff : ICON.eye}</button>
+              <button class="icon-btn sm" data-act="del" data-i="${i}" aria-label="Quitar la sección (las líneas se quedan)" title="Quitar la sección">${ICON.trash}</button></div>
+            ${sel === i ? tools([i]) : ''}</div>`;
+          continue;
         }
-        else if (l.type === 'chords') body = pairLine(l.items, null, c) || '<span class="muted">(sin acordes)</span>';
-        else if (l.type === 'lyrics') body = lyricLine(l.text);
-        else body = '<span class="muted small">Línea en blanco</span>';
-        const select = l.type === 'blank' ? '' :
-          `<select data-act="type" aria-label="Tipo de línea">${Object.entries(TYPE_LABELS)
-            .map(([v, t]) => `<option value="${v}"${v === l.type ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
-        const hideLabel = l.hidden ? 'Mostrar' : (l.type === 'section' ? 'Ocultar sección' : 'Ocultar');
-        return `<div class="${cls}" data-i="${i}">
-          <div class="row-head">${select}${pairTop ? '<span class="tag">sobre la letra ↓</span>' : ''}${l.hidden ? '<span class="tag">oculta</span>' : ''}
-            <span class="spacer"></span>
-            <button class="icon-btn sm" data-act="addsec" aria-label="Insertar sección encima" title="Insertar sección encima">${ICON.section}</button>
-            <button class="icon-btn sm" data-act="hide" aria-pressed="${!!l.hidden}" aria-label="${hideLabel}" title="${hideLabel}">${l.hidden ? ICON.eyeOff : ICON.eye}</button>
-            <button class="icon-btn sm" data-act="del" aria-label="Borrar línea" title="Borrar línea">${ICON.trash}</button>
-          </div>
-          <div class="row-body">${body}</div></div>`;
-      }).join('');
+        const n = L[i + 1];
+        const pair = l.type === 'chords' && n?.type === 'lyrics' && !l.hidden && !n.hidden;
+        const idx = pair ? [i, i + 1] : [i];
+        const body = pair ? pairLine(l.items, n.text, c)
+          : l.type === 'chords' ? pairLine(l.items, null, c) || '<div class="ln muted small">(sin acordes)</div>'
+          : l.type === 'lyrics' ? lyricLine(l.text)
+          : '<div class="ln ed-blank"></div>';
+        out += `<div class="ed-blk${l.hidden ? ' is-hidden' : ''}${inHidden ? ' in-hidden' : ''}${sel === i ? ' sel' : ''}" data-b="${i}">${body}${quick(idx)}${sel === i ? tools(idx) : ''}</div>`;
+        if (pair) i++;
+      }
+      html = `<div class="sheet ed-sheet" style="--fs:${Math.min(state.settings.fontSize, 22)}px">${out}</div>`;
     }
     if (html !== lastRows) rows.innerHTML = lastRows = html;
   }
@@ -5498,7 +5682,7 @@ function showEditor(id, from = null) {
 
   app.onchange = (e) => {
     const t = e.target;
-    const row = t.closest('.row');
+    const row = t.closest('#rows [data-i]');
     if (!row) return;
     const i = Number(row.dataset.i);
     if (t.dataset.act === 'type') {
@@ -5523,8 +5707,14 @@ function showEditor(id, from = null) {
 
   app.onclick = (e) => {
     const b = e.target.closest('[data-act]');
-    if (!b || b.tagName === 'SELECT' || b.tagName === 'INPUT') return;
-    const row = b.closest('.row');
+    if (b && (b.tagName === 'SELECT' || b.tagName === 'INPUT')) return;
+    if (!b) {
+      // Vista previa: tocar una línea la elige (y otra vez, la suelta).
+      const blk = e.target.closest('#rows [data-b]');
+      if (blk && !e.target.closest('.edp-tools, label')) { const k = Number(blk.dataset.b); sel = sel === k ? null : k; renderRows(); }
+      return;
+    }
+    const row = b.closest('#rows [data-i]');
     const i = row ? Number(row.dataset.i) : -1;
     switch (b.dataset.act) {
       case 'cancel':
@@ -5595,10 +5785,11 @@ function showEditor(id, from = null) {
       case 'hide': draft.lines[i].hidden = !draft.lines[i].hidden; refresh(); break;
       case 'addsec':
         draft.lines.splice(i, 0, { type: 'section', label: 'Sección', hidden: false });
+        sel = null;
         refresh();
-        rows.querySelector(`.row[data-i="${i}"] .sec-input`)?.select();
+        rows.querySelector(`.sec-input[data-i="${i}"]`)?.select();
         break;
-      case 'del': draft.lines.splice(i, 1); refresh(); break;
+      case 'del': draft.lines.splice(i, 1); sel = null; refresh(); break;
     }
   };
 

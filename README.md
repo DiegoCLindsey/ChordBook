@@ -59,7 +59,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   solo pausa: no pliega secciones ni abre nada. Parado, tocar la letra sigue y las cabeceras
   pliegan como siempre.
 - **Instrumentales**: una sección puede llevar cuánto dura (`[Solo (0:20)]`, `Instrumental (20s):`
-  o, en «Revisar líneas», el campo ⏸ de la sección). En el visor se ve con su duración; en el
+  o, en «Vista previa», el campo ⏸ de la cabecera de la sección). En el visor se ve con su duración; en el
   modo continuo, al llegar su cabecera a la altura de lectura la hoja se para ese tiempo
   (ajustado por el ritmo) con cuenta atrás, y luego sigue. Pausar conserva lo que queda; mover
   la hoja con el dedo deja de esperar. La duración estimada de la canción la incluye. La flecha de volver sale a la canción que estás leyendo, en el mismo punto.
@@ -85,8 +85,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   no se apaga mientras se muestra una canción.
 - **Editor**: pega la canción en texto plano (acordes encima de la letra) o en ChordPro.
   Cada línea se clasifica sola como letra, acordes o sección y se reescribe al formato
-  estándar. En «Revisar líneas» se corrige el tipo de cada línea, se ocultan líneas o
-  secciones enteras sin borrarlas y se insertan secciones.
+  estándar. «Vista previa» enseña la canción como se verá (acordes sobre la letra, secciones)
+  con las herramientas dentro: tocar una línea deja cambiar su tipo, ocultarla sin borrarla,
+  borrarla o insertar una sección encima; el nombre y la pausa de cada sección se cambian en
+  su cabecera, y lo oculto se ve atenuado con un botón para volver a mostrarlo.
 - **Grupos**: pestaña «Grupos» de la portada. Cada grupo configura sus **instrumentos y
   voces** (los nuevos empiezan con Guitarra, Bajo, Batería y Voz; se añaden, renombran o quitan
   tocándolos) y qué ve cada uno: *Acordes*, *Notas del bajo* (`B♭sus9` → `B♭`; en `D/F♯`,
@@ -100,7 +102,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   cancionero o bolo. Se eligen una o varias voces (para las partes en las que entra todo el
   coro) y se toca o arrastra en horizontal sobre las palabras para subrayarlas para todas las
   elegidas (si todas ya las tienen, se quitan; también hay goma). Con «Línea» en lugar de «Palabra», tocar una
-  palabra subraya o quita la línea entera. Lo que cantan varias voces
+  palabra subraya o quita la línea entera. Las voces, la goma, «Palabra/Línea» y «Hecho» van
+  en una barra fija abajo (no se van al desplazar la hoja); arriba quedan la voz principal,
+  quién canta y los colores. Lo que cantan varias voces
   se ve con una franja de cada color. La canción dice también cuál es la **voz principal**:
   quien la canta no ve marcas en la letra (la canta entera), solo «Cantas Voz 1» arriba. Los
   demás ven lo suyo en su **color de realce** (en bloque, con letra oscura: amarillo por
@@ -300,6 +304,11 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   - **Cerrar a mano**: quien edita puede cerrar cualquier opción aunque no puedan todos («Cerrar
     aquí (pueden 2 de 3)»). Sale confirmado en la agenda y el aviso dice quién no puede o no ha
     respondido. «Reabrir» vuelve a esperar respuestas.
+  - **Ausencias**: en la página del grupo, «Marcar que no estoy» (de qué día a qué día y el
+    motivo, p. ej. una boda). Cada uno marca las suyas; quien edita, también las de los demás.
+    Salen en el calendario (en gris, todos los días que duran) y en la agenda; al proponer un
+    ensayo se avisa de quién no está en esas fechas, y en el ensayo cuentan como «no puede»
+    mientras no respondan otra cosa. Van con las respuestas (sin reglas nuevas).
   - **Disponibilidad por integrante**: una tabla con cada convocado y cada opción (✓, ✗ o sin
     responder) y cuántas puede cada uno.
   - Las respuestas van en `chordbook_groups/{id}/votes`.
