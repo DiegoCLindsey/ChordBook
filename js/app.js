@@ -557,14 +557,6 @@ function studyTick() {
   if (!study.view || !study.playing || !study.ctrl) return;
   studyProg();
   savePlayer();
-  // Si el aviso del final no llega, el final se nota por el tiempo. Con la pestaña en segundo
-  // plano el reproductor puede dejar de avisar por dónde va: entonces se cuenta desde el último
-  // aviso, con un poco de margen.
-  const near = study.pos >= study.dur - 4000;
-  if (study.dur && studyNow() * 1000 >= study.dur + (near ? -150 : 2000)) {
-    plog('fin por tiempo', Math.round(studyNow()), '/', Math.round(study.dur / 1000));
-    return studyEnded();
-  }
   const i = studyIndex();
   const song = study.view.queue[i];
   const tl = timeline(song);
@@ -735,15 +727,8 @@ function studyReady(a = null) {
   for (const ms of [1500, 3500, 7000, 12000]) {
     setTimeout(() => {
       if (study.kick !== want || study.loaded !== want || study.playing) return;
-      // Se insiste si el reproductor ha dicho que está parado; sin ningún aviso (pestaña en
-      // segundo plano), un «play» de más podría volver a empezar la canción: se da por sonando.
-      if (study.heard || !document.hidden) { plog('play otra vez', ms); study.ctrl?.play(); }
-      else if (ms === 3500) {
-        plog('sin avisos: se da por sonando');
-        study.playing = true;
-        study.pos = 0;
-        study.at = performance.now() - 3500;
-      }
+      plog('play otra vez', ms);
+      study.ctrl?.play();
     }, ms);
   }
 }
@@ -791,7 +776,7 @@ function studyLoad(song) {
   savePlayer(true);
 }
 
-/** Lo que dura cada audio que ya ha sonado (para notar su final aunque no haya avisos). */
+/** Lo que dura cada audio que ya ha sonado (para la barra de progreso antes del primer aviso). */
 const durs = new Map();
 
 /** Estado que manda el iframe: al acabar la canción, pasa a la siguiente si se ha pedido. */
@@ -804,7 +789,7 @@ function studyUpdate(d) {
   study.heard = performance.now();
   if (Number.isFinite(d.duration) && d.duration > 0 && study.loaded) durs.set(study.loaded, d.duration);
   const wasPlaying = study.playing;
-  const before = studyNow() * 1000; // por dónde iba (contando el tiempo desde el último aviso)
+  const before = studyNow() * 1000; // por dónde iba justo antes de este aviso
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
   if (Number.isFinite(d.duration) && d.duration > 0) {
     study.dur = d.duration;
@@ -831,7 +816,8 @@ function studyUpdate(d) {
   if (wasPlaying && !study.playing) savePlayer(true);
   const dur = study.dur;
   if (study.playing && dur && study.pos < dur - 3000) study.ended = false;
-  // Fin de la canción: Spotify la deja parada al final o vuelve al principio.
+  // La orden de fin: Spotify se para al final, o se para y vuelve al principio justo cuando
+  // acababa. (YouTube avisa aparte.) Nada más: ni por tiempo ni por suposiciones.
   if (dur && d.isPaused && (study.pos >= dur - 1500 || (wasPlaying && study.pos === 0 && before >= dur - 4000))) return studyEnded();
   studyHead();
 }
@@ -1127,8 +1113,7 @@ async function studyClick(e) {
   switch (b.dataset.sp) {
     case 'toggle':
       study.kick = null;
-      // Al parar, el reloj se para ya (sin esperar al aviso del reproductor, que en segundo plano
-      // puede no llegar): así el final por tiempo no salta a la siguiente con la canción parada.
+      // Al parar, la posición se congela ya (sin esperar al aviso del reproductor).
       if (study.playing) {
         study.pos = studyNow() * 1000;
         study.at = performance.now();
@@ -4210,7 +4195,7 @@ function showCalendar(only) {
         <button class="icon-btn" data-act="next" aria-label="Mes siguiente">${ICON.next}</button>
       </div>
       <div class="cal-grid" id="calgrid"></div>
-      <div class="cal-legend"><span><i class="cal-dot gig"></i>Bolo</span><span><i class="cal-dot ok"></i>Ensayo</span><span><i class="cal-dot tent"></i>Propuesta</span><span><i class="cal-dot away"></i>Ausencia</span></div>
+      <div class="cal-legend">${['gig', 'ok', 'tent', 'away'].map((k) => `<span><i class="cal-sw ${k}"></i>${KIND_LABEL[k]}</span>`).join('')}</div>
       <div class="cal-actions" id="calacts" hidden></div>
       ${addCard('propose', 'Proponer ensayo', ' hidden')}
       <h3 class="list-head" id="calhead"></h3>
@@ -4289,9 +4274,10 @@ function showCalendar(only) {
         if (!d) return '<div class="cal-day empty"></div>';
         const kinds = [...new Set((byDay.get(d) || []).map((e) => e.kind))];
         const inRange = aw?.from && d >= aw.from && d <= aw.to;
-        const cls = `${d === now ? ' today' : ''}${!aw && d === calState.day ? ' sel' : ''}${d < now ? ' past' : ''}${inRange ? ' in-range' : ''}${inRange && d === aw.from ? ' r-start' : ''}${inRange && d === aw.to ? ' r-end' : ''}`;
+        // Realces: el bolo llena el día, el ensayo (o la propuesta) lo bordea y la ausencia raya el fondo.
+        const cls = `${kinds.map((k) => ` has-${k}`).join('')}${d === now ? ' today' : ''}${!aw && d === calState.day ? ' sel' : ''}${d < now ? ' past' : ''}${inRange ? ' in-range' : ''}${inRange && d === aw.from ? ' r-start' : ''}${inRange && d === aw.to ? ' r-end' : ''}`;
         return `<button class="cal-day${cls}" data-act="day" data-d="${d}"${aw && d < now ? ' disabled' : ''} aria-pressed="${!!inRange}" aria-label="${esc(longDate(d))}${kinds.length ? `: ${kinds.map((k) => KIND_LABEL[k]).join(', ')}` : ''}">
-          <span>${+d.slice(8)}</span><span class="cal-dots">${kinds.map((k) => `<i class="cal-dot ${k}"></i>`).join('')}</span></button>`;
+          <span class="cal-n">${+d.slice(8)}</span></button>`;
       }).join('');
     const day = calState.day;
     // Al tocar un día (de hoy en adelante): marcar ausencia o proponer ensayo.
@@ -4301,12 +4287,17 @@ function showCalendar(only) {
     acts.hidden = !!aw || !day || day < now || (!canAway && !canPropose);
     acts.innerHTML = acts.hidden ? '' : `${canAway ? `<button class="btn" data-act="markaway">${ICON.calendar}<span>Marcar ausencia</span></button>` : ''}
       ${canPropose ? `<button class="btn primary" data-act="propose">${ICON.plus}<span>Proponer ensayo</span></button>` : ''}`;
-    const list = day ? byDay.get(day) || [] : events.filter((e) => e.date >= now).slice(0, 30);
+    // En la lista, solo bolos y ensayos; las ausencias se ven rayadas en el mes y, al tocar un
+    // día, en una línea aparte («No están: …»).
+    const dayAll = day ? byDay.get(day) || [] : [];
+    const list = day ? dayAll.filter((e) => e.kind !== 'away') : events.filter((e) => e.kind !== 'away' && e.date >= now).slice(0, 30);
+    const away = dayAll.filter((e) => e.kind === 'away');
     $('#calhead').textContent = day ? longDate(day) : 'Próximamente';
     const multi = shown.length > 1;
-    $('#list').innerHTML = list.length
+    $('#list').innerHTML = (list.length
       ? (day ? list.map((e) => eventItem(e, multi)) : list.map((e, i) => `${i === 0 || list[i - 1].date !== e.date ? `<li class="ev-date">${esc(longDate(e.date))}</li>` : ''}${eventItem(e, multi)}`)).join('')
-      : `<li class="empty">${day ? 'Nada este día.' : 'No hay nada programado.'}${!day && (canAway || canPropose) ? '<br>Toca un día para marcar una ausencia o proponer un ensayo.' : ''}</li>`;
+      : `<li class="empty">${day ? 'Ni bolos ni ensayos este día.' : 'No hay nada programado.'}${!day && (canAway || canPropose) ? '<br>Toca un día para marcar una ausencia o proponer un ensayo.' : ''}</li>`)
+      + (away.length ? `<li class="cal-away-line"><i class="cal-sw away"></i><span><b>No están:</b> ${away.map((e) => `${esc(e.title.replace(/ no está$/, ''))}${e.sub ? ` <span class="muted">(${esc(e.sub)})</span>` : ''}`).join(', ')}</span></li>` : '');
     app.querySelector('.add-card[data-act=propose]').hidden = !!aw || !!day || !canPropose;
     // La barra de la ausencia no se rehace mientras se escribe en ella.
     if (!$('#awaybar').contains(document.activeElement)) drawBar();

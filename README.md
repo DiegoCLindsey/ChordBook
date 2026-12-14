@@ -181,12 +181,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     o abrir otra lista (otro bolo o cancionero: lo de antes para y toma la nueva); abrir una
     canción suelta no le quita su lista. Se recuerda en el navegador: al volver a abrir la app
     reaparece con su lista y por donde iba.
-    Con la música en otra pestaña (la de ChordBook sin verse), al acabar una canción pasa igual
-    a la siguiente: el reproductor de Spotify deja de decir por dónde va en una pestaña de
-    fondo, así que el final se calcula por el tiempo desde su último aviso (y lo que dura cada
-    canción que ya ha sonado se recuerda); el reloj que lo vigila va en un *worker*, que el
-    navegador no frena. El reloj solo corre mientras suena: parada (con el botón, que lo para
-    al momento sin esperar al reproductor) o recién cambiada y aún sin sonar, no salta sola.
+    Pasa a la siguiente solo cuando el reproductor avisa de que la canción ha acabado (Spotify
+    se para al final, o se para y vuelve al principio justo al acabar; YouTube avisa de que ha
+    terminado): ni por tiempo ni por suposiciones. Lo que llega en los 3 primeros segundos tras
+    cargar una canción se ignora, porque aún pueden ser avisos de la anterior.
     Si el primer «play» se pierde y el reproductor dice que sigue parado,
     insiste unos segundos. Si aun así falla, `chordbookPlayerLog()` en la consola del navegador
     enseña lo que ha pasado (avisos, finales, cargas, pestaña visible u oculta).
@@ -350,6 +348,10 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   se ve la última copia; al desconectar la cuenta, los grupos online se quitan del dispositivo.
 - **Calendario** (la pestaña Agenda, o «Agenda del grupo» en un grupo): cuadrícula del mes con los bolos (ahora con hora opcional) y los ensayos, y debajo lo
   próximo o lo del día que se toque. Se filtra por grupo (se recuerda en el dispositivo).
+  Los días se realzan: un **bolo** llena el día de color, un **ensayo** lo bordea en verde (una
+  propuesta, en amarillo discontinuo) y una **ausencia** raya el fondo en rosa. Al marcar una
+  ausencia, el tramo que eliges va en rojo. La lista de debajo es solo de bolos y ensayos; al tocar
+  un día, una línea dice quién no está.
   Al tocar un día (de hoy en adelante) salen **«Marcar ausencia»** y **«Proponer ensayo»**.
 - **Ensayos**: quien puede editar propone uno con **varias opciones** de día y hora (más
   lugar, duración, repertorio y nota). Cada integrante marca en cada opción «Puedo» o «No
@@ -367,7 +369,7 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
     motivo (p. ej. una boda). Cada uno marca las suyas; con un solo grupo elegido, quien edita
     también las de los demás. En la página del grupo, «Editar mis ausencias» las lista (las de
     todos; quitas las tuyas, o todas si editas) y lleva al calendario para marcar otra.
-    Salen en el calendario (en gris, todos los días que duran) y en la agenda; al proponer un
+    Salen en el calendario (el día rayado en rosa, todos los días que dura) y en la agenda; al proponer un
     ensayo se avisa de quién no está en esas fechas, y en el ensayo cuentan como «no puede»
     mientras no respondan otra cosa. Van con las respuestas (sin reglas nuevas).
   - **Disponibilidad por integrante**: una tabla con cada convocado y cada opción (✓, ✗ o sin
