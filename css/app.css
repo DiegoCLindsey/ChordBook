@@ -1773,6 +1773,10 @@ html.song-tinted .aid.tinted .sp-play {
   background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
   border-color: transparent; box-shadow: inset 0 0 0 2px var(--accent), 0 6px 18px rgb(0 0 0 / 0.25);
 }
+/* En el tema claro, sobre el pastel de la canción, el anillo más fino (el acento es oscuro). */
+html.song-tinted:not([data-theme='dark']) .aid.tinted .sp-play { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), 0 4px 12px rgb(0 0 0 / 0.12); }
+/* El foco de teclado dentro del reproductor: más suave y pegado al botón. */
+.aid :focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 0; }
 
 /* Con la barra de pestañas, el reproductor va centrado con ella y del mismo ancho (suelto en el
    ordenador, abajo en el móvil). Sin transform: sería el contenedor de lo fijo que lleva dentro. */

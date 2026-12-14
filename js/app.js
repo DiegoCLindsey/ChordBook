@@ -1138,6 +1138,9 @@ async function studyLinkDialog(song) {
 async function studyClick(e) {
   const b = e.target.closest('[data-sp]');
   if (!b) return;
+  // Con ratón o dedo (detail > 0), el botón no se queda con el foco: si no, Chrome a veces deja
+  // el anillo de foco puesto (al cambiar el reproductor por dentro) hasta el siguiente clic.
+  if (e.detail > 0 && b.matches('button')) b.blur();
   switch (b.dataset.sp) {
     case 'toggle':
       study.kick = null;
