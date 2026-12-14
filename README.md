@@ -181,12 +181,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     o abrir otra lista (otro bolo o cancionero: lo de antes para y toma la nueva); abrir una
     canción suelta no le quita su lista. Se recuerda en el navegador: al volver a abrir la app
     reaparece con su lista y por donde iba.
-    Con la música en otra pestaña (la de ChordBook sin verse), al acabar una canción pasa igual
-    a la siguiente: el reproductor de Spotify deja de decir por dónde va en una pestaña de
-    fondo, así que el final se calcula por el tiempo desde su último aviso (y lo que dura cada
-    canción que ya ha sonado se recuerda); el reloj que lo vigila va en un *worker*, que el
-    navegador no frena. El reloj solo corre mientras suena: parada (con el botón, que lo para
-    al momento sin esperar al reproductor) o recién cambiada y aún sin sonar, no salta sola.
+    Pasa a la siguiente solo cuando el reproductor avisa de que la canción ha acabado (Spotify
+    se para al final, o se para y vuelve al principio justo al acabar; YouTube avisa de que ha
+    terminado): ni por tiempo ni por suposiciones. Lo que llega en los 3 primeros segundos tras
+    cargar una canción se ignora, porque aún pueden ser avisos de la anterior.
     Si el primer «play» se pierde y el reproductor dice que sigue parado,
     insiste unos segundos. Si aun así falla, `chordbookPlayerLog()` en la consola del navegador
     enseña lo que ha pasado (avisos, finales, cargas, pestaña visible u oculta).

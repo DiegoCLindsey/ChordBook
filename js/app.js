@@ -557,14 +557,6 @@ function studyTick() {
   if (!study.view || !study.playing || !study.ctrl) return;
   studyProg();
   savePlayer();
-  // Si el aviso del final no llega, el final se nota por el tiempo. Con la pestaña en segundo
-  // plano el reproductor puede dejar de avisar por dónde va: entonces se cuenta desde el último
-  // aviso, con un poco de margen.
-  const near = study.pos >= study.dur - 4000;
-  if (study.dur && studyNow() * 1000 >= study.dur + (near ? -150 : 2000)) {
-    plog('fin por tiempo', Math.round(studyNow()), '/', Math.round(study.dur / 1000));
-    return studyEnded();
-  }
   const i = studyIndex();
   const song = study.view.queue[i];
   const tl = timeline(song);
@@ -735,15 +727,8 @@ function studyReady(a = null) {
   for (const ms of [1500, 3500, 7000, 12000]) {
     setTimeout(() => {
       if (study.kick !== want || study.loaded !== want || study.playing) return;
-      // Se insiste si el reproductor ha dicho que está parado; sin ningún aviso (pestaña en
-      // segundo plano), un «play» de más podría volver a empezar la canción: se da por sonando.
-      if (study.heard || !document.hidden) { plog('play otra vez', ms); study.ctrl?.play(); }
-      else if (ms === 3500) {
-        plog('sin avisos: se da por sonando');
-        study.playing = true;
-        study.pos = 0;
-        study.at = performance.now() - 3500;
-      }
+      plog('play otra vez', ms);
+      study.ctrl?.play();
     }, ms);
   }
 }
@@ -791,7 +776,7 @@ function studyLoad(song) {
   savePlayer(true);
 }
 
-/** Lo que dura cada audio que ya ha sonado (para notar su final aunque no haya avisos). */
+/** Lo que dura cada audio que ya ha sonado (para la barra de progreso antes del primer aviso). */
 const durs = new Map();
 
 /** Estado que manda el iframe: al acabar la canción, pasa a la siguiente si se ha pedido. */
@@ -804,7 +789,7 @@ function studyUpdate(d) {
   study.heard = performance.now();
   if (Number.isFinite(d.duration) && d.duration > 0 && study.loaded) durs.set(study.loaded, d.duration);
   const wasPlaying = study.playing;
-  const before = studyNow() * 1000; // por dónde iba (contando el tiempo desde el último aviso)
+  const before = studyNow() * 1000; // por dónde iba justo antes de este aviso
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
   if (Number.isFinite(d.duration) && d.duration > 0) {
     study.dur = d.duration;
@@ -831,7 +816,8 @@ function studyUpdate(d) {
   if (wasPlaying && !study.playing) savePlayer(true);
   const dur = study.dur;
   if (study.playing && dur && study.pos < dur - 3000) study.ended = false;
-  // Fin de la canción: Spotify la deja parada al final o vuelve al principio.
+  // La orden de fin: Spotify se para al final, o se para y vuelve al principio justo cuando
+  // acababa. (YouTube avisa aparte.) Nada más: ni por tiempo ni por suposiciones.
   if (dur && d.isPaused && (study.pos >= dur - 1500 || (wasPlaying && study.pos === 0 && before >= dur - 4000))) return studyEnded();
   studyHead();
 }
@@ -1127,8 +1113,7 @@ async function studyClick(e) {
   switch (b.dataset.sp) {
     case 'toggle':
       study.kick = null;
-      // Al parar, el reloj se para ya (sin esperar al aviso del reproductor, que en segundo plano
-      // puede no llegar): así el final por tiempo no salta a la siguiente con la canción parada.
+      // Al parar, la posición se congela ya (sin esperar al aviso del reproductor).
       if (study.playing) {
         study.pos = studyNow() * 1000;
         study.at = performance.now();
