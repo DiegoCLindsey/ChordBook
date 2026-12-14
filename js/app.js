@@ -8,7 +8,7 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
-import { initLens } from './lens.js';
+import { initLens, glassOn, setGlass } from './lens.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
@@ -1799,7 +1799,7 @@ const TABS = [
 ];
 /** Añadir algo: una tarjeta al principio de la lista (en lugar de un botón flotante). */
 const addCard = (act, label, extra = '') => `<button class="add-card" data-act="${act}"${extra}><span class="add-ic">${ICON.plus}</span><span>${label}</span></button>`;
-const tabBar = (cur) => `<nav class="tabbar" aria-label="Secciones">${TABS.map((t) =>
+const tabBar = (cur) => `<nav class="tabbar" aria-label="Secciones"><span class="tab-pill" aria-hidden="true"></span>${TABS.map((t) =>
   `<a href="${t.href}" data-tab="${t.id}"${t.id === cur ? ' aria-current="page"' : ''}>${ICON[t.icon]}<span>${t.label}</span></a>`).join('')}</nav>`;
 /** Ajustes, con un punto si hay algo pendiente (solicitudes de acceso). */
 const settingsBtn = () => `<a class="icon-btn settings-btn" href="#/settings" aria-label="Ajustes" title="Ajustes">${ICON.gear}<span class="dot"${adminInfo?.pending ? '' : ' hidden'}></span></a>`;
@@ -6077,6 +6077,8 @@ function showSettings() {
             <div class="stepper"><button class="icon-btn txt" data-act="fdown" aria-label="Letra más pequeña">A−</button><span class="stepper-val">${state.settings.fontSize}<small>px</small></span><button class="icon-btn txt" data-act="fup" aria-label="Letra más grande">A+</button></div></div>
           <label class="set-row"><span class="set-text"><span class="set-t">Interfaz grande</span><span class="set-s">Botones y textos más grandes, para el atril o la tablet</span></span>
             <input type="checkbox" class="switch" data-act="bigui" ${bigOn() ? 'checked' : ''}></label>
+          <label class="set-row"><span class="set-text"><span class="set-t">Interfaz de cristal</span><span class="set-s">Fondo de color y elementos de cristal. Si el móvil va lento, apágalo: se guarda solo en este navegador</span></span>
+            <input type="checkbox" class="switch" data-act="glass" ${glassOn() ? 'checked' : ''}></label>
         </div></section>
       <section class="set-group"><h2>Herramientas</h2>
         <div class="set-card">
@@ -6112,6 +6114,7 @@ function showSettings() {
   };
   app.onchange = (e) => {
     if (e.target.dataset.act === 'bigui') setBig(e.target.checked);
+    if (e.target.dataset.act === 'glass') setGlass(e.target.checked);
   };
   file.onchange = async () => {
     const picked = [...file.files];
@@ -6405,10 +6408,38 @@ function showUpdateBar(apply) {
 // Al cambiar de pantalla, un fundido corto (si el navegador sabe hacerlo y no se pide menos movimiento).
 const calmMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let routedOnce = false;
+// Al tocar una pestaña de la barra, la pantalla cambia al instante (sin fundido) y lo que marca la
+// pestaña activa se desliza desde donde estaba.
+let tabNav = false;
+let pillWas = null; // dónde estaba lo que marca la pestaña activa ({ x, w }), si había barra
+document.addEventListener('click', (e) => { if (e.target.closest('.tabbar a')) tabNav = true; }, true);
+function placePill() {
+  const bar = app.querySelector('.tabbar');
+  const pill = bar?.querySelector('.tab-pill');
+  const on = bar?.querySelector('a[aria-current="page"]');
+  if (!pill || !on) { pillWas = null; return; }
+  const to = { x: on.offsetLeft, w: on.offsetWidth };
+  const slide = !!pillWas && !calmMotion.matches && (pillWas.x !== to.x || pillWas.w !== to.w);
+  if (slide) {
+    pill.style.transition = 'none';
+    pill.style.transform = `translateX(${pillWas.x}px)`;
+    pill.style.width = `${pillWas.w}px`;
+    void pill.offsetWidth; // que el navegador pinte primero la posición de antes
+    pill.style.transition = '';
+  }
+  if (!slide) pill.style.transition = 'none'; // al llegar a la barra, ya en su sitio
+  pill.style.transform = `translateX(${to.x}px)`;
+  pill.style.width = `${to.w}px`;
+  if (!slide) { void pill.offsetWidth; pill.style.transition = ''; }
+  pillWas = to;
+}
 function route() {
-  if (routedOnce && document.startViewTransition && !calmMotion.matches && !document.hidden) {
+  const instant = tabNav;
+  tabNav = false;
+  const render = () => { renderRoute(); placePill(); };
+  if (routedOnce && !instant && document.startViewTransition && !calmMotion.matches && !document.hidden) {
     try {
-      const t = document.startViewTransition(renderRoute);
+      const t = document.startViewTransition(render);
       // Se cancela sola si cambia el tamaño o llega otra pantalla: eso no es un error.
       t.ready.catch(() => {});
       t.finished.catch(() => {});
@@ -6417,7 +6448,7 @@ function route() {
     } catch { /* sin transición */ }
   }
   routedOnce = true;
-  renderRoute();
+  render();
 }
 function renderRoute() {
   releaseWake();
