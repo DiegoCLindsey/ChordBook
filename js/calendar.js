@@ -16,25 +16,53 @@ const str = (v, max = 500) => String(v ?? '').slice(0, max);
 /** Quién responde por un integrante. */
 export const voterKey = (m) => (m?.email ? m.email : `m:${m?.id}`);
 
+/**
+ * Ausencias marcadas con antelación («tengo una boda»): van con las respuestas, en el documento
+ * de rid AWAY_RID de cada uno: answers = { idAusencia: { from, to, note } }. Así cada uno escribe
+ * las suyas (y quien edita, las de quien no tiene correo) con las mismas reglas.
+ */
+export const AWAY_RID = '_away';
+
+/** Ausencias de un grupo a partir de sus respuestas → Map(voter → [{ id, from, to, note }]) en orden. */
+export function awayRanges(votes = []) {
+  const out = new Map();
+  for (const v of votes) {
+    if (v?.rid !== AWAY_RID || !v.answers || typeof v.answers !== 'object') continue;
+    const list = Object.entries(v.answers)
+      .map(([id, a]) => ({ id, from: a?.from, to: a?.to || a?.from, note: str(a?.note, 120) }))
+      .filter((a) => DATE_RE.test(a.from) && DATE_RE.test(a.to) && a.to >= a.from)
+      .sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0));
+    if (list.length) out.set(v.voter, list);
+  }
+  return out;
+}
+
+/** La ausencia de alguien que cubre ese día (o null). */
+export const awayOn = (away, voter, date) => (away?.get(voter) || []).find((a) => a.from <= date && date <= a.to) || null;
+
 /** Opciones en orden de fecha y hora. */
 export const sortOptions = (opts) =>
   [...opts].sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : a.date + a.time > b.date + b.time ? 1 : 0));
 
 /**
- * Estado de un ensayo con las respuestas dadas (votes: lista de { voter, answers }).
+ * Estado de un ensayo con las respuestas dadas (votes: lista de { voter, answers }) y las
+ * ausencias marcadas (away, de awayRanges: quien no está ese día y no ha respondido, no puede).
  * Cuentan los integrantes que había al proponerlo y siguen en el grupo.
  * → { people, options: [{ ...opción, yes, no, pending }], confirmed: opción | null, manual }
  * manual: la confirmada la cerró alguien a mano (no la eligió el «pueden todos»).
  */
-export function rehearsalStatus(r, group, votes = []) {
+export function rehearsalStatus(r, group, votes = [], away = null) {
   const ids = new Set(r.members || []);
   const people = (group?.members || []).filter((m) => ids.has(m.id));
-  const byVoter = new Map(votes.map((v) => [v.voter, v.answers || {}]));
+  const byVoter = new Map(votes.filter((v) => v.rid !== AWAY_RID).map((v) => [v.voter, v.answers || {}]));
   const options = sortOptions(r.options || []).map((o) => {
-    const out = { ...o, yes: [], no: [], pending: [] };
+    // away: { idIntegrante: ausencia } de quien no ha respondido y marcó que no está ese día (cuenta como «no»).
+    const out = { ...o, yes: [], no: [], pending: [], away: {} };
     for (const m of people) {
       const a = byVoter.get(voterKey(m))?.[o.id];
-      (a === true ? out.yes : a === false ? out.no : out.pending).push(m);
+      const off = a === undefined ? awayOn(away, voterKey(m), o.date) : null;
+      if (off) out.away[m.id] = off;
+      (a === true ? out.yes : a === false || off ? out.no : out.pending).push(m);
     }
     return out;
   });

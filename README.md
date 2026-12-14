@@ -100,7 +100,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   cancionero o bolo. Se eligen una o varias voces (para las partes en las que entra todo el
   coro) y se toca o arrastra en horizontal sobre las palabras para subrayarlas para todas las
   elegidas (si todas ya las tienen, se quitan; también hay goma). Con «Línea» en lugar de «Palabra», tocar una
-  palabra subraya o quita la línea entera. Lo que cantan varias voces
+  palabra subraya o quita la línea entera. Las voces, la goma, «Palabra/Línea» y «Hecho» van
+  en una barra fija abajo (no se van al desplazar la hoja); arriba quedan la voz principal,
+  quién canta y los colores. Lo que cantan varias voces
   se ve con una franja de cada color. La canción dice también cuál es la **voz principal**:
   quien la canta no ve marcas en la letra (la canta entera), solo «Cantas Voz 1» arriba. Los
   demás ven lo suyo en su **color de realce** (en bloque, con letra oscura: amarillo por
@@ -300,6 +302,11 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   - **Cerrar a mano**: quien edita puede cerrar cualquier opción aunque no puedan todos («Cerrar
     aquí (pueden 2 de 3)»). Sale confirmado en la agenda y el aviso dice quién no puede o no ha
     respondido. «Reabrir» vuelve a esperar respuestas.
+  - **Ausencias**: en la página del grupo, «Marcar que no estoy» (de qué día a qué día y el
+    motivo, p. ej. una boda). Cada uno marca las suyas; quien edita, también las de los demás.
+    Salen en el calendario (en gris, todos los días que duran) y en la agenda; al proponer un
+    ensayo se avisa de quién no está en esas fechas, y en el ensayo cuentan como «no puede»
+    mientras no respondan otra cosa. Van con las respuestas (sin reglas nuevas).
   - **Disponibilidad por integrante**: una tabla con cada convocado y cada opción (✓, ✗ o sin
     responder) y cuántas puede cada uno.
   - Las respuestas van en `chordbook_groups/{id}/votes`.

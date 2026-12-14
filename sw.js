@@ -5,7 +5,7 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = 'ae39f0af74d9';
+const VERSION = 'fd27ab44e2f4';
 const FILES = [
   './',
   'index.html',

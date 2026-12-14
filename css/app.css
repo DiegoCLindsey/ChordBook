@@ -770,7 +770,7 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .sheet.voicing .wd { cursor: pointer; touch-action: pan-y; -webkit-user-select: none; user-select: none; border-radius: 3px; }
 .sheet.voicing .wd:hover { outline: 1px dashed var(--border); }
 .voice-tools {
-  position: sticky; top: 0; z-index: 5; display: grid; gap: 0.4rem;
+  display: grid; gap: 0.4rem;
   padding: 0.5rem 1rem; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow);
 }
 .voice-tools[hidden] { display: none; }
@@ -1260,3 +1260,39 @@ dialog.confirm::backdrop, dialog.picker::backdrop { backdrop-filter: blur(2px); 
 .av-no { color: var(--danger, #d33); font-weight: 700; }
 .av-pend { color: var(--muted); }
 .av-sum { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Ausencias marcadas con antelación */
+.cal-dot.away { background: var(--muted); }
+.ev-away .ev-kind { color: var(--muted); }
+.av-away { color: var(--muted); font-weight: 700; }
+.away-item { align-items: center; }
+.away-list + .chip-btn { margin: 0.2rem 0 1rem; }
+.reh-warn { margin: 0.4rem 0 0.6rem; padding: 0.5rem 0.7rem; border-radius: 10px; background: color-mix(in srgb, var(--ev-tent) 14%, var(--surface)); border: 1px solid color-mix(in srgb, var(--ev-tent) 60%, transparent); font-size: 0.88rem; }
+.reh-warn p { display: flex; gap: 0.4rem; align-items: flex-start; margin: 0.15rem 0; }
+.reh-warn svg { width: 16px; height: 16px; flex: none; margin-top: 0.1rem; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+
+/* Textos libres de los formularios: crecen con lo que se escribe, sin ocupar media pantalla. */
+.form-dlg textarea, .form-field textarea {
+  min-height: 0; height: auto; max-height: 40vh; white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: hidden;
+  font-family: inherit; font-size: 1rem; line-height: 1.45; resize: none; field-sizing: content;
+}
+
+/* Subrayar voces: las plumas, abajo y fijas (en lugar de los controles del visor). */
+.voice-dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; gap: 0.45rem;
+  padding: 0.55rem max(0.75rem, env(safe-area-inset-right)) calc(0.55rem + env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  background: var(--glass); backdrop-filter: blur(18px) saturate(1.6); -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); box-shadow: 0 -6px 24px rgb(0 0 0 / 0.08);
+}
+.voice-dock[hidden] { display: none; }
+.vd-pens { display: flex; gap: 0.35rem; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
+.vd-pens::-webkit-scrollbar { display: none; }
+.vd-pens .pen { flex: none; min-height: 40px; }
+.vd-row { display: flex; align-items: center; gap: 0.5rem; }
+.vd-row .seg { margin-left: 0; }
+.vd-row .pen.scope { min-height: 38px; padding: 0 0.9rem; }
+.vd-row .vt-done { margin-left: auto; min-height: 38px; padding: 0 1.1rem; }
+body:has(#voicedock:not([hidden])) .controls { display: none; }
+body:has(#voicedock:not([hidden])) .sheet { padding-bottom: calc(8rem + env(safe-area-inset-bottom)); }
+@media (min-width: 900px) { .voice-dock { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; width: min(720px, calc(100vw - 2rem)); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; } }

@@ -85,3 +85,23 @@ test('solo cuentan los convocados', () => {
   assert.deepEqual(st.people.map((m) => m.id), ['a']);
   assert.equal(st.confirmed.id, 'o1');
 });
+
+test('ausencias marcadas con antelación', async () => {
+  const { awayRanges, awayOn, AWAY_RID } = await import('../js/calendar.js');
+  const votes = [
+    { rid: AWAY_RID, voter: 'bea@x.com', answers: { w1: { from: '2026-12-16', to: '2026-12-18', note: 'Boda' }, mal: { from: 'x' } } },
+    { rid: 'otro', voter: 'ana@x.com', answers: { o1: true } },
+  ];
+  const away = awayRanges(votes);
+  assert.equal(away.get('bea@x.com').length, 1, 'descarta las que no tienen fecha');
+  assert.equal(awayOn(away, 'bea@x.com', '2026-12-17').note, 'Boda');
+  assert.equal(awayOn(away, 'bea@x.com', '2026-12-19'), null);
+  // Bea no está el 17 (o2) y no ha respondido: cuenta como «no»; el 15 (o1) sigue pendiente.
+  const st = rehearsalStatus(r, group, votes, away);
+  const o2 = st.options.find((o) => o.id === 'o2');
+  assert.ok(o2.no.some((m) => m.id === 'b') && o2.away.b.note === 'Boda');
+  assert.ok(st.options.find((o) => o.id === 'o1').pending.some((m) => m.id === 'b'));
+  // Si responde que puede, manda su respuesta.
+  const st2 = rehearsalStatus(r, group, [...votes, { rid: 'x', voter: 'bea@x.com', answers: { o2: true } }], away);
+  assert.ok(st2.options.find((o) => o.id === 'o2').yes.some((m) => m.id === 'b'));
+});
