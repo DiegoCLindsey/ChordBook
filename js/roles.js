@@ -210,6 +210,44 @@ export function paint(cfg, key, text, a, b, v, on) {
 /** ¿Tiene la voz v algo marcado (o es la principal)? */
 export const voiceHasPart = (cfg, v) => cfg.main === v || Object.values(cfg.marks || {}).some((rs) => rs.some((r) => r.v === v));
 
+// ---------- Aspecto de cada instrumento: emoji y color ----------
+
+/** Por el nombre: [patrón, emoji, tono (0-360)]. El bajo va antes que la guitarra («guitarra baja»…). */
+const LOOKS = [
+  [/bajo|bass|contrabajo/, '🎸', 255],
+  [/guitar|requinto|eléctrica|electrica|acústica|acustica/, '🎸', 70],
+  [/bater|drum|percu|caj[oó]n|timbal|conga|bong/, '🥁', 25],
+  [/tecl|key|piano|sinte|synth|[oó]rgano/, '🎹', 175],
+  [/sax/, '🎷', 95],
+  [/trompet|trombón|trombon|tuba|metal|vient/, '🎺', 50],
+  [/viol[ií]n|viola|chelo|cello/, '🎻', 15],
+  [/ukel|banjo|mandol|bandurr|laúd|laud/, '🪕', 120],
+  [/acorde[oó]n/, '🪗', 330],
+  [/flaut/, '🪈', 200],
+  [/voz|voice|coro|cant|vocal/, '🎤', 300],
+];
+const KIND_LOOK = { voice: ['🎤', 300], bass: ['🎸', 255], chords: ['🎸', 70], plain: ['🥁', 25] };
+const fold = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+/** Emoji y tono de color de un instrumento o voz: el emoji elegido o, si no, uno según su nombre o tipo. */
+export function roleLook(r) {
+  const n = fold(r?.name);
+  const hit = LOOKS.find(([re]) => re.test(n) || re.test(fold(r?.id)));
+  const [emoji, hue] = hit ? [hit[1], hit[2]] : KIND_LOOK[r?.kind] || KIND_LOOK.chords;
+  return { emoji: r?.emoji || emoji, hue };
+}
+/** Emojis para elegir en un instrumento. */
+export const EMOJIS = ['🎸', '🥁', '🎹', '🎤', '🎷', '🎺', '🎻', '🪕', '🪗', '🪈', '🪇', '🎵', '🎶', '🎧', '🔊', '⭐'];
+/**
+ * Instrumento principal de un integrante: el primero que no es voz; si solo canta, su voz; sin
+ * nada, «Voz». → { role | null, name, emoji, hue }
+ */
+export function mainLook(group, member) {
+  const rs = (member?.roles || []).map((id) => roleOf(group, id)).filter(Boolean);
+  const r = rs.find((x) => x.kind !== 'voice') || rs[0] || null;
+  if (r) return { role: r, name: r.name, ...roleLook(r) };
+  return { role: null, name: member?.voice ? voiceName(member.voice) : 'Voz', ...roleLook({ kind: 'voice' }) };
+}
+
 // ---------- Limpieza de lo importado o de la nube ----------
 
 const str = (x, d) => (typeof x === 'string' && x ? x : d);
@@ -221,7 +259,8 @@ export function sanitizeRoles(list) {
     .filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id && !seen.has(r.id) && seen.add(r.id))
     .map((r) => {
       const kind = KINDS[r.kind] ? r.kind : 'chords';
-      return { id: r.id, name: str(r.name, 'Rol'), kind, ...(kind === 'voice' ? { color: Number.isInteger(r.color) && r.color >= 0 && r.color < PALETTE.length ? r.color : 0 } : {}) };
+      const emoji = typeof r.emoji === 'string' ? r.emoji.trim().slice(0, 16) : '';
+      return { id: r.id, name: str(r.name, 'Rol'), kind, ...(kind === 'voice' ? { color: Number.isInteger(r.color) && r.color >= 0 && r.color < PALETTE.length ? r.color : 0 } : {}), ...(emoji ? { emoji } : {}) };
     });
 }
 

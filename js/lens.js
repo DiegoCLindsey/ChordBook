@@ -102,27 +102,32 @@ const sizes = {};
 const TARGETS = [['cb-lens', '.tabbar', 1], ['cb-lens-head', '.home-bar', 10]];
 const CHROMA = 0.05;
 
-function mapUrl(w, h, r) {
+const maps = new Map();
+function mapUrl(w, h, r, edge = EDGE) {
+  const key = `${w}x${h}r${r}e${edge}`;
+  if (maps.has(key)) return maps.get(key);
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d');
-  ctx.putImageData(new ImageData(lensMap(w, h, r), w, h), 0, 0);
-  return c.toDataURL();
+  ctx.putImageData(new ImageData(lensMap(w, h, r, edge), w, h), 0, 0);
+  const url = c.toDataURL();
+  maps.set(key, url);
+  return url;
 }
 
 /** El filtro: el borde curva lo de detrás, y cada color un poco distinto (un leve arcoíris). */
-const filterSvg = (id, blur) => {
-  const dm = (k, res) => `<feDisplacementMap in="SourceGraphic" in2="map" scale="${SCALE * k}" xChannelSelector="R" yChannelSelector="G" result="${res}"/>`;
+const filterSvg = (id, blur, { scale = SCALE, sat = 1.6, map = '', w = 1, h = 1 } = {}) => {
+  const dm = (k, res) => `<feDisplacementMap in="SourceGraphic" in2="map" scale="${scale * k}" xChannelSelector="R" yChannelSelector="G" result="${res}"/>`;
   const only = (res, row, out) => `<feColorMatrix in="${res}" type="matrix" values="${row}" result="${out}"/>`;
   return `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
-    <feImage x="0" y="0" width="1" height="1" preserveAspectRatio="none" result="map"/>
+    <feImage x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none"${map ? ` href="${map}"` : ''} result="map"/>
     ${dm(1, 'dr')}${dm(1 + CHROMA / 2, 'dg')}${dm(1 + CHROMA, 'db')}
     ${only('dr', '1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0', 'r')}
     ${only('dg', '0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0', 'g')}
     ${only('db', '0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0', 'b')}
     <feBlend in="r" in2="g" mode="screen" result="rg"/><feBlend in="rg" in2="b" mode="screen" result="lens"/>
     <feGaussianBlur in="lens" stdDeviation="${blur}" edgeMode="duplicate" result="soft"/>
-    <feColorMatrix in="soft" type="saturate" values="1.6"/>
+    <feColorMatrix in="soft" type="saturate" values="${sat}"/>
   </filter>`;
 };
 
@@ -164,4 +169,41 @@ export function initLens(root = document.getElementById('app')) {
   addEventListener('resize', fit);
   fit();
   return true;
+}
+
+/**
+ * Filtro de cristal para algo de tamaño fijo (w×h, esquinas r): canto de `edge` px que curva lo de
+ * detrás `scale` px, difuminado `blur`. Para usarlo con `backdrop-filter: url(#id)`.
+ */
+export function glassFilter(id, w, h, r, { edge = EDGE, scale = SCALE, blur = 1, sat = 1.4 } = {}) {
+  return filterSvg(id, blur, { scale, sat, w, h, map: mapUrl(w, h, r, edge) });
+}
+
+/** OKLCH (l 0-1, c, h en grados) → [r, g, b] en 0-255 (sRGB, recortado). */
+export function oklchToRgb(l, c, h) {
+  const a = c * Math.cos((h * Math.PI) / 180), b = c * Math.sin((h * Math.PI) / 180);
+  const l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s_ = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const lin = [
+    4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
+    -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
+    -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_,
+  ];
+  return lin.map((x) => {
+    const v = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+    return Math.round(Math.min(1, Math.max(0, v)) * 255);
+  });
+}
+
+/**
+ * Posterizado por luminancia con el color de un tono: lo pasa a gris y lo deja en 4 niveles, de
+ * oscuro a claro, todos de ese color (así cualquier emoji queda del mismo estilo).
+ */
+export function posterFilter(id, hue) {
+  const ink = oklchToRgb(0.82, 0.12, hue);
+  const levels = [ink.map((x) => x * 0.28), ink.map((x) => x * 0.62), ink, ink.map((x) => x + (255 - x) * 0.6)];
+  const t = (i) => levels.map((l) => (l[i] / 255).toFixed(3)).join(' ');
+  return `<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/>`
+    + `<feComponentTransfer><feFuncR type="discrete" tableValues="${t(0)}"/><feFuncG type="discrete" tableValues="${t(1)}"/><feFuncB type="discrete" tableValues="${t(2)}"/></feComponentTransfer></filter>`;
 }

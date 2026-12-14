@@ -147,3 +147,18 @@ test('los grupos se sincronizan y fusionan como lo demás', async () => {
   assert.equal(parseLibrary(serializeLibrary(m)).groups.length, 2);
   assert.deepEqual(parseLibrary({ songs: [], books: [], gigs: [] }).groups, []);
 });
+
+test('cada instrumento con su emoji y su color; el principal de un integrante', async () => {
+  const { roleLook, mainLook } = await import('../js/roles.js');
+  assert.deepEqual(roleLook({ name: 'Bajo', kind: 'bass' }), { emoji: '🎸', hue: 255 });
+  assert.equal(roleLook({ name: 'Batería', kind: 'plain' }).emoji, '🥁');
+  assert.equal(roleLook({ name: 'Teclado', kind: 'chords' }).emoji, '🎹');
+  assert.equal(roleLook({ name: 'Cosa rara', kind: 'voice' }).hue, 300, 'sin nombre conocido, por su tipo');
+  assert.equal(roleLook({ name: 'Bajo', kind: 'bass', emoji: '🐳' }).emoji, '🐳', 'el elegido manda');
+  const g = { roles: [R('voice', 'voz'), { id: 'gtr', name: 'Guitarra', kind: 'chords' }, { id: 'bj', name: 'Bajo', kind: 'bass' }] };
+  assert.equal(mainLook(g, { roles: ['voz', 'gtr'] }).name, 'Guitarra', 'el primero que no es voz');
+  assert.equal(mainLook(g, { roles: ['voz'] }).role.id, 'voz', 'si solo canta, su voz');
+  assert.deepEqual(mainLook(g, { roles: [], voice: 2 }), { role: null, name: 'Voz 2', emoji: '🎤', hue: 300 });
+  assert.equal(mainLook(g, { roles: [] }).name, 'Voz', 'sin nada, voz');
+  assert.equal(sanitizeRoles([{ id: 'a', name: 'A', kind: 'chords', emoji: ' 🎻 ' }])[0].emoji, '🎻', 'se guarda el emoji');
+});
