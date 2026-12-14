@@ -5183,6 +5183,33 @@ const ownerLabel = (owner) => (state.gigs.includes(owner) ? `el bolo «${owner.n
  * Muestra una canción. Con seq (cancionero o bolo) y su posición, usa el tono y las
  * secciones de ese recorrido y permite pasar a la anterior o la siguiente.
  */
+/** Índice de un cancionero o bolo: sus canciones, con la que se ve marcada. */
+function seqListHtml(seq, pos) {
+  return `<ol class="seq-list">${seq.steps.map((st, i) => {
+    const from = seq.kind === 'gig' && st.owner && st.owner !== seq.container ? st.owner.name : '';
+    const sub = [st.song.artist, from].filter(Boolean).join(' · ');
+    return `<li><a class="seq-item${i === pos ? ' cur' : ''}" href="${seq.href(i, st)}"${i === pos ? ' aria-current="page"' : ''}>
+      <span class="seq-n">${i + 1}</span><span class="song-meta"><span class="song-title">${esc(st.song.title)}</span>${sub ? `<span class="song-artist">${esc(sub)}</span>` : ''}</span></a></li>`;
+  }).join('')}</ol>`;
+}
+/** En el móvil (o sin sitio para la lista al lado): el índice en un diálogo. */
+function seqIndexDialog(seq, pos) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'picker seq-dlg';
+  dlg.innerHTML = `<div class="picker-head"><h2>${esc(seq.container.name)}</h2><button class="btn" data-act="done">Cerrar</button></div>
+    <div class="picker-list">${seqListHtml(seq, pos)}</div>`;
+  document.body.append(dlg);
+  dlg.addEventListener('click', (e) => {
+    if (e.target.closest('[data-act=done]') || e.target === dlg) dlg.close();
+    else if (e.target.closest('a.seq-item')) dlg.close();
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
+  dlg.querySelector('.seq-item.cur')?.scrollIntoView({ block: 'center' });
+}
+/** Lo que se había desplazado la lista de al lado (para que no salte al cambiar de canción). */
+const seqSide = { key: null, top: 0, pos: -1 };
+
 function showViewer(id, seq = null, pos = -1) {
   const step = seq?.steps[pos];
   const song = seq ? step?.song : findSong(id);
@@ -5212,12 +5239,19 @@ function showViewer(id, seq = null, pos = -1) {
   const prev = neighbour(-1);
   const next = neighbour(1);
   const nextFrom = next && seq.kind === 'gig' && next.owner !== owner && next.owner !== seq.container ? ` · ${next.owner.name}` : '';
+  // Con lista (cancionero o bolo): al lado en pantallas grandes; en el título, su índice.
+  const listed = seq && (seq.kind === 'book' || seq.kind === 'gig');
+  const sideKey = listed ? seqKey(seq) : null;
+  // Hacia dónde se va (para que la letra entre por ese lado).
+  document.documentElement.dataset.navDir = sideKey && sideKey === seqSide.key && pos < seqSide.pos ? 'back' : 'fwd';
 
   document.title = `${song.title} · ChordBook`;
   app.innerHTML = `
     <header class="bar">
       <a class="icon-btn" href="${backHref}" aria-label="${seq ? `Volver a ${esc(ownerLabel(seq.container))}` : 'Volver a la biblioteca'}">${ICON.back}</a>
-      <div class="bar-title"><div class="t">${esc(song.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>
+      ${listed
+        ? `<button class="bar-title seq-open" data-act="index" aria-label="Índice de ${esc(seq.container.name)}" title="Índice: saltar a otra canción"><div class="t">${esc(song.title)}</div><div class="s">${sub}<span class="seq-chev">${ICON.chevron}</span></div></button>`
+        : `<div class="bar-title"><div class="t">${esc(song.title)}</div>${sub ? `<div class="s">${sub}</div>` : ''}</div>`}
       ${seq
         ? `<button class="icon-btn" data-act="sections" aria-pressed="false" aria-label="Secciones visibles en ${esc(ownerLabel(owner))}" title="Secciones de ${esc(ownerLabel(owner))}">${ICON.layers}</button>`
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
@@ -5237,6 +5271,9 @@ function showViewer(id, seq = null, pos = -1) {
       <button class="btn sm primary" data-act="comments">Hecho</button>
     </div>
     <div id="rolebar"></div>
+    ${listed ? `<nav class="seq-side" aria-label="Canciones de ${esc(seq.container.name)}">
+      <a class="seq-side-h" href="${backHref}"><span class="song-title">${esc(seq.container.name)}</span><span class="song-artist">${plural(seq.steps.length, 'canción', 'canciones')}</span></a>
+      ${seqListHtml(seq, pos)}</nav>` : ''}
     <main class="sheet" id="sheet"></main>
     <div class="voice-dock" id="voicedock" hidden></div>
     <footer class="controls${prev || next ? ' has-nav' : ''}">
@@ -5252,6 +5289,21 @@ function showViewer(id, seq = null, pos = -1) {
 
   const sheet = $('#sheet');
   const tstep = step || { song, entry: null, owner: null };
+  const side = $('.seq-side');
+  if (side) {
+    // Misma lista: donde estaba; si la actual no se ve, hasta ella.
+    if (seqSide.key === sideKey) side.scrollTop = seqSide.top;
+    const cur = side.querySelector('.seq-item.cur');
+    if (cur) {
+      const r = cur.getBoundingClientRect();
+      const box = side.getBoundingClientRect();
+      if (r.top < box.top + 60 || r.bottom > box.bottom) side.scrollTop += r.top - box.top - box.height / 3;
+    }
+    side.addEventListener('scroll', () => { seqSide.top = side.scrollTop; }, { passive: true });
+  }
+  seqSide.key = sideKey;
+  seqSide.top = side ? side.scrollTop : 0;
+  seqSide.pos = pos;
   let aid = null;
   const draw = () => {
     const off = stepOffset(tstep);
@@ -5334,6 +5386,10 @@ function showViewer(id, seq = null, pos = -1) {
       }
       case 'as':
         chooseViewer(place).then((changed) => changed && sheet.isConnected && draw());
+        break;
+      case 'index':
+        if (side && getComputedStyle(side).display !== 'none') side.querySelector('.seq-item.cur')?.focus();
+        else seqIndexDialog(seq, pos);
         break;
       case 'cont':
         // Modo continuo desde esta canción y por donde se va leyendo.
