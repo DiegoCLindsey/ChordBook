@@ -99,9 +99,8 @@ const sizes = {};
 // arcoíris 5 %, desenfoque 1; la cabecera, más esmerilada). El desenfoque va dentro del filtro: Chrome no
 // aplica un blur() de CSS que vaya detrás de un url() en backdrop-filter, y con más de
 // unos 10 px descarta el filtro entero.
-// El reproductor (suelto o abajo, encima de la barra), con la lente de la barra (lo de dentro
-// va sobre otra capa más esmerilada: ver app.css).
-const TARGETS = [['cb-lens', '.tabbar', 1], ['cb-lens-head', '.home-bar', 10], ['cb-lens-player', '#aid', 2]];
+// El reproductor (suelto o abajo, encima de la barra), con la misma lente que la barra.
+const TARGETS = [['cb-lens', '.tabbar', 1], ['cb-lens-head', '.home-bar', 10], ['cb-lens-player', '#aid', 1]];
 const CHROMA = 0.05;
 
 const maps = new Map();

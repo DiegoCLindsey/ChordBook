@@ -20,7 +20,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   ordenador, encendidos):
   - **Cristal en listas y calendario**: cada fila y cada día desenfocan lo de detrás.
   - **Lente en la barra y el reproductor**: la barra de pestañas, el reproductor (suelto o abajo,
-    encima de la barra) y la cabecera de la portada curvan lo que pasa
+    encima de la barra, con el mismo cristal, color y filo de luz que ella) y la cabecera de la
+    portada curvan lo que pasa
     por detrás en los bordes, con un leve arcoíris (`js/lens.js`, un filtro SVG). Solo en los
     navegadores basados en Chromium (Chrome, Edge, Samsung Internet…) y sin «reducir
     movimiento»; en Safari (todo el iPhone) y Firefox se queda el cristal esmerilado.
