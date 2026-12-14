@@ -451,7 +451,7 @@ function studyPanel() {
     aside.querySelector('#sp-vol input').addEventListener('input', (e) => setStudyVolume(Number(e.target.value)));
     // Abajo (pantalla estrecha), el contenido deja sitio al reproductor.
     new ResizeObserver(() => document.body.style.setProperty('--dock-h', `${aside.offsetHeight}px`)).observe(aside);
-    setInterval(studyTick, 200);
+    steadyTick(studyTick, 250);
     // Si se mueve la hoja a mano, durante un rato no se la lleva a la sección que suena.
     const touched = () => { study.touched = performance.now(); };
     for (const ev of ['wheel', 'touchmove']) window.addEventListener(ev, touched, { passive: true });
@@ -459,6 +459,30 @@ function studyPanel() {
   }
   return aside;
 }
+
+/**
+ * Llama a fn cada ms, también con la pestaña en segundo plano: ahí el navegador frena los
+ * temporizadores de la página (a uno por segundo o, al rato, a uno por minuto), pero no los de
+ * un worker. Sin workers, un temporizador normal.
+ */
+function steadyTick(fn, ms) {
+  try {
+    const url = URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${ms});`], { type: 'text/javascript' }));
+    new Worker(url).onmessage = () => fn();
+    return;
+  } catch { /* sin workers */ }
+  setInterval(fn, ms);
+}
+
+// Registro del reproductor (lo último que ha pasado), para entender un fallo: en la consola del
+// navegador, chordbookPlayerLog().
+const playerLog = [];
+function plog(...a) {
+  playerLog.push(`${new Date().toISOString().slice(11, 23)} ${document.hidden ? 'oculta ' : 'visible'} ${a.join(' ')}`);
+  if (playerLog.length > 400) playerLog.shift();
+}
+window.chordbookPlayerLog = () => { console.log(playerLog.join('\n')); return playerLog.length; };
+document.addEventListener('visibilitychange', () => plog('pestaña', document.visibilityState));
 
 // Navegador de móvil (con «Sitio de ordenador» en Chrome dice que no, y Spotify da la canción entera).
 const IS_MOBILE = navigator.userAgentData?.mobile ?? (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
@@ -485,6 +509,7 @@ const study = {
   resumeAt: 0, // segundo por el que seguir al dar al play (lo guardado)
   resumeSong: null,
   kick: null, // audio al que se ha pedido que suene (se insiste hasta que suene)
+  heard: 0, // cuándo llegó el último aviso del reproductor con este audio (0: ninguno aún)
   aid: null, // enciende o apaga el mástil (lo pone mountAid; en las listas no hay)
 };
 /** Volumen de la canción (0–100), en este dispositivo. */
@@ -531,8 +556,14 @@ function studyTick() {
   if (!study.view || !study.playing || !study.ctrl) return;
   studyProg();
   savePlayer();
-  // Si el aviso del final no llega, el final se nota por el tiempo.
-  if (study.dur && study.pos >= study.dur - 4000 && studyNow() * 1000 >= study.dur - 150) return studyEnded();
+  // Si el aviso del final no llega, el final se nota por el tiempo. Con la pestaña en segundo
+  // plano el reproductor puede dejar de avisar por dónde va: entonces se cuenta desde el último
+  // aviso, con un poco de margen.
+  const near = study.pos >= study.dur - 4000;
+  if (study.dur && studyNow() * 1000 >= study.dur + (near ? -150 : 2000)) {
+    plog('fin por tiempo', Math.round(studyNow()), '/', Math.round(study.dur / 1000));
+    return studyEnded();
+  }
   const i = studyIndex();
   const song = study.view.queue[i];
   const tl = timeline(song);
@@ -699,8 +730,20 @@ function studyReady(a = null) {
   // Con la app en una pestaña de fondo, el reproductor tarda más en tener la canción y el primer
   // «play» se pierde: se insiste un rato, hasta que suene (o se pare a mano).
   const want = study.kick = study.loaded;
+  plog('play', want);
   for (const ms of [1500, 3500, 7000, 12000]) {
-    setTimeout(() => { if (study.kick === want && study.loaded === want && !study.playing) study.ctrl?.play(); }, ms);
+    setTimeout(() => {
+      if (study.kick !== want || study.loaded !== want || study.playing) return;
+      // Se insiste si el reproductor ha dicho que está parado; sin ningún aviso (pestaña en
+      // segundo plano), un «play» de más podría volver a empezar la canción: se da por sonando.
+      if (study.heard || !document.hidden) { plog('play otra vez', ms); study.ctrl?.play(); }
+      else if (ms === 3500) {
+        plog('sin avisos: se da por sonando');
+        study.playing = true;
+        study.pos = 0;
+        study.at = performance.now() - 3500;
+      }
+    }, ms);
   }
 }
 
@@ -734,16 +777,21 @@ function studyLoad(song) {
   study.loaded = a;
   study.playing = false;
   study.pos = 0;
-  study.dur = 0;
   study.ended = false;
   // Un rato después de cambiar de canción aún pueden llegar avisos de la anterior (parada al
   // final): no son de esta, y tomarlos por su final haría saltar varias canciones seguidas.
   study.fresh = performance.now() + 3000;
   study.kick = null;
+  study.heard = 0;
+  study.dur = durs.get(a) || 0; // si ya ha sonado antes, se sabe cuánto dura
+  plog('carga', a);
   pl.load(audioId(a));
   studyLogin();
   savePlayer(true);
 }
+
+/** Lo que dura cada audio que ya ha sonado (para notar su final aunque no haya avisos). */
+const durs = new Map();
 
 /** Estado que manda el iframe: al acabar la canción, pasa a la siguiente si se ha pedido. */
 function studyUpdate(d) {
@@ -751,6 +799,9 @@ function studyUpdate(d) {
     if (Number.isFinite(d.position) && d.position >= 3000 && performance.now() < study.fresh) return;
     study.fresh = 0;
   }
+  if (document.hidden || !study.heard || !d.isPaused !== study.playing) plog('aviso', d.isPaused ? 'parado' : d.isBuffering ? 'cargando' : 'suena', Math.round((d.position || 0) / 1000), '/', Math.round((d.duration || 0) / 1000));
+  study.heard = performance.now();
+  if (Number.isFinite(d.duration) && d.duration > 0 && study.loaded) durs.set(study.loaded, d.duration);
   const wasPlaying = study.playing;
   const before = studyNow() * 1000; // por dónde iba (contando el tiempo desde el último aviso)
   study.playing = !d.isPaused && !d.isBuffering ? true : d.isBuffering ? study.playing : false;
@@ -788,6 +839,7 @@ function studyUpdate(d) {
 function studyEnded() {
   if (study.ended) return;
   study.ended = true;
+  plog('acabada', study.loaded, studyAuto() ? '→ siguiente' : '');
   if (study.playing) study.ctrl?.pause(); // que no siga con otra cosa
   study.playing = false;
   setActive(null);
