@@ -1,6 +1,6 @@
 // Color de la portada de una canción, para teñir el reproductor como tiñe Spotify su widget.
 // El widget es de otra web y no deja leer su color: se saca de la misma portada (la da el oEmbed
-// de Spotify) eligiendo el tono que más pesa y dejándolo en una luz media.
+// de Spotify) como lo hace Spotify (ver pickColor y tintOf).
 
 /** RGB (0-255) → HSL (0-1). */
 export function rgbToHsl(r, g, b) {
@@ -26,34 +26,63 @@ export function hslToRgb(h, s, l) {
 }
 
 /**
- * El color que manda en unos píxeles RGBA: se agrupan por tono (los grises, aparte) y gana el
- * grupo que más pesa, contando más los colores vivos; se devuelve la media de ese grupo.
+ * El color que elige Spotify (sacado comparando con su widget): si en la portada hay algo vivo
+ * (saturación ≥ 0,5), el más saturado aunque sea poco (unos titulares rojos, una franja dorada);
+ * si no, el que más hay (sin casi blancos ni casi negros). Píxeles RGBA → [r, g, b].
  */
 export function pickColor(px) {
-  const bins = Array.from({ length: 13 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  const n = px.length >> 2;
+  const viv = Array.from({ length: 24 }, () => ({ c: 0, r: 0, g: 0, b: 0, s: 0 }));
+  const all = new Map();
+  let total = 0;
   for (let i = 0; i + 3 < px.length; i += 4) {
     if (px[i + 3] < 128) continue;
-    const [r, g, b] = [px[i], px[i + 1], px[i + 2]];
+    total++;
+    const r = px[i], g = px[i + 1], b = px[i + 2];
     const [h, s, l] = rgbToHsl(r, g, b);
-    const grey = s < 0.18 || l < 0.08 || l > 0.94;
-    const k = grey ? 12 : Math.floor(h * 12) % 12;
-    const w = grey ? 0.6 : 1 + s * 2 * (1 - Math.abs(l - 0.5));
-    const bin = bins[k];
-    bin.w += w; bin.r += r * w; bin.g += g * w; bin.b += b * w;
+    if (s >= 0.5 && l >= 0.2 && l <= 0.85) {
+      const v = viv[Math.floor(h * 24) % 24];
+      v.c++; v.r += r; v.g += g; v.b += b; v.s += s;
+    }
+    if (l > 0.1 && l < 0.9) {
+      const k = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+      const e = all.get(k) || all.set(k, { c: 0, r: 0, g: 0, b: 0 }).get(k);
+      e.c++; e.r += r; e.g += g; e.b += b;
+    }
   }
-  const best = bins.reduce((a, x) => (x.w > a.w ? x : a));
-  if (!best.w) return null;
-  return [best.r, best.g, best.b].map((x) => Math.round(x / best.w));
+  if (!total) return null;
+  const min = Math.max(2, total * 0.002);
+  const best = viv.filter((v) => v.c >= min).reduce((a, v) => (!a || v.s / v.c + Math.min(1, v.c / (n * 0.1)) * 0.1 > a.s / a.c + Math.min(1, a.c / (n * 0.1)) * 0.1 ? v : a), null);
+  const pick = best || [...all.values()].reduce((a, e) => (!a || e.c > a.c ? e : a), null);
+  if (!pick) { // todo casi blanco o casi negro: la media
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i + 3 < px.length; i += 4) if (px[i + 3] >= 128) { r += px[i]; g += px[i + 1]; b += px[i + 2]; }
+    return [r, g, b].map((x) => Math.round(x / total));
+  }
+  return [pick.r, pick.g, pick.b].map((x) => Math.round(x / pick.c));
 }
 
-/** Un color de portada → el tinte (luz media y sin pasarse de saturado), «r g b». */
-export function tintOf(rgb) {
+const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+/** Luminancia relativa (WCAG) de un color RGB. */
+export const luminance = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+
+/**
+ * Un color de portada → el fondo del widget: Spotify lo lleva siempre a la misma oscuridad
+ * (luminancia ≈ 0,087, buen contraste con letra blanca) sumando o restando lo mismo a los tres
+ * canales (por eso un dorado acaba con el azul a 0). → «r g b».
+ */
+export function tintOf(rgb, target = 0.087) {
   if (!rgb) return null;
-  const [h, s, l] = rgbToHsl(...rgb);
-  return hslToRgb(h, Math.min(s, 0.7), Math.min(0.46, Math.max(0.3, l))).join(' ');
+  const at = (k) => rgb.map((x) => Math.min(255, Math.max(0, Math.round(x - k))));
+  let lo = -255, hi = 255;
+  for (let i = 0; i < 24; i++) {
+    const k = (lo + hi) / 2;
+    if (luminance(at(k)) > target) lo = k; else hi = k;
+  }
+  return at(hi).join(' ');
 }
 
-const KEY = 'chordbook.sp-tints';
+const KEY = 'chordbook.sp-tints2'; // 2: con el método de Spotify (los de antes no valen)
 let memo = null;
 
 /**
@@ -72,10 +101,10 @@ export async function spotifyTint(id, { kv, fetch = globalThis.fetch } = {}) {
     img.src = src;
     await img.decode();
     const c = document.createElement('canvas');
-    c.width = c.height = 24;
+    c.width = c.height = 96;
     const g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(img, 0, 0, 24, 24);
-    const t = tintOf(pickColor(g.getImageData(0, 0, 24, 24).data));
+    g.drawImage(img, 0, 0, 96, 96);
+    const t = tintOf(pickColor(g.getImageData(0, 0, 96, 96).data));
     if (!t) return null;
     memo[id] = t;
     const keys = Object.keys(memo);
