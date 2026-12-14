@@ -4302,12 +4302,17 @@ function showCalendar(only) {
     acts.hidden = !!aw || !day || day < now || (!canAway && !canPropose);
     acts.innerHTML = acts.hidden ? '' : `${canAway ? `<button class="btn" data-act="markaway">${ICON.calendar}<span>Marcar ausencia</span></button>` : ''}
       ${canPropose ? `<button class="btn primary" data-act="propose">${ICON.plus}<span>Proponer ensayo</span></button>` : ''}`;
-    const list = day ? byDay.get(day) || [] : events.filter((e) => e.date >= now).slice(0, 30);
+    // En la lista, solo bolos y ensayos; las ausencias se ven rayadas en el mes y, al tocar un
+    // día, en una línea aparte («No están: …»).
+    const dayAll = day ? byDay.get(day) || [] : [];
+    const list = day ? dayAll.filter((e) => e.kind !== 'away') : events.filter((e) => e.kind !== 'away' && e.date >= now).slice(0, 30);
+    const away = dayAll.filter((e) => e.kind === 'away');
     $('#calhead').textContent = day ? longDate(day) : 'Próximamente';
     const multi = shown.length > 1;
-    $('#list').innerHTML = list.length
+    $('#list').innerHTML = (list.length
       ? (day ? list.map((e) => eventItem(e, multi)) : list.map((e, i) => `${i === 0 || list[i - 1].date !== e.date ? `<li class="ev-date">${esc(longDate(e.date))}</li>` : ''}${eventItem(e, multi)}`)).join('')
-      : `<li class="empty">${day ? 'Nada este día.' : 'No hay nada programado.'}${!day && (canAway || canPropose) ? '<br>Toca un día para marcar una ausencia o proponer un ensayo.' : ''}</li>`;
+      : `<li class="empty">${day ? 'Ni bolos ni ensayos este día.' : 'No hay nada programado.'}${!day && (canAway || canPropose) ? '<br>Toca un día para marcar una ausencia o proponer un ensayo.' : ''}</li>`)
+      + (away.length ? `<li class="cal-away-line"><i class="cal-sw away"></i><span><b>No están:</b> ${away.map((e) => `${esc(e.title.replace(/ no está$/, ''))}${e.sub ? ` <span class="muted">(${esc(e.sub)})</span>` : ''}`).join(', ')}</span></li>` : '');
     app.querySelector('.add-card[data-act=propose]').hidden = !!aw || !!day || !canPropose;
     // La barra de la ausencia no se rehace mientras se escribe en ella.
     if (!$('#awaybar').contains(document.activeElement)) drawBar();

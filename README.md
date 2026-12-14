@@ -352,7 +352,8 @@ al entrar con ella, ve el grupo y se ve como su integrante («yo»), sin elegir 
   próximo o lo del día que se toque. Se filtra por grupo (se recuerda en el dispositivo).
   Los días se realzan: un **bolo** llena el día de color, un **ensayo** lo bordea en verde (una
   propuesta, en amarillo discontinuo) y una **ausencia** raya el fondo en rosa. Al marcar una
-  ausencia, el tramo que eliges va en rojo.
+  ausencia, el tramo que eliges va en rojo. La lista de debajo es solo de bolos y ensayos; al tocar
+  un día, una línea dice quién no está.
   Al tocar un día (de hoy en adelante) salen **«Marcar ausencia»** y **«Proponer ensayo»**.
 - **Ensayos**: quien puede editar propone uno con **varias opciones** de día y hora (más
   lugar, duración, repertorio y nota). Cada integrante marca en cada opción «Puedo» o «No

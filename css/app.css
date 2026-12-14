@@ -1400,6 +1400,8 @@ dialog.confirm::backdrop, dialog.picker::backdrop { backdrop-filter: blur(2px); 
 
 /* Ausencias marcadas con antelación */
 .songs .ev-away { border-left-color: var(--ev-away); }
+.cal-away-line { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.2rem; font-size: 0.88rem; }
+.cal-away-line .cal-sw { flex: none; }
 .ev-away .ev-kind { color: var(--ev-away); }
 .av-away { color: var(--ev-away); font-weight: 700; }
 .away-item { align-items: center; }
