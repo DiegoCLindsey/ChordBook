@@ -1724,3 +1724,24 @@ button.mem-card { cursor: pointer; }
 .emoji-pick { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.4rem; }
 .emoji-opt { width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 1.25rem; cursor: pointer; }
 .emoji-opt:hover { border-color: var(--accent); }
+
+/* Reproductor teñido del color de la portada (como el widget de Spotify), de cristal. */
+.aid { --tint: rgb(var(--sp-tint, 128 128 128)); transition: background-color 0.6s, border-color 0.6s; }
+.aid.tinted .study {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tint) 30%, transparent), color-mix(in srgb, var(--tint) 14%, transparent));
+  border-color: color-mix(in srgb, var(--tint) 45%, transparent);
+}
+body.study-float .aid.tinted:not([hidden]), body.study-dock .aid.tinted:not([hidden]) {
+  background: color-mix(in srgb, var(--tint) 30%, var(--surface)); border-color: color-mix(in srgb, var(--tint) 50%, var(--border));
+}
+[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), [data-theme='dark'] body.study-dock .aid.tinted:not([hidden]) {
+  background: color-mix(in srgb, var(--tint) 55%, var(--surface));
+}
+html.glass body.study-float .aid.tinted:not([hidden]), html.glass body.study-dock .aid.tinted:not([hidden]) {
+  background: color-mix(in srgb, var(--tint) 34%, color-mix(in srgb, var(--surface) 40%, transparent));
+  border-color: color-mix(in srgb, var(--tint) 40%, rgb(255 255 255 / 0.5));
+}
+html.glass[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.glass[data-theme='dark'] body.study-dock .aid.tinted:not([hidden]) {
+  background: color-mix(in srgb, var(--tint) 58%, transparent);
+  border-color: color-mix(in srgb, var(--tint) 50%, rgb(255 255 255 / 0.14));
+}

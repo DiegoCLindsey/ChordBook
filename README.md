@@ -188,6 +188,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     Si el primer «play» se pierde y el reproductor dice que sigue parado,
     insiste unos segundos. Si aun así falla, `chordbookPlayerLog()` en la consola del navegador
     enseña lo que ha pasado (avisos, finales, cargas, pestaña visible u oculta).
+    Con Spotify, la ventana del reproductor se tiñe (de cristal) del color de la portada de la
+    canción, como el propio widget: se saca de la portada (la da el oEmbed de Spotify) y se
+    recuerda en el dispositivo. Si no se puede leer, se queda como siempre.
     **Volumen**: una barra en el reproductor, solo para la música (se recuerda en el
     dispositivo); con YouTube. El reproductor de Spotify incrustado no deja cambiar el
     volumen desde fuera, así que con Spotify no sale.

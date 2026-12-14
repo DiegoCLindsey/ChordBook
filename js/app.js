@@ -15,6 +15,7 @@ import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
 import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE, AWAY_RID, awayRanges, awayOn } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
+import { spotifyTint } from './tint.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -748,6 +749,7 @@ function studyLoad(song) {
   const open = document.getElementById('sp-open');
   open.hidden = src !== 'spotify' || !IS_MOBILE;
   if (src === 'spotify') open.href = spotifyUrl(audioId(a));
+  studyTint(src === 'spotify' ? a : null);
   document.querySelectorAll('#sp-frame .sp-src').forEach((w) => { w.hidden = w.dataset.src !== src; });
   if (!a) study.marking = false;
   studyMarks();
@@ -774,6 +776,20 @@ function studyLoad(song) {
   pl.load(audioId(a));
   studyLogin();
   savePlayer(true);
+}
+
+/** Tiñe el reproductor del color de la portada (como el widget de Spotify); sin Spotify, sin tinte. */
+function studyTint(a) {
+  const aid = document.getElementById('aid');
+  if (!aid) return;
+  study.tintFor = a;
+  const set = (t) => {
+    if (study.tintFor !== a) return;
+    aid.classList.toggle('tinted', !!t);
+    if (t) aid.style.setProperty('--sp-tint', t);
+  };
+  if (!a) return set(null);
+  spotifyTint(audioId(a), { kv }).then(set);
 }
 
 /** Lo que dura cada audio que ya ha sonado (para la barra de progreso antes del primer aviso). */
