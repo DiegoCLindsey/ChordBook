@@ -154,28 +154,38 @@ const CARD = { dark: [[18, 18, 22], 0.58], light: [[246, 244, 239], 0.6] };
 export const LIGHT_TINT = 0.55;
 
 /**
- * Colores de una canción a partir de su tinte («r g b»): el acento es el complementario (tono
- * +180°), claro en tema oscuro y oscuro en el claro, con la luz corregida hasta leerse bien
- * (contraste 4,5) sobre la tarjeta; la luz del fondo es el mismo tono, más luminoso. El tinte del
- * reproductor y la barra es el de Spotify en el tema oscuro y, en el claro, el mismo aclarado.
- * → { dark: { tint, acc, glow }, light: { tint, acc, glow } } en «r g b».
+ * Colores de una canción a partir de su tinte («r g b»):
+ * - tint: el del reproductor y la barra; el de Spotify en el tema oscuro y, en el claro, el mismo
+ *   aclarado (pastel).
+ * - acc: el acento de la app, el complementario (tono +180°). En el oscuro, claro y con contraste
+ *   4,5 sobre la tarjeta; en el claro, lo más clarito que se lee (contraste 3, el de iconos y
+ *   controles) para que vaya con los pasteles. ink: la letra sobre él (blanca u oscura, la que más
+ *   se lee).
+ * - glow y comp: los dos colores del fondo (el de la canción y el complementario); en el claro,
+ *   pasteles.
+ * → { dark: {...}, light: {...} } con todo en «r g b».
  */
 export function songColors(tint) {
   const rgb = String(tint).split(' ').map(Number);
   const [, C, H] = toOklch(rgb);
+  const HC = (H + 180) % 360;
   const out = {};
   for (const theme of ['dark', 'light']) {
     const light = theme === 'light';
     const t = light ? tintOf(rgb, LIGHT_TINT) : rgb.join(' ');
     const card = mix(t.split(' ').map(Number), CARD[theme][0], CARD[theme][1]);
-    let L = light ? 0.5 : 0.82;
-    let acc = oklchFit([L, 0.13, (H + 180) % 360]);
-    for (let i = 0; i < 40 && contrast(acc, card) < 4.5; i++) {
+    const min = light ? 3 : 4.5;
+    let L = light ? 0.74 : 0.82;
+    let acc = oklchFit([L, 0.13, HC]);
+    for (let i = 0; i < 60 && contrast(acc, card) < min; i++) {
       L += light ? -0.01 : 0.01;
-      acc = oklchFit([L, 0.13, (H + 180) % 360]);
+      acc = oklchFit([L, 0.13, HC]);
     }
-    const glow = oklchFit([light ? 0.78 : 0.62, Math.max(0.06, Math.min(0.16, C * 1.4)), H]);
-    out[theme] = { tint: t, acc: acc.join(' '), glow: glow.join(' ') };
+    const ink = contrast(acc, [255, 255, 255]) >= contrast(acc, [13, 13, 16]) ? [255, 255, 255] : [13, 13, 16];
+    const chroma = Math.max(0.06, Math.min(0.16, C * 1.4));
+    const glow = oklchFit([light ? 0.86 : 0.62, light ? Math.min(chroma, 0.11) : chroma, H]);
+    const comp = light ? oklchFit([0.86, 0.09, HC]) : acc;
+    out[theme] = { tint: t, acc: acc.join(' '), ink: ink.join(' '), glow: glow.join(' '), comp: comp.join(' ') };
   }
   return out;
 }

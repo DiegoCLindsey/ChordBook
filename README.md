@@ -195,6 +195,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     misma oscuridad que su widget) y se recuerda en el dispositivo. Si no se puede leer, se queda como siempre.
     En el tema claro se usa lo análogo: el mismo color aclarado igual que Spotify lo oscurece
     (sumando lo mismo a los tres canales, hasta un pastel luminoso), para que no quede apagado.
+    Y todo va a juego: en el claro, el acento (el complementario) es lo más clarito que se lee
+    (contraste 3, con letra blanca u oscura encima según se lea mejor) y el fondo usa pasteles
+    del color y de su complementario.
     La **barra de pestañas** se tiñe del mismo color. Mientras suena, el **acento de toda la app** pasa a ser el complementario de ese color (tono
     opuesto, claro en tema oscuro y oscuro en el claro, siempre legible) y el **degradado del
     fondo** de las listas usa los dos: el de la canción a la izquierda y el complementario a la

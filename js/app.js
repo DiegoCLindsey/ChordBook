@@ -798,6 +798,8 @@ function studyTint(a) {
       root.style.setProperty(`--song-tint-${th}`, c[th].tint);
       root.style.setProperty(`--song-acc-${th}`, c[th].acc);
       root.style.setProperty(`--song-glow-${th}`, c[th].glow);
+      root.style.setProperty(`--song-comp-${th}`, c[th].comp);
+      root.style.setProperty(`--song-ink-${th}`, c[th].ink);
     }
   };
   if (!a) return set(null);
