@@ -1778,22 +1778,23 @@ html.song-tinted .aid.tinted .sp-play {
 body.study-float:has(.tabbar) .aid:not([hidden]), body.study-dock:has(.tabbar) .aid:not([hidden]) {
   left: 0; right: 0; margin-inline: auto; width: min(440px, calc(100vw / var(--k, 1) - 1.4rem));
 }
-/* Y con la lente, de cristal que refracta como la barra (ver lens.js, #cb-lens-player). */
+/* Y con la lente, de cristal que refracta como la barra (ver lens.js, #cb-lens-player); más
+   esmerilado y con más velo que ella, para que lo de detrás no se lea entre lo suyo. */
 html.lens body.study-float .aid:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  background: color-mix(in srgb, var(--surface) 28%, transparent); border-color: transparent;
+  background: color-mix(in srgb, var(--surface) 60%, transparent); border-color: transparent;
   backdrop-filter: url(#cb-lens-player) brightness(1.05); -webkit-backdrop-filter: url(#cb-lens-player) brightness(1.05);
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3), 0 12px 30px rgb(10 10 30 / 0.2);
 }
 html.lens[data-theme='dark'] body.study-float .aid:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  background: color-mix(in srgb, var(--surface) 26%, transparent);
+  background: color-mix(in srgb, var(--surface) 58%, transparent);
   backdrop-filter: url(#cb-lens-player) brightness(0.95); -webkit-backdrop-filter: url(#cb-lens-player) brightness(0.95);
   box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06), 0 12px 30px rgb(0 0 0 / 0.4);
 }
 html.lens body.study-float .aid.tinted:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
-  background: color-mix(in srgb, var(--tint) 30%, transparent); border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 34%, color-mix(in srgb, var(--surface) 50%, transparent)); border-color: transparent;
 }
 html.lens[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
-  background: color-mix(in srgb, var(--tint) 50%, transparent); border-color: transparent;
+  background: color-mix(in srgb, var(--tint) 62%, color-mix(in srgb, var(--surface) 40%, transparent)); border-color: transparent;
 }
 
 /* La barra de pestañas, teñida del color del reproductor (como él: más en el tema oscuro). */

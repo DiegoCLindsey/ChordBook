@@ -101,7 +101,7 @@ const sizes = {};
 // unos 10 px descarta el filtro entero.
 // El reproductor (suelto o abajo, encima de la barra), con la lente de la barra y un poco más de
 // esmerilado para que se lea lo de dentro.
-const TARGETS = [['cb-lens', '.tabbar', 1], ['cb-lens-head', '.home-bar', 10], ['cb-lens-player', '#aid', 2]];
+const TARGETS = [['cb-lens', '.tabbar', 1], ['cb-lens-head', '.home-bar', 10], ['cb-lens-player', '#aid', 10]];
 const CHROMA = 0.05;
 
 const maps = new Map();
