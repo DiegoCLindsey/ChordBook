@@ -165,10 +165,19 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     entera aquí, con todo; en ese modo la página se dibuja como en un ordenador (diminuta):
     **Ajustes → Interfaz grande** la amplía hasta el ancho de la pantalla y la deja como en el
     móvil (se recuerda en ese dispositivo; en un ordenador solo agranda un poco). Al salir de
-    las canciones, la música para. Con la música en otra pestaña (la de ChordBook sin
-    verse), al acabar una canción pasa igual a la siguiente: la hoja y el reproductor
-    cambian sin esperar a que se vuelva a la pestaña, y si el primer «play» se pierde (el
-    reproductor tarda más en una pestaña de fondo) insiste unos segundos hasta que suena.
+    **El reproductor es aparte de las pantallas**: al salir de la lista (o de sus canciones)
+    sigue sonando, suelto (en el ordenador, una tarjeta abajo a la derecha; en el móvil, abajo,
+    encima de las pestañas), y pasa de canción él solo dentro de su lista. Solo lo cierra su ✕
+    o abrir otra lista (otro bolo o cancionero: lo de antes para y toma la nueva); abrir una
+    canción suelta no le quita su lista. Se recuerda en el navegador: al volver a abrir la app
+    reaparece con su lista y por donde iba.
+    Con la música en otra pestaña (la de ChordBook sin verse), al acabar una canción pasa igual
+    a la siguiente: el reproductor de Spotify deja de decir por dónde va en una pestaña de
+    fondo, así que el final se calcula por el tiempo desde su último aviso (y lo que dura cada
+    canción que ya ha sonado se recuerda); el reloj que lo vigila va en un *worker*, que el
+    navegador no frena. Si el primer «play» se pierde y el reproductor dice que sigue parado,
+    insiste unos segundos. Si aun así falla, `chordbookPlayerLog()` en la consola del navegador
+    enseña lo que ha pasado (avisos, finales, cargas, pestaña visible u oculta).
     **Volumen**: una barra en el reproductor, solo para la música (se recuerda en el
     dispositivo); con YouTube. El reproductor de Spotify incrustado no deja cambiar el
     volumen desde fuera, así que con Spotify no sale.
