@@ -1745,3 +1745,30 @@ html.glass[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.g
   background: color-mix(in srgb, var(--tint) 58%, transparent);
   border-color: color-mix(in srgb, var(--tint) 50%, rgb(255 255 255 / 0.14));
 }
+
+/* Con una canción de Spotify sonando (html.song-tinted, lo pone el reproductor): el acento de toda
+   la app es el complementario del color de la canción, y el degradado de las listas usa ese color
+   (a la izquierda) y su complementario (a la derecha). */
+html.song-tinted { --accent: rgb(var(--song-acc-light)); --song-acc: var(--song-acc-light); --song-glow: var(--song-glow-light); }
+html.song-tinted[data-theme='dark'] { --accent: rgb(var(--song-acc-dark)); --song-acc: var(--song-acc-dark); --song-glow: var(--song-glow-dark); }
+html.song-tinted body:has(main.library)::before {
+  background:
+    radial-gradient(70% 50% at 0% 0%, rgb(var(--song-glow) / 0.44), transparent 72%),
+    radial-gradient(60% 45% at 100% 30%, rgb(var(--song-acc) / 0.33), transparent 72%),
+    radial-gradient(65% 45% at 10% 100%, rgb(var(--song-glow) / 0.35), transparent 72%),
+    radial-gradient(55% 40% at 90% 95%, rgb(var(--song-acc) / 0.27), transparent 72%),
+    var(--bg);
+}
+html.song-tinted[data-theme='dark'] body:has(main.library)::before {
+  background:
+    radial-gradient(70% 50% at 0% 0%, rgb(var(--song-glow) / 0.47), transparent 72%),
+    radial-gradient(60% 45% at 100% 30%, rgb(var(--song-acc) / 0.29), transparent 72%),
+    radial-gradient(65% 45% at 10% 100%, rgb(var(--song-glow) / 0.35), transparent 72%),
+    radial-gradient(55% 40% at 90% 95%, rgb(var(--song-acc) / 0.24), transparent 72%),
+    var(--bg);
+}
+/* Teñido: el play lleva un aro del acento (el complementario), como en la vista previa. */
+html.song-tinted .aid.tinted .sp-play {
+  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent);
+  border-color: transparent; box-shadow: inset 0 0 0 2px var(--accent), 0 6px 18px rgb(0 0 0 / 0.25);
+}

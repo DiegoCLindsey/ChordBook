@@ -15,7 +15,7 @@ import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
 import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_RE } from './session.js';
 import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE, AWAY_RID, awayRanges, awayOn } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
-import { spotifyTint } from './tint.js';
+import { spotifyTint, songColors } from './tint.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -783,10 +783,19 @@ function studyTint(a) {
   const aid = document.getElementById('aid');
   if (!aid) return;
   study.tintFor = a;
+  const root = document.documentElement;
   const set = (t) => {
     if (study.tintFor !== a) return;
     aid.classList.toggle('tinted', !!t);
-    if (t) aid.style.setProperty('--sp-tint', t);
+    // Con color: el acento del reproductor es su complementario, y el fondo de las listas usa los dos.
+    root.classList.toggle('song-tinted', !!t);
+    if (!t) return;
+    aid.style.setProperty('--sp-tint', t);
+    const c = songColors(t);
+    for (const th of ['dark', 'light']) {
+      root.style.setProperty(`--song-acc-${th}`, c[th].acc);
+      root.style.setProperty(`--song-glow-${th}`, c[th].glow);
+    }
   };
   if (!a) return set(null);
   spotifyTint(audioId(a), { kv }).then(set);
@@ -980,7 +989,7 @@ function studyShow(panel, on, float = false) {
   document.body.classList.toggle('study-dock', on && !wide);
   panel.hidden = !on;
   if (float) panel.querySelector('.aid-main').hidden = true;
-  if (!on) studyStop();
+  if (!on) { studyStop(); studyTint(null); }
   return on;
 }
 
