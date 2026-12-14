@@ -19,7 +19,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   reproductor translúcidos con un filo de luz (el play, un disco de cristal claro). Dos ajustes más, por lo que cuestan (en el móvil, de entrada apagados; en el
   ordenador, encendidos):
   - **Cristal en listas y calendario**: cada fila y cada día desenfocan lo de detrás.
-  - **Lente en la barra**: la barra de pestañas y la cabecera de la portada curvan lo que pasa
+  - **Lente en la barra y el reproductor**: la barra de pestañas, el reproductor (suelto o abajo,
+    encima de la barra) y la cabecera de la portada curvan lo que pasa
     por detrás en los bordes, con un leve arcoíris (`js/lens.js`, un filtro SVG). Solo en los
     navegadores basados en Chromium (Chrome, Edge, Samsung Internet…) y sin «reducir
     movimiento»; en Safari (todo el iPhone) y Firefox se queda el cristal esmerilado.
@@ -176,8 +177,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     **Ajustes → Interfaz grande** la amplía hasta el ancho de la pantalla y la deja como en el
     móvil (se recuerda en ese dispositivo; en un ordenador solo agranda un poco). Al salir de
     **El reproductor es aparte de las pantallas**: al salir de la lista (o de sus canciones)
-    sigue sonando, suelto (en el ordenador, una tarjeta abajo a la derecha; en el móvil, abajo,
-    encima de las pestañas), y pasa de canción él solo dentro de su lista. Solo lo cierra su ✕
+    sigue sonando, suelto (una tarjeta encima de las pestañas, centrada con ellas y de su mismo
+    ancho, en el ordenador y en el móvil), y pasa de canción él solo dentro de su lista. Solo lo cierra su ✕
     o abrir otra lista (otro bolo o cancionero: lo de antes para y toma la nueva); abrir una
     canción suelta no le quita su lista. Se recuerda en el navegador: al volver a abrir la app
     reaparece con su lista y por donde iba.
@@ -192,7 +193,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     canción, como el propio widget: se saca de la portada (la da el oEmbed de Spotify) como lo
     hace Spotify (lo más vivo aunque sea poco o, si no hay nada vivo, lo que más hay, llevado a la
     misma oscuridad que su widget) y se recuerda en el dispositivo. Si no se puede leer, se queda como siempre.
-    Mientras suena, el **acento de toda la app** pasa a ser el complementario de ese color (tono
+    La **barra de pestañas** se tiñe del mismo color. Mientras suena, el **acento de toda la app** pasa a ser el complementario de ese color (tono
     opuesto, claro en tema oscuro y oscuro en el claro, siempre legible) y el **degradado del
     fondo** de las listas usa los dos: el de la canción a la izquierda y el complementario a la
     derecha. Al cerrar el reproductor o con una canción sin color (YouTube, sin enlace), todo

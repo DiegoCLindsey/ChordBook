@@ -8,7 +8,7 @@ import { libraryOf, parseLibrary, COLLECTIONS } from './sync.js';
 import { describe as describeDiff } from './diff.js';
 import { readZip, isZip } from './zip.js';
 import { openTuner as tunerDialog } from './tuner.js';
-import { initLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass, touchOnly, glassFilter, posterFilter } from './lens.js';
+import { initLens, fitLens, glassOn, setGlass, lensOn, setLens, lensSupported, itemsGlassOn, setItemsGlass, touchOnly, glassFilter, posterFilter } from './lens.js';
 import { bookmarklet, decodeImport } from './grab.js';
 import { initPwa, installOption, install, onInstallChange } from './pwa.js';
 import { applyBig, setBig, bigOn, uiZoom } from './bigui.js';
@@ -452,7 +452,8 @@ function studyPanel() {
     aside.querySelector('#study').addEventListener('click', studyClick);
     aside.querySelector('#sp-vol input').addEventListener('input', (e) => setStudyVolume(Number(e.target.value)));
     // Abajo (pantalla estrecha), el contenido deja sitio al reproductor.
-    new ResizeObserver(() => document.body.style.setProperty('--dock-h', `${aside.offsetHeight}px`)).observe(aside);
+    // Y la lente del reproductor se ajusta a su tamaño.
+    new ResizeObserver(() => { document.body.style.setProperty('--dock-h', `${aside.offsetHeight}px`); fitLens(); }).observe(aside);
     steadyTick(studyTick, 250);
     // Si se mueve la hoja a mano, durante un rato no se la lleva a la sección que suena.
     const touched = () => { study.touched = performance.now(); };
@@ -787,10 +788,12 @@ function studyTint(a) {
   const set = (t) => {
     if (study.tintFor !== a) return;
     aid.classList.toggle('tinted', !!t);
-    // Con color: el acento del reproductor es su complementario, y el fondo de las listas usa los dos.
+    // Con color: la barra de abajo se tiñe como él, el acento es su complementario y el fondo de las
+    // listas usa los dos.
     root.classList.toggle('song-tinted', !!t);
     if (!t) return;
     aid.style.setProperty('--sp-tint', t);
+    root.style.setProperty('--song-tint', t); // y la barra de pestañas, del mismo color
     const c = songColors(t);
     for (const th of ['dark', 'light']) {
       root.style.setProperty(`--song-acc-${th}`, c[th].acc);
@@ -6509,7 +6512,7 @@ function showSettings() {
             <input type="checkbox" class="switch" data-act="glass" ${glassOn() ? 'checked' : ''}></label>
           <label class="set-row sub"><span class="set-text"><span class="set-t">Cristal en listas y calendario</span><span class="set-s">Cada fila y cada día, desenfocando lo de detrás. Es lo que más cuesta: en el móvil, de entrada apagado</span></span>
             <input type="checkbox" class="switch" data-act="glassitems" ${glassOn() && itemsGlassOn() ? 'checked' : ''}${glassOn() ? '' : ' disabled'}></label>
-          ${lensSupported() ? `<label class="set-row sub"><span class="set-text"><span class="set-t">Lente en la barra</span><span class="set-s">El borde de la barra de abajo curva lo que pasa por detrás. En el móvil, de entrada apagada</span></span>
+          ${lensSupported() ? `<label class="set-row sub"><span class="set-text"><span class="set-t">Lente en la barra y el reproductor</span><span class="set-s">El borde de la barra de abajo y del reproductor curva lo que pasa por detrás. En el móvil, de entrada apagada</span></span>
             <input type="checkbox" class="switch" data-act="lens" ${glassOn() && lensOn() ? 'checked' : ''}${glassOn() ? '' : ' disabled'}></label>` : ''}
         </div></section>
       <section class="set-group"><h2>Herramientas</h2>
