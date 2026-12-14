@@ -424,7 +424,6 @@ function studyPanel() {
     aside.hidden = true;
     aside.setAttribute('aria-label', 'Modo estudio');
     aside.innerHTML = `
-      <span class="aid-shine" aria-hidden="true"></span>
       <section class="study" id="study" aria-label="Reproductor">
         <div class="sp-head">
           <button class="icon-btn sm" data-sp="prev" aria-label="Canción anterior">${ICON.back}</button>

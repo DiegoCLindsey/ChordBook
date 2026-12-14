@@ -1784,68 +1784,51 @@ html.song-tinted:not([data-theme='dark']) .aid.tinted .sp-play { box-shadow: ins
 body.study-float:has(.tabbar) .aid:not([hidden]), body.study-dock:has(.tabbar) .aid:not([hidden]) {
   left: 0; right: 0; margin-inline: auto; width: min(440px, calc(100vw / var(--k, 1) - 1.4rem));
 }
-/* Y con la lente, de cristal que refracta como la barra (ver lens.js, #cb-lens-player).
-   En capas aparte, debajo del contenido, y no en el reproductor: con el iframe de Spotify dentro,
-   Chrome pintaba trozos del fondo filtrado encima del contenido. Por eso el reproductor, aquí, no
-   lleva fondo ni filtro (si lo llevara, sus capas no verían lo de detrás).
-   ::before, el cristal entero con la lente (poco velo, se ve curvarse lo de detrás en el canto);
-   ::after, encima, esmerilado fuerte para que lo de detrás no se lea, fundido hacia el canto. */
+/* Y con la lente, de cristal exactamente como la barra de pestañas (ver lens.js, #cb-lens-player):
+   misma lente, mismo cristal (transparente, o del color de la canción como ella), mismo filo y
+   misma sombra. La lente va en una capa aparte, debajo del contenido (::before), y no en el
+   reproductor: con el iframe de Spotify dentro, Chrome pintaba trozos del fondo filtrado encima
+   del contenido. Por eso el reproductor, aquí, no lleva fondo ni filtro (si lo llevara, su capa
+   no vería lo de detrás). */
 html.lens body.study-float .aid:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  --aid-rim: color-mix(in srgb, var(--surface) 22%, transparent);
-  --aid-veil: color-mix(in srgb, var(--surface) 45%, transparent);
-  --aid-light: 1.05;
-  --aid-shine: inset 0 0 0 1px rgb(255 255 255 / 0.6), inset 0 0 0 3px rgb(255 255 255 / 0.18), inset 2px 3px 12px rgb(255 255 255 / 0.4);
   background: transparent; border-color: transparent;
   backdrop-filter: none; -webkit-backdrop-filter: none;
-  box-shadow: 0 12px 30px rgb(10 10 30 / 0.2);
+  box-shadow: 0 9px 24px rgb(10 10 30 / 0.18);
 }
-html.lens body.study-float .aid:not([hidden])::before, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::before,
-html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after {
-  content: ''; position: absolute; z-index: -3; pointer-events: none; transition: background-color 0.6s;
+html.lens[data-theme='dark'] body.study-float .aid:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid:not([hidden]) {
+  background: transparent; box-shadow: 0 9px 24px rgb(0 0 0 / 0.35);
 }
-html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after { z-index: -2; }
-/* El filo brillante de la barra (fino alrededor y un brillo dentro, arriba a la izquierda): en su
-   propia capa, encima del esmerilado (que si no lo tapa) y debajo del contenido. */
-.aid-shine { display: none; }
-html.lens body.study-float .aid:not([hidden]) > .aid-shine, html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) > .aid-shine {
-  display: block; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none;
-  box-shadow: var(--aid-shine);
+html.lens body.study-float .aid.tinted:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid.tinted:not([hidden]),
+html.lens[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
+  background: transparent; border-color: transparent;
 }
 html.lens body.study-float .aid:not([hidden])::before, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::before {
-  inset: -1px; border-radius: inherit;
-  background: var(--aid-rim);
-  backdrop-filter: url(#cb-lens-player) brightness(var(--aid-light)); -webkit-backdrop-filter: url(#cb-lens-player) brightness(var(--aid-light));
+  content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none;
+  background: transparent; transition: background-color 0.6s;
+  backdrop-filter: url(#cb-lens-player) brightness(1.05); -webkit-backdrop-filter: url(#cb-lens-player) brightness(1.05);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3);
 }
-html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after {
-  inset: 0; border-radius: inherit;
-  background: var(--aid-veil);
-  backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5);
-  /* Se funde hacia el canto (sin raya): ahí se ve la lente de debajo. */
-  --feather: linear-gradient(90deg, transparent 4px, #000 22px, #000 calc(100% - 22px), transparent calc(100% - 4px)),
-    linear-gradient(180deg, transparent 4px, #000 20px, #000 calc(100% - 20px), transparent calc(100% - 4px));
-  -webkit-mask: var(--feather); -webkit-mask-composite: source-in; mask: var(--feather); mask-composite: intersect;
+html.lens[data-theme='dark'] body.study-float .aid:not([hidden])::before, html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid:not([hidden])::before {
+  backdrop-filter: url(#cb-lens-player) brightness(0.95); -webkit-backdrop-filter: url(#cb-lens-player) brightness(0.95);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06);
+}
+/* Con una canción, del mismo color que la barra. */
+html.song-tinted.lens body.study-float .aid.tinted:not([hidden])::before, html.song-tinted.lens body.study-dock:has(.tabbar) .aid.tinted:not([hidden])::before {
+  background: color-mix(in srgb, rgb(var(--song-tint)) var(--song-mix), transparent);
+}
+/* Y el mismo filo de luz que la barra (ver .tabbar::before): un degradado recortado en anillo. */
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after {
+    content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1.6px; pointer-events: none; z-index: 2;
+    background: linear-gradient(150deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.25) 28%, rgb(255 255 255 / 0.06) 55%, rgb(255 255 255 / 0.35) 85%, rgb(255 255 255 / 0.8));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+  html.lens[data-theme='dark'] body.study-float .aid:not([hidden])::after, html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid:not([hidden])::after { opacity: 0.55; }
 }
 /* Un solo cristal: la tarjeta de dentro, sin borde, fondo ni sombra propios (si no, doble filo). */
 html.lens body.study-float .aid:not([hidden]) .study, html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) .study {
   background: none; border-color: transparent; box-shadow: none;
-}
-html.lens[data-theme='dark'] body.study-float .aid:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid:not([hidden]) {
-  --aid-rim: color-mix(in srgb, var(--surface) 22%, transparent);
-  --aid-veil: color-mix(in srgb, var(--surface) 50%, transparent);
-  --aid-light: 0.95;
-  --aid-shine: inset 0 0 0 1px rgb(255 255 255 / 0.26), inset 0 0 0 3px color-mix(in srgb, var(--tint) 30%, rgb(255 255 255 / 0.08)), inset 2px 3px 12px rgb(255 255 255 / 0.12);
-  background: transparent;
-  box-shadow: 0 12px 30px rgb(0 0 0 / 0.4);
-}
-html.lens body.study-float .aid.tinted:not([hidden]), html.lens body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
-  --aid-rim: color-mix(in srgb, var(--tint) 40%, transparent);
-  --aid-veil: color-mix(in srgb, var(--tint) 50%, color-mix(in srgb, var(--surface) 40%, transparent));
-  background: transparent; border-color: transparent;
-}
-html.lens[data-theme='dark'] body.study-float .aid.tinted:not([hidden]), html.lens[data-theme='dark'] body.study-dock:has(.tabbar) .aid.tinted:not([hidden]) {
-  --aid-rim: color-mix(in srgb, var(--tint) 45%, transparent);
-  --aid-veil: color-mix(in srgb, var(--tint) 62%, color-mix(in srgb, var(--surface) 30%, transparent));
-  background: transparent; border-color: transparent;
 }
 
 /* La barra de pestañas, teñida del color del reproductor (como él: más en el tema oscuro). */
