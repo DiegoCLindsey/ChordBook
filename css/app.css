@@ -1794,18 +1794,26 @@ html.lens body.study-float .aid:not([hidden]), html.lens body.study-dock:has(.ta
   --aid-rim: color-mix(in srgb, var(--surface) 22%, transparent);
   --aid-veil: color-mix(in srgb, var(--surface) 45%, transparent);
   --aid-light: 1.05;
-  --aid-shine: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3);
+  --aid-shine: inset 0 0 0 1px rgb(255 255 255 / 0.6), inset 0 0 0 3px rgb(255 255 255 / 0.18), inset 2px 3px 12px rgb(255 255 255 / 0.4);
   background: transparent; border-color: transparent;
   backdrop-filter: none; -webkit-backdrop-filter: none;
   box-shadow: 0 12px 30px rgb(10 10 30 / 0.2);
 }
 html.lens body.study-float .aid:not([hidden])::before, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::before,
 html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after {
-  content: ''; position: absolute; z-index: -1; pointer-events: none; transition: background-color 0.6s;
+  content: ''; position: absolute; z-index: -3; pointer-events: none; transition: background-color 0.6s;
+}
+html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after { z-index: -2; }
+/* El filo brillante de la barra (fino alrededor y un brillo dentro, arriba a la izquierda): en su
+   propia capa, encima del esmerilado (que si no lo tapa) y debajo del contenido. */
+.aid-shine { display: none; }
+html.lens body.study-float .aid:not([hidden]) > .aid-shine, html.lens body.study-dock:has(.tabbar) .aid:not([hidden]) > .aid-shine {
+  display: block; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; pointer-events: none;
+  box-shadow: var(--aid-shine);
 }
 html.lens body.study-float .aid:not([hidden])::before, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::before {
   inset: -1px; border-radius: inherit;
-  background: var(--aid-rim); box-shadow: var(--aid-shine);
+  background: var(--aid-rim);
   backdrop-filter: url(#cb-lens-player) brightness(var(--aid-light)); -webkit-backdrop-filter: url(#cb-lens-player) brightness(var(--aid-light));
 }
 html.lens body.study-float .aid:not([hidden])::after, html.lens body.study-dock:has(.tabbar) .aid:not([hidden])::after {
@@ -1825,7 +1833,7 @@ html.lens[data-theme='dark'] body.study-float .aid:not([hidden]), html.lens[data
   --aid-rim: color-mix(in srgb, var(--surface) 22%, transparent);
   --aid-veil: color-mix(in srgb, var(--surface) 50%, transparent);
   --aid-light: 0.95;
-  --aid-shine: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06);
+  --aid-shine: inset 0 0 0 1px rgb(255 255 255 / 0.26), inset 0 0 0 3px color-mix(in srgb, var(--tint) 30%, rgb(255 255 255 / 0.08)), inset 2px 3px 12px rgb(255 255 255 / 0.12);
   background: transparent;
   box-shadow: 0 12px 30px rgb(0 0 0 / 0.4);
 }
