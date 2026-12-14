@@ -77,4 +77,7 @@ test('dibujos', () => {
   const neck = neckSvg(BASS, bassNotes(parseChord('A'), 0), { frets: 12 });
   // La en el bajo: cuerda Mi traste 5, La al aire y traste 12, Re traste 7, Sol traste 2.
   assert.equal((neck.match(/class="nt root"/g) || []).length, 5);
+  // Cada nota lleva su brillo de cristal (el CSS lo enseña con la interfaz de cristal).
+  assert.equal((neck.match(/class="gl"/g) || []).length, 5);
+  assert.match(neck, /id="cb-gloss"/);
 });

@@ -876,10 +876,8 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .tone-val .key-chip { font-size: 1.3rem; }
 
 /* ---- Ayuda de mástil (pantallas anchas) ---- */
-.aid-btn { display: none; }
 .aid { display: none; }
 @media (min-width: 900px) {
-  .aid-btn { display: inline-flex; }
   body.aid-on .aid {
     display: flex; flex-direction: column; gap: 0.6rem;
     position: fixed; z-index: 9; right: 0; top: 57px; bottom: calc(66px + env(safe-area-inset-bottom));
@@ -924,6 +922,8 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .neck-svg.vertical .nt text { font-size: 11px; }
 .neck-svg.vertical .fr-num { font-size: 11px; }
 .chord-svg, .neck-svg { stroke: none; fill: none; stroke-width: 1; }
+/* Brillo de cristal de las notas (solo con la interfaz de cristal). */
+.chord-svg .gl, .neck-svg .gl { display: none; pointer-events: none; }
 .chord-svg text, .neck-svg text { stroke: none; font-family: inherit; }
 /* Bajo: un mástil con las notas de los acordes a la vista, con los colores de la partitura. */
 .aid-bass { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
@@ -1008,7 +1008,18 @@ body.study-dock .fab { bottom: calc(var(--dock-h, 0px) + 1rem); }
 .hdr-listen { display: contents; }
 @media (max-width: 380px) { .bar .hdr-listen { display: none; } }
 body.study-dock .spm-list { max-height: calc(28vh / var(--k, 1)); }
-.sp-play { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
+/* El play, un círculo perfecto (el mínimo de ancho de .icon-btn lo hacía ovalado). */
+.sp-play { flex: none; min-width: 0; width: 42px; height: 42px; aspect-ratio: 1; padding: 0; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
+.sp-play:disabled { opacity: 0.45; }
+.sp-aid[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* Plegado: una línea con por dónde va la canción. */
+.sp-prog { display: none; height: 3px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--border) 70%, transparent); }
+.study.min .sp-prog { display: block; }
+.sp-prog i { display: block; height: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform 0.2s linear; }
+.sp-vol { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--muted); }
+.sp-vol[hidden] { display: none; }
+.sp-vol svg { width: 18px; height: 18px; flex: none; }
+.sp-vol input { width: 110px; accent-color: var(--accent); }
 .sp-play:hover { background: var(--accent); filter: brightness(1.08); }
 .sp-play svg { width: 18px; height: 18px; }
 
@@ -1020,7 +1031,8 @@ body.study-dock .spm-list { max-height: calc(28vh / var(--k, 1)); }
 .cal-filter { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.2rem 0 0.4rem; }
 .cal-filter .chip-btn[aria-pressed='false'] { opacity: 0.55; text-decoration: line-through; }
 .cal-filter .chip-btn[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
-.cal-nav { display: flex; align-items: center; justify-content: space-between; margin: 0.3rem 0 0.5rem; }
+.cal-filter:empty { display: none; }
+.cal-nav { display: flex; align-items: center; justify-content: space-between; margin: 0 0 0.5rem; }
 .cal-month { font-weight: 700; font-size: 1.1rem; }
 .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
 .cal-dow { text-align: center; font-size: 0.75rem; font-weight: 700; color: var(--muted); padding-bottom: 2px; }
@@ -1108,7 +1120,13 @@ button.who { cursor: pointer; border-style: dashed; border-color: var(--border);
    ========================================================================== */
 body { font-feature-settings: 'cv11', 'ss01'; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
 .bar { border-bottom-color: color-mix(in srgb, var(--border) 70%, transparent); backdrop-filter: blur(18px) saturate(1.6); -webkit-backdrop-filter: blur(18px) saturate(1.6); background: var(--glass); }
-.home-bar { padding-left: calc(0.9rem + env(safe-area-inset-left)); }
+/* La cabecera de las pestañas, alineada con el contenido (el título y los botones, en su columna). */
+.home-bar {
+  padding-left: max(calc(0.9rem + env(safe-area-inset-left)), calc((100% - var(--page-w)) / 2 + 1rem));
+  padding-right: max(calc(0.5rem + env(safe-area-inset-right)), calc((100% - var(--page-w)) / 2 + 1rem));
+}
+/* Con o sin barra de desplazamiento, todo en el mismo sitio al cambiar de pestaña (en el ordenador). */
+html { scrollbar-gutter: stable; }
 .big-title { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: 1.55rem; font-weight: 800; letter-spacing: -0.025em; }
 .big-title svg { width: 26px; height: 26px; color: var(--accent); }
 .settings-btn { position: relative; }
@@ -1356,16 +1374,16 @@ body:has(#awaybar:not([hidden])) .tabbar { display: none; }
 body:has(#awaybar:not([hidden])) main.calendar { padding-bottom: calc(16rem + env(safe-area-inset-bottom)); }
 @media (min-width: 900px) { .away-bar { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; width: min(640px, calc(100vw - 2rem)); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); border-radius: 20px; } }
 
-/* Lente (refracción) en la barra de pestañas y la cabecera: solo ordenador con Chromium (ver lens.js).
-   Ajustes del banco de pruebas: velo 40 %, desenfoque 0,5 px, filo brillante y sombra marcada. */
-html.lens .tabbar {
-  background: color-mix(in srgb, var(--surface) 40%, transparent); border-color: transparent;
+/* Lente (refracción) en la barra de pestañas y la cabecera: Chromium (ver lens.js).
+   Ajustes del banco de pruebas: sin velo, desenfoque 1 px, filo brillante y sombra media. */
+html.lens .tabbar, html.glass.lens .tabbar {
+  background: transparent; border-color: transparent;
   backdrop-filter: url(#cb-lens) brightness(1.05);
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3), 0 14px 36px rgb(10 10 30 / 0.28);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.35), inset 2px 3px 10px rgb(255 255 255 / 0.3), 0 9px 24px rgb(10 10 30 / 0.18);
 }
-html.lens[data-theme='dark'] .tabbar {
+html.lens[data-theme='dark'] .tabbar, html.glass.lens[data-theme='dark'] .tabbar {
   backdrop-filter: url(#cb-lens) brightness(0.95);
-  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06), 0 14px 36px rgb(0 0 0 / 0.45);
+  box-shadow: inset 0 0 0 0.5px rgb(255 255 255 / 0.12), inset 2px 3px 10px rgb(255 255 255 / 0.06), 0 9px 24px rgb(0 0 0 / 0.35);
 }
 /* La cabecera, más esmerilada que la barra (se lee mejor lo de arriba), con la misma lente. */
 html.lens .home-bar {
@@ -1380,12 +1398,13 @@ html.lens .tabbar::before {
 }
 html.lens[data-theme='dark'] .tabbar::before { opacity: 0.55; }
 
-/* ---- Interfaz de cristal (html.glass, se elige en cada navegador; ver lens.js) ----
-   Un fondo con degradado de color y, encima, elementos translúcidos con un filo de luz: dejan
-   ver el color de detrás sin desenfoque (barato también en el móvil: el fondo ya es suave).
-   La barra y la cabecera llevan además la lente, donde se puede. */
-html.glass body:has(main.library) { background: transparent; }
-html.glass body:has(main.library)::before {
+/* ---- Fondo de color de las pestañas (siempre) e interfaz de cristal (html.glass, se elige en
+   cada navegador; ver lens.js) ----
+   Sobre el degradado, elementos translúcidos con un filo de luz: dejan ver el color de detrás sin
+   desenfoque (barato también en el móvil). Las filas y los días, además, con desenfoque
+   (html.glass-items); la barra y la cabecera, con la lente donde se puede (html.lens). */
+body:has(main.library) { background: transparent; }
+body:has(main.library)::before {
   content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
   background:
     radial-gradient(70% 50% at 0% 0%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 72%),
@@ -1394,7 +1413,7 @@ html.glass body:has(main.library)::before {
     radial-gradient(55% 40% at 90% 95%, color-mix(in srgb, #f5b700 20%, transparent), transparent 72%),
     var(--bg);
 }
-html.glass[data-theme='dark'] body:has(main.library)::before {
+[data-theme='dark'] body:has(main.library)::before {
   background:
     radial-gradient(70% 50% at 0% 0%, color-mix(in srgb, #5b6cff 30%, transparent), transparent 72%),
     radial-gradient(60% 45% at 100% 30%, color-mix(in srgb, #ff5a3c 18%, transparent), transparent 72%),
@@ -1425,7 +1444,8 @@ html.glass .search input { background: transparent; }
 html.glass .cal-day.sel { background: color-mix(in srgb, var(--accent) 24%, var(--glass-fill)); }
 html.glass .cal-day.in-range { background: color-mix(in srgb, var(--danger) 18%, var(--glass-fill)); }
 html.glass .cal-day.r-start, html.glass .cal-day.r-end { background: color-mix(in srgb, var(--danger) 34%, var(--glass-fill)); }
-html.glass .chip-btn[aria-pressed='true'] { background: var(--accent); }
+html.glass .chip-btn[aria-pressed='true'] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+html.glass .sp-foot .chip-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, var(--glass-fill)); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 html.glass .songs a:active, html.glass .songs button.item:active { background: color-mix(in srgb, var(--surface) 80%, transparent); }
 /* Barra de pestañas: pestaña activa como una gota y halo para que los iconos se lean. */
 html.glass .tab-pill {
@@ -1438,8 +1458,53 @@ html.glass[data-theme='dark'] .tab-pill {
 }
 html.glass .tabbar a { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
 html.glass .tabbar a svg { filter: drop-shadow(0 0 3px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
-html.glass .tabbar { background: color-mix(in srgb, var(--surface) 55%, transparent); }
+html.glass:not(.lens) .tabbar { background: color-mix(in srgb, var(--surface) 55%, transparent); }
 html.glass .home-bar { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+
+/* Cristal de verdad en las filas y los días (html.glass-items, se puede apagar: es lo que más cuesta). */
+html.glass-items .songs a, html.glass-items .songs button.item, html.glass-items .songs div.item,
+html.glass-items .cal-day:not(.empty), html.glass-items .set-card {
+  background: color-mix(in srgb, var(--surface) 46%, transparent);
+  backdrop-filter: blur(14px) saturate(1.7); -webkit-backdrop-filter: blur(14px) saturate(1.7);
+  border-color: rgb(255 255 255 / 0.75);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(255 255 255 / 0.35), inset 1px 0 0 rgb(255 255 255 / 0.4), var(--glass-drop);
+}
+html.glass-items[data-theme='dark'] .songs a, html.glass-items[data-theme='dark'] .songs button.item, html.glass-items[data-theme='dark'] .songs div.item,
+html.glass-items[data-theme='dark'] .cal-day:not(.empty), html.glass-items[data-theme='dark'] .set-card {
+  background: color-mix(in srgb, var(--surface) 44%, transparent);
+  border-color: rgb(255 255 255 / 0.12);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), inset 1px 0 0 rgb(255 255 255 / 0.05), var(--glass-drop);
+}
+html.glass-items .cal-day.sel { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+html.glass-items .cal-day.in-range { background: color-mix(in srgb, var(--danger) 18%, transparent); }
+html.glass-items .cal-day.r-start, html.glass-items .cal-day.r-end { background: color-mix(in srgb, var(--danger) 34%, transparent); }
+
+/* Modo estudio con cristal: el reproductor entero es de cristal; el mástil, no (sus notas, sí). */
+html.glass body .aid:not([hidden]) {
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
+  backdrop-filter: blur(22px) saturate(1.7); -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  border-color: rgb(255 255 255 / 0.6);
+}
+html.glass[data-theme='dark'] body .aid:not([hidden]) { background: color-mix(in srgb, var(--surface) 50%, transparent); border-color: rgb(255 255 255 / 0.1); }
+html.glass .study {
+  padding: 0.5rem; border: 1px solid var(--glass-edge); border-radius: 18px;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.35), rgb(255 255 255 / 0.08));
+  box-shadow: var(--glass-shine), var(--glass-drop);
+}
+html.glass[data-theme='dark'] .study { background: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.02)); }
+html.glass body.study-dock .study { padding: 0.4rem 0.5rem; }
+html.glass .sp-frame, html.glass .sp-none { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+html.glass .aid-main { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 0.5rem; }
+html.glass .sp-play {
+  background: radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--accent) 55%, #fff), var(--accent) 62%, color-mix(in srgb, var(--accent) 82%, #000));
+  border: 1px solid rgb(255 255 255 / 0.6);
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.85), inset 0 -2px 5px rgb(0 0 0 / 0.18), 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+html.glass[data-theme='dark'] .sp-play { border-color: rgb(255 255 255 / 0.25); }
+/* Las notas del mástil y de los diagramas, como gotas de cristal. */
+html.glass .chord-svg .gl, html.glass .neck-svg .gl { display: inline; fill: url(#cb-gloss); stroke: rgb(255 255 255 / 0.7); stroke-width: 0.8; }
+html.glass[data-theme='dark'] .chord-svg .gl, html.glass[data-theme='dark'] .neck-svg .gl { stroke: rgb(255 255 255 / 0.35); opacity: 0.6; }
+html.glass .neck-svg .nt circle:first-child { fill-opacity: 0.88; }
 
 /* Añadir: una tarjeta discreta al principio de la lista (en lugar de un botón flotante). */
 .add-card {

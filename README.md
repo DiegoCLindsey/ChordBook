@@ -13,14 +13,20 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   Cada pestaña tiene su buscador y, al principio de la lista, una **tarjeta para añadir**
   («Nueva canción», «Nuevo cancionero»…; igual en cancioneros, bolos, grupos y calendario, sin
   botones flotantes). La papelera junto al buscador activa el borrado por fila («Hecho» lo cierra).
+- **Fondo de color** en las pestañas: un degradado suave (siempre, con o sin cristal).
 - **Interfaz de cristal** (Ajustes → Apariencia; se elige en cada navegador, por defecto sí salvo
-  con «reducir transparencia»): fondo con un degradado de color y, encima, tarjetas, buscador,
-  botones, ajustes y calendario translúcidos con un filo de luz (sin desenfoque: va fluido en
-  el móvil). La barra de pestañas y la cabecera de la portada son además una **lente**: lo que
-  pasa por detrás se curva en los bordes, con un leve arcoíris (`js/lens.js`, un filtro SVG).
-  La lente solo la hacen los navegadores basados en Chromium (Chrome, Edge, Samsung
-  Internet…, también en el móvil); en Safari (todo el iPhone) y Firefox, o con «reducir
-  movimiento», se queda el cristal esmerilado. Apagada, la interfaz vuelve a ser lisa.
+  con «reducir transparencia»): tarjetas, buscador, botones, ajustes, calendario y el
+  reproductor translúcidos con un filo de luz; las notas del mástil y de los diagramas, como
+  gotas de cristal. Dos ajustes más, por lo que cuestan (en el móvil, de entrada apagados; en el
+  ordenador, encendidos):
+  - **Cristal en listas y calendario**: cada fila y cada día desenfocan lo de detrás.
+  - **Lente en la barra**: la barra de pestañas y la cabecera de la portada curvan lo que pasa
+    por detrás en los bordes, con un leve arcoíris (`js/lens.js`, un filtro SVG). Solo en los
+    navegadores basados en Chromium (Chrome, Edge, Samsung Internet…) y sin «reducir
+    movimiento»; en Safari (todo el iPhone) y Firefox se queda el cristal esmerilado.
+  El navegador no deja «refrescar menos veces» un cristal: lo que se puede hacer para que vaya
+  más ligero es apagar estas dos partes. Apagada la interfaz de cristal, todo vuelve a ser liso
+  (el fondo de color se queda).
 - **Cabecera de la portada**: *Sesión* (unirse o volver a una sesión compartida), el estado de
   la **nube** y **Ajustes** (con un punto si hay solicitudes de administración pendientes).
 - **Ajustes** (`#/settings`) reúne lo que antes estaba repartido en menús: cuenta y nube,
@@ -138,9 +144,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
   entre acordes, notas del bajo o solo letra. Lo marcado con la versión anterior (por grupo,
   cancionero o bolo) pasa solo a las canciones, y cada integrante toma como voz habitual la
   que tenía.
-- **Modo estudio** (pantallas de 900 px o más: tablet, tablet en horizontal, ordenador): el
-  botón del mástil, en la barra inferior del visor y del modo continuo, abre un panel a la
-  derecha con la canción en **Spotify** arriba y la **ayuda de mástil** debajo. Se activa en
+- **Modo estudio** (pantallas de 900 px o más: tablet, tablet en horizontal, ordenador): con
+  el reproductor abierto (auriculares), su botón del mástil añade debajo la **ayuda de
+  mástil**, en el panel de la derecha con la canción en **Spotify** arriba. Se activa en
   cada dispositivo y se elige **Guitarra**, **Bajo** o **Solo audio** (quien solo ve la letra
   empieza en este).
   - **Audio (Spotify o YouTube)**: cada canción puede llevar un enlace de Spotify (Compartir →
@@ -152,21 +158,30 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     de canción y en el modo continuo baja hasta ella. Mientras suena se puede leer otra
     canción sin cortar la música; las flechas del reproductor llevan la hoja a la anterior o
     la siguiente. Spotify usa la sesión del navegador: sin ella solo deja oír unos 30 s
-    («¿Solo 30 s? Inicia sesión»). En el móvil Spotify solo da esos 30 s aunque haya sesión
+    («¿Solo 30 s? Inicia sesión»); en cuanto suena una canción entera se sabe que hay sesión
+    y el aviso desaparece (vuelve si Spotify da otra vez una muestra de 30 s). En el móvil Spotify solo da esos 30 s aunque haya sesión
     (es cosa suya: solo da la canción entera a navegadores de ordenador), así que el
     reproductor ofrece «Abrir en Spotify», que la pone en su app; se vuelve a ChordBook
     cambiando de app y la hoja se lleva a mano. Con «Sitio de ordenador» en Chrome sí suena
     entera aquí, con todo; en ese modo la página se dibuja como en un ordenador (diminuta):
     **Ajustes → Interfaz grande** la amplía hasta el ancho de la pantalla y la deja como en el
     móvil (se recuerda en ese dispositivo; en un ordenador solo agranda un poco). Al salir de
-    las canciones, la música para.
+    las canciones, la música para. Con la música en otra pestaña (la de ChordBook sin
+    verse), al acabar una canción pasa igual a la siguiente: la hoja y el reproductor
+    cambian sin esperar a que se vuelva a la pestaña, y si el primer «play» se pierde (el
+    reproductor tarda más en una pestaña de fondo) insiste unos segundos hasta que suena.
+    **Volumen**: una barra en el reproductor, solo para la música (se recuerda en el
+    dispositivo); con YouTube. El reproductor de Spotify incrustado no deja cambiar el
+    volumen desde fuera, así que con Spotify no sale.
   - **Escuchar** (auriculares, en la barra de arriba de las listas de bolos y cancioneros, del
     visor y del modo continuo): abre el reproductor sin el mástil, también en pantallas
     estrechas (abajo); si el panel está abierto, lo cierra. En la lista, cada canción lleva
     su ▶ y la que suena se resalta; sigue con la siguiente al acabar y no se corta al abrir
     una canción. El reproductor tiene su propio botón ▶/pausa (además del de Spotify o
-    YouTube), más fácil de tocar en el móvil, y ∨ para plegarlo: queda solo esa barra (la
-    música sigue y se recuerda plegado). Se recuerda qué canción tenía y por dónde iba:
+    YouTube), redondo y más fácil de tocar en el móvil, y ∨ para plegarlo: queda solo esa
+    barra con una línea de progreso (la música sigue y se recuerda plegado). YouTube tiene
+    que verse para sonar: con un vídeo el reproductor se despliega solo, y al volver a una
+    canción de Spotify se pliega otra vez si estaba plegado. Se recuerda qué canción tenía y por dónde iba:
     al recargar o volver a abrir la app, la lista del bolo o cancionero vuelve a esa canción y
     el ▶ sigue desde ahí («sigue en 1:05»). En una hoja (visor o modo continuo) solo sigue si
     se está leyendo esa misma canción: abrir el reproductor nunca mueve la hoja a otra. No
@@ -180,10 +195,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     acordes de esa sección (y la escala si es un instrumental); y las secciones ocultas en la
     canción, el bolo o el cancionero se saltan (si lo que queda está oculto, la canción acaba
     ahí y pasa a la siguiente). Mientras se marca se oye todo.
-  - **Ayuda de mástil**: con guitarra
-  muestra un diagrama de cada acorde visible en pantalla; al tocarlo pasa a otra posición
+  - **Ayuda de mástil**: enseña los acordes de **la sección que se está leyendo** (la del centro
+  de la pantalla; al principio de la hoja, la primera, y al final, la última), con su nombre
+  encima; con el audio marcado por secciones, la que suena. Con guitarra
+  muestra un diagrama de cada acorde de esa sección; al tocarlo pasa a otra posición
   (abierta, cejilla, más arriba en el mástil…). Los acordes repetidos salen una sola vez. Con bajo,
-  un solo mástil con las notas de todos los acordes a la vista, cada una con el color que
+  un solo mástil con las notas de todos los acordes de la sección, cada una con el color que
   tiene en la partitura, y tres variantes: *Nota*, *Nota y quinta* y *Arpegio*. Los mástiles
   llevan el número de cada traste. El panel sigue al desplazamiento y
   a la transposición. En las **pausas instrumentales** del modo continuo, quien usa la ayuda

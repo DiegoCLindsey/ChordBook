@@ -25,3 +25,22 @@ test('la lente: Chromium (ordenador o móvil) y sin «reducir movimiento»', () 
   assert.equal(lensSupported(win({ motion: true })), false);
   assert.equal(lensSupported({ navigator: {} }), false);
 });
+
+test('ajustes del cristal por navegador: lo caro, apagado de entrada en los móviles', async () => {
+  const { glassOn, lensOn, itemsGlassOn } = await import('../js/lens.js');
+  const store = {};
+  globalThis.localStorage = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); } };
+  let touch = false;
+  globalThis.matchMedia = (q) => ({ matches: q.includes('pointer: coarse') ? touch : false });
+  try {
+    assert.deepEqual([glassOn(), lensOn(), itemsGlassOn()], [true, true, true], 'ordenador: todo');
+    touch = true;
+    assert.deepEqual([glassOn(), lensOn(), itemsGlassOn()], [true, false, false], 'móvil: cristal sí; lente y filas, no');
+    store['chordbook-lens'] = '1';
+    store['chordbook-glass-items'] = '1';
+    assert.deepEqual([lensOn(), itemsGlassOn()], [true, true], 'se pueden encender');
+  } finally {
+    delete globalThis.localStorage;
+    delete globalThis.matchMedia;
+  }
+});
