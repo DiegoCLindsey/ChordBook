@@ -37,6 +37,7 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-name { font: 600 13px system-ui, sans-serif; min-height: 34px; width: 11em; padding: 0 12px; border-radius: 999px; border: 1px solid var(--accent); background: #1d2029; color: var(--ink); outline: none; }
 .mx-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mx-acts > button { min-height: 38px; font-size: 13px; }
+.mx-acts > button:disabled { opacity: 0.45; cursor: default; }
 .mx-seg { display: flex; background: #1d2029; border-radius: 10px; padding: 3px; gap: 3px; }
 .mx-seg button { background: transparent; border: 0; color: #c9cdd8; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
 .mx-seg button[aria-pressed=true] { background: var(--accent); color: #fff; }

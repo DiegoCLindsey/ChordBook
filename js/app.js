@@ -459,7 +459,7 @@ function saveMix(song, mix) {
   if (g) song.mix = { track: a, ...g };
   else delete song.mix;
   save(song);
-  mixerSong(song);
+  mixerSong(studySong()); // la que suena (la guardada puede ser la de antes, al cambiar de canción)
 }
 
 /** Cuenta a la ventana del mezclador qué canción suena y su rejilla (solo si está abierta y ha cambiado). */

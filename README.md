@@ -239,7 +239,17 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     desmarca, si ya estaban) y se suman entre ellas; doble clic cambia el nombre y × la quita.
     **Cada canción tiene su rejilla** (cortes y etiquetas, en `song.mix`, con su enlace de
     audio como las marcas de secciones): se guarda con la canción y se sincroniza; lo marcado
-    es de la ventana. Al pulsar «Empezar», Chrome pide elegir la pestaña de ChordBook con su
+    es de la ventana. **Mapa de calor**: mientras se escucha, la rejilla se va tiñendo por
+    donde pasa el sonido (como una foto de larga exposición): salen las «manchas» de cada
+    instrumento. Lo calcula el motor con el mismo reparto que la separación, en una rejilla
+    fina de 40 franjas por 32 posiciones, y se guarda con la rejilla de la canción (unos 2 KB:
+    versión del cálculo, segundos escuchados y valores en base64), juntándose con lo de otras
+    escuchas según los segundos de cada una; se guarda al cambiar de canción, al parar, al
+    cerrar la ventana y, escuchando, como mucho una vez por minuto. «Rehacer mapa» lo borra
+    para hacerlo de nuevo, y si cambia el cálculo (otra versión), el guardado no vale y se
+    rehace solo. **Proponer cortes** coloca las líneas según el mapa: columnas entre los
+    grupos de sonido a lo ancho (en medio de los valles) y franjas donde cambia el reparto al
+    subir de frecuencia; «Deshacer» vuelve a los de antes. Al pulsar «Empezar», Chrome pide elegir la pestaña de ChordBook con su
     audio: ChordBook se queda en silencio y suena la ventana del mezclador, filtrado en tiempo
     real (unos 46 ms de retardo); al parar o cerrar la ventana, todo vuelve a sonar como
     siempre. El audio se pide sin los retoques de micrófono (cancelación de eco y ruido): con

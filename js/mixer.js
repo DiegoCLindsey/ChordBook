@@ -9,7 +9,13 @@
  *
  * Mezcla (en la ventana): la rejilla más sel, las casillas que suenan (true/false por casilla).
  * Sin ninguna marcada suena todo.
+ *
+ * Mapa de calor (heat, también con la rejilla): por dónde ha pasado el sonido de la canción mientras
+ * se escuchaba con el mezclador, en una rejilla fina de HEAT_F franjas por HEAT_P posiciones.
+ * Se guarda como { v, secs, data }: la versión del cálculo (si cambia, se rehace solo), los segundos
+ * escuchados y los valores en base64 (un byte cada uno, raíz cuadrada de lo relativo al máximo).
  */
+export const HEAT_F = 40, HEAT_P = 32, HEAT_V = 1;
 export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXTAGS = 24, NAMELEN = 40;
 export const FSEP = 2 ** (1 / 3); // dos cortes de frecuencia, a 1/3 de octava como poco
 export const PSEP = 0.12; // y dos de posición, a esto
@@ -35,7 +41,108 @@ export function parseSaved(x) {
     const cells = [...new Set((Array.isArray(t?.cells) ? t.cells : []).filter((i) => Number.isInteger(i) && i >= 0 && i < n))].sort((a, b) => a - b);
     return name && cells.length ? [{ name, cells }] : [];
   }).slice(0, MAXTAGS);
-  return { fc: [...x.fc], pc: [...x.pc], tags };
+  const heat = parseHeat(x.heat);
+  return { fc: [...x.fc], pc: [...x.pc], tags, ...(heat ? { heat } : {}) };
+}
+
+// ---------- Mapa de calor ----------
+const b64 = (bytes) => { let t = ''; for (const b of bytes) t += String.fromCharCode(b); return btoa(t); };
+const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+
+/** El mapa guardado, si es de esta versión y está bien; si no, null (se rehace al escuchar). */
+export function parseHeat(h) {
+  if (!h || h.v !== HEAT_V || !(Number(h.secs) > 0) || typeof h.data !== 'string') return null;
+  try { if (unb64(h.data).length !== HEAT_F * HEAT_P) return null; } catch { return null; }
+  return { v: HEAT_V, secs: Math.round(Number(h.secs)), data: h.data };
+}
+/** Valores del mapa (suman 1), o null. */
+export function heatValues(h) {
+  if (!h) return null;
+  const q = unb64(h.data), out = new Float64Array(q.length);
+  let sum = 0;
+  for (let i = 0; i < q.length; i++) sum += (out[i] = (q[i] / 255) ** 2);
+  if (!(sum > 0)) return null;
+  for (let i = 0; i < out.length; i++) out[i] /= sum;
+  return out;
+}
+/** Mapa para guardar a partir de valores (cualquier escala) y segundos. */
+export function packHeat(vals, secs) {
+  let max = 0;
+  for (const v of vals) if (v > max) max = v;
+  if (!(max > 0) || !(secs > 0)) return null;
+  return { v: HEAT_V, secs: Math.round(secs), data: b64(Uint8Array.from(vals, (v) => Math.round(Math.sqrt(Math.max(0, v) / max) * 255))) };
+}
+/** Junta lo guardado con lo escuchado ahora (sumas en bruto del motor), según los segundos de cada uno. */
+export function mergeHeat(saved, raw, secs) {
+  let sum = 0;
+  if (raw) for (const v of raw) sum += v;
+  if (!raw || !(sum > 0) || !(secs > 0)) return saved;
+  const old = heatValues(saved), a = saved ? saved.secs : 0, out = new Float64Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = ((old ? old[i] * a : 0) + (raw[i] / sum) * secs) / (a + secs);
+  return packHeat(out, a + secs);
+}
+
+/**
+ * Cortes que se ajustan al mapa: { fc, pc }, o null si no hay mapa.
+ * Posición: los grupos de sonido a lo ancho (picos del reparto, contando todas las franjas por
+ * igual, que el bajo no lo tape todo); cortes en los valles entre ellos. Frecuencia: donde más
+ * cambia el reparto entre esas columnas al subir (p. ej., donde los lados empiezan a sonar).
+ */
+export function proposeCuts(heat) {
+  const h = heatValues(heat);
+  if (!h) return null;
+  const F = HEAT_F, P = HEAT_P;
+  const rowSum = Array.from({ length: F }, (_, f) => { let t = 0; for (let p = 0; p < P; p++) t += h[f * P + p]; return t; });
+  const share = (f, p) => (rowSum[f] > 0 ? h[f * P + p] / rowSum[f] : 0);
+  const live = rowSum.map((t) => (t > 1e-4 ? 1 : 0)); // franjas con algo de sonido
+  // Reparto a lo ancho
+  const prof = Array.from({ length: P }, (_, p) => rowSum.reduce((t, _r, f) => t + share(f, p) * live[f], 0));
+  const sm = prof.map((v, p) => (prof[p - 1] ?? v) + 2 * v + (prof[p + 1] ?? v));
+  const top = Math.max(...sm);
+  let peaks = sm.flatMap((v, p) => (v >= 0.2 * top && v >= (sm[p - 1] ?? -1) && v > (sm[p + 1] ?? -1) ? [p] : []));
+  // Dos picos sin un valle claro entre ellos (lo de en medio, por encima del 60 % del menor) son un solo grupo: el más alto.
+  for (let merged = true; merged && peaks.length > 1;) {
+    merged = false;
+    for (let k = 1; k < peaks.length; k++) {
+      const a = peaks[k - 1], b = peaks[k], low = Math.min(...sm.slice(a, b + 1));
+      if (low > 0.6 * Math.min(sm[a], sm[b])) { peaks.splice(sm[a] >= sm[b] ? k : k - 1, 1); merged = true; break; }
+    }
+  }
+  peaks = peaks.sort((a, b) => sm[b] - sm[a]).slice(0, MAXCUTS - 1).sort((a, b) => a - b);
+  const edge = (i) => (i / P) * 2 - 1; // posición del borde izquierdo de la columna i
+  let pc = [];
+  for (let k = 1; k < peaks.length; k++) {
+    // En medio del valle: lo que queda cerca del fondo (no el punto más bajo, que en un valle ancho cae a un lado).
+    const a = peaks[k - 1], b = peaks[k];
+    let lo = a + 1;
+    for (let p = lo; p < b; p++) if (sm[p] < sm[lo]) lo = p;
+    const floor = sm[lo] + 0.25 * (Math.min(sm[a], sm[b]) - sm[lo]);
+    let l = lo, r = lo;
+    while (l - 1 > a && sm[l - 1] <= floor) l--;
+    while (r + 1 < b && sm[r + 1] <= floor) r++;
+    const cut = Math.max(-PLIM, Math.min(PLIM, edge((l + r) / 2 + 0.5)));
+    if (!pc.length || cut - pc[pc.length - 1] >= PSEP) pc.push(Math.round(cut * 100) / 100);
+  }
+  if (!pc.length) pc = [-0.3, 0.3]; // todo en un sitio: al menos centro y lados
+  // Columnas de esos cortes, en el mapa
+  const colOf = (p) => { const x = edge(p + 0.5); let c = 0; while (c < pc.length && x > pc[c]) c++; return c; };
+  const C = pc.length + 1;
+  const vec = Array.from({ length: F }, (_, f) => { const v = new Array(C).fill(0); for (let p = 0; p < P; p++) v[colOf(p)] += share(f, p); return v; });
+  // Cambio del reparto entre lo de abajo y lo de arriba de cada franja (con un poco de margen)
+  const W = 3, rowHz = (f) => FMIN * (FMAX / FMIN) ** (f / F);
+  const avg = (a, b) => { const v = new Array(C).fill(0); let n = 0; for (let f = Math.max(0, a); f < Math.min(F, b); f++) if (live[f]) { n++; for (let c = 0; c < C; c++) v[c] += vec[f][c]; } return n ? v.map((x) => x / n) : null; };
+  const score = Array.from({ length: F }, (_, f) => {
+    const lo = avg(f - W, f), hi = avg(f, f + W);
+    return lo && hi ? lo.reduce((t, x, c) => t + Math.abs(x - hi[c]), 0) : 0;
+  });
+  const cand = score.flatMap((v, f) => (v >= 0.35 && v >= (score[f - 1] ?? 0) && v >= (score[f + 1] ?? 0) ? [f] : [])).sort((a, b) => score[b] - score[a]);
+  const fc = [];
+  for (const f of cand) {
+    const hz = Math.round(rowHz(f));
+    if (fc.length < 3 && hz > FLIM[0] && hz < FLIM[1] && fc.every((x) => Math.max(x, hz) / Math.min(x, hz) >= 2)) fc.push(hz);
+  }
+  fc.sort((a, b) => a - b);
+  return { fc: fc.length ? fc : [180, 5000], pc };
 }
 
 /** Mezcla a partir de una rejilla guardada (o la de entrada), sin nada marcado. */
@@ -46,8 +153,8 @@ export function mixFrom(saved) {
 /** Lo que se guarda con la canción; null si es la de entrada sin etiquetas (no hace falta guardar nada). */
 export function savedOf(m) {
   const d = newMix();
-  if (!m.tags.length && String(m.fc) === String(d.fc) && String(m.pc) === String(d.pc)) return null;
-  return { fc: [...m.fc], pc: [...m.pc], tags: m.tags.map((t) => ({ name: t.name, cells: [...t.cells] })) };
+  if (!m.tags.length && !m.heat && String(m.fc) === String(d.fc) && String(m.pc) === String(d.pc)) return null;
+  return { fc: [...m.fc], pc: [...m.pc], tags: m.tags.map((t) => ({ name: t.name, cells: [...t.cells] })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
 }
 
 /** Con «Realzar», lo no seleccionado suena a esto (unos -14 dB); con «Aislar», nada. */
@@ -71,7 +178,7 @@ export function regrid(m, fc, pc) {
     }
   }
   const tags = m.tags.map((t) => ({ ...t, cells: from.flatMap((o, i) => (t.cells.includes(o) ? [i] : [])) })).filter((t) => t.cells.length);
-  return { fc, pc, tags, sel: from.map((o) => !!m.sel[o]) };
+  return { ...m, fc, pc, tags, sel: from.map((o) => !!m.sel[o]) };
 }
 
 export const canAddF = (m, f) => m.fc.length < MAXCUTS && f > FLIM[0] && f < FLIM[1] && m.fc.every((x) => Math.max(f, x) / Math.min(f, x) >= FSEP);

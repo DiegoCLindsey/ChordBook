@@ -8,8 +8,14 @@
  * que haya. Cada trocito va a su casilla de la rejilla con un peso; las casillas encendidas suman.
  * Con todas encendidas sale el audio tal cual (con unos 46 ms de retardo).
  *
+ * De paso, va sumando el mapa de calor (heat): cuánta energía pasa por cada sitio y franja, en una
+ * rejilla fina de HEAT_F frecuencias (de FMIN a FMAX, en escala logarítmica) por HEAT_P posiciones,
+ * repartida igual que la reparte la separación. Solo cuenta lo que suena (no los silencios).
+ *
  * Lo usan el AudioWorklet (sep-worklet.js) y las pruebas.
  */
+import { HEAT_F, HEAT_P, FMIN, FMAX } from './mixer.js';
+
 const ss = (x) => { const t = Math.min(1, Math.max(0, (x + 1) / 2)); return t * t * (3 - 2 * t); };
 
 export class Sep {
@@ -28,8 +34,17 @@ export class Sep {
     for (let i = 0, j = 0; i < N; i++) { this.rev[i] = j; let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; }
     this.cos = new Float64Array(N / 2); this.sin = new Float64Array(N / 2);
     for (let i = 0; i < N / 2; i++) { this.cos[i] = Math.cos(2 * Math.PI * i / N); this.sin[i] = Math.sin(2 * Math.PI * i / N); }
+    this.heat = new Float64Array(HEAT_F * HEAT_P);
+    this.heatFrames = 0;
+    this.hrow = new Int16Array(K); // fila del mapa de cada frecuencia (-1: fuera)
+    for (let k = 0; k < K; k++) {
+      const f = k * sr / N;
+      this.hrow[k] = f < FMIN || f >= FMAX ? -1 : Math.min(HEAT_F - 1, Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * HEAT_F));
+    }
     this.layout(true);
   }
+
+  heatReset() { this.heat.fill(0); this.heatFrames = 0; }
 
   /** { fc: cortes en Hz, pc: cortes de posición (-1…1), cells: ganancia de cada casilla (fila desde los graves) }. */
   set(d) {
@@ -87,6 +102,8 @@ export class Sep {
     for (let i = 0; i < N; i++) { const j = (this.w + i) & M; re[i] = this.bL[j] * win[i]; im[i] = this.bR[j] * win[i]; }
     this.fft(re, im, false);
     for (let c = 0; c < cell.length; c++) cell[c] += (this.target[c] - cell[c]) * 0.5; // sin chasquidos
+    const heat = this.heat;
+    let energy = 0;
     for (let k = 0; k <= N / 2; k++) {
       const k2 = (N - k) & M;
       const lr = (re[k] + re[k2]) / 2, li = (im[k] - im[k2]) / 2;
@@ -100,6 +117,14 @@ export class Sep {
       }
       // Lo coherente va a su sitio; lo abierto, a los extremos.
       const mL = (1 - coh) * (1 - p) / 2, mR = (1 - coh) * (1 + p) / 2;
+      const hr = this.hrow[k];
+      if (hr >= 0 && tot > 1e-18) {
+        const row = hr * HEAT_P;
+        heat[row + Math.min(HEAT_P - 1, Math.floor((p + 1) / 2 * HEAT_P))] += coh * tot;
+        heat[row] += mL * tot;
+        heat[row + HEAT_P - 1] += mR * tot;
+        energy += tot;
+      }
       let prev = 1;
       for (let c = 0; c < cols; c++) {
         const next = c < cols - 1 ? ss((p - pc[c]) / 0.08) : 0;
@@ -122,6 +147,7 @@ export class Sep {
       re[k] *= g; im[k] *= g;
       if (k > 0 && k < N / 2) { re[k2] *= g; im[k2] *= g; }
     }
+    if (energy > 1e-6) this.heatFrames++; // con sonido (lo de antes de esto también suma, pero casi nada)
     this.fft(re, im, true);
     const s = 0.5 / N; // Hann con salto N/4 suma 2
     for (let i = 0; i < N; i++) { this.oL[i] += re[i] * win[i] * s; this.oR[i] += im[i] * win[i] * s; }

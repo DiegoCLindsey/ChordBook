@@ -11,7 +11,7 @@
 import {
   newMix, mixFrom, savedOf, engineParams, rowsOf, colsOf, rowSpan, colSpan, hz, canAddF, canAddP, addF, addP,
   removeF, removeP, moveF, moveP, toggleCell, invert, clearSel, tagOn, toggleTag, addTag, renameTag, removeTag,
-  FMIN, FMAX, mixerSupport,
+  regrid, proposeCuts, mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, mixerSupport,
 } from './mixer.js';
 
 const $ = (s) => document.querySelector(s);
@@ -41,16 +41,91 @@ function push() {
 
 /** La rejilla cambió (cortes o etiquetas): además, a la app para que la guarde con la canción. */
 let saveTimer = 0;
-function changed(now = false) {
+function changed(now = false, keepUndo = false) {
+  if (!keepUndo && undo) { undo = null; $('#mx-undo').hidden = true; }
   push();
   clearTimeout(saveTimer);
+  saveTimer = 0;
   if (!songId) return;
-  const send = () => {
-    const saved = savedOf(mix);
-    lastSaved = JSON.stringify(saved);
-    say({ type: 'mix', id: songId, mix: saved });
-  };
-  if (now) send(); else saveTimer = setTimeout(send, 400);
+  if (now) sendMix(); else saveTimer = setTimeout(sendMix, 400);
+}
+function sendMix() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  const saved = savedOf(mix);
+  lastSaved = JSON.stringify(saved);
+  say({ type: 'mix', id: songId, mix: saved });
+}
+
+// ---------- Mapa de calor ----------
+// El motor suma lo que oye y lo manda dos veces por segundo (live); se junta con lo guardado de la
+// canción y se guarda con ella al cambiar de canción, al parar, al cerrar y, escuchando, cada minuto.
+let live = { heat: null, secs: 0 };
+let heatShown = null; // valores que se pintan (lo guardado más lo de ahora)
+let undo = null; // la mezcla de antes de «Proponer cortes»
+function currentHeat() { return mergeHeat(mix.heat || null, live.heat, live.secs); }
+function heatChanged() {
+  heatShown = heatImage(heatValues(currentHeat()));
+  const has = !!heatShown;
+  $('#mx-propose').disabled = !has;
+  $('#mx-reheat').disabled = !has && !live.secs;
+  $('#mx-undo').hidden = !undo;
+}
+function resetLive() {
+  live = { heat: null, secs: 0 };
+  node?.port.postMessage({ cmd: 'heatReset' });
+}
+/** Pasa lo escuchado al mapa de la canción y lo guarda. */
+function flushHeat() {
+  if (live.secs >= 3 && songId) {
+    mix = { ...mix, heat: currentHeat() };
+    resetLive();
+    changed(true, true);
+  }
+  heatChanged();
+}
+setInterval(() => { if (stream && live.secs >= 10) flushHeat(); }, 60000);
+$('#mx-propose').addEventListener('click', () => {
+  const cuts = proposeCuts(currentHeat());
+  if (!cuts) return;
+  const before = mix;
+  mix = regrid(mix, cuts.fc, cuts.pc);
+  changed(true);
+  undo = before;
+  heatChanged();
+});
+$('#mx-undo').addEventListener('click', () => {
+  if (!undo) return;
+  mix = { ...undo, heat: mix.heat };
+  undo = null;
+  changed(true);
+  heatChanged();
+});
+$('#mx-reheat').addEventListener('click', () => {
+  const { heat, ...rest } = mix;
+  mix = rest;
+  resetLive();
+  changed(true);
+  heatChanged();
+});
+
+/** Imagen del mapa (HEAT_P × HEAT_F, agudos arriba): en cada franja, lo relativo a su máximo, algo atenuado si la franja suena poco. */
+const heatCanvas = document.createElement('canvas');
+heatCanvas.width = HEAT_P; heatCanvas.height = HEAT_F;
+function heatImage(h) {
+  if (!h) return null;
+  const rows = Array.from({ length: HEAT_F }, (_, f) => h.subarray(f * HEAT_P, (f + 1) * HEAT_P));
+  const sums = rows.map((r) => r.reduce((t, v) => t + v, 0)), top = Math.max(...sums);
+  const img = new ImageData(HEAT_P, HEAT_F);
+  rows.forEach((r, f) => {
+    const max = Math.max(...r), w = top > 0 ? (sums[f] / top) ** 0.3 : 0;
+    for (let p = 0; p < HEAT_P; p++) {
+      const v = max > 0 ? (r[p] / max) ** 0.8 * w : 0, o = ((HEAT_F - 1 - f) * HEAT_P + p) * 4;
+      img.data[o] = 255; img.data[o + 1] = Math.round(90 + 140 * v); img.data[o + 2] = Math.round(54 + 100 * v); img.data[o + 3] = Math.round(220 * v);
+    }
+  });
+  heatCanvas.getContext('2d').putImageData(img, 0, 0);
+  return heatCanvas;
 }
 
 /** Llega la canción que suena (o la misma con la rejilla cambiada en otro sitio). */
@@ -58,14 +133,20 @@ function useSong(m) {
   $('#mx-song').textContent = m.title ? `${m.title}${m.artist ? ` · ${m.artist}` : ''}` : '';
   const incoming = JSON.stringify(m.mix ?? null);
   if ((m.id || null) !== songId) {
-    if (songId) bySong.set(songId, mix);
-    clearTimeout(saveTimer);
+    if (songId) {
+      flushHeat();
+      if (saveTimer) sendMix();
+      bySong.set(songId, mix);
+    }
+    resetLive();
+    undo = null;
     songId = m.id || null;
     const kept = songId && bySong.get(songId);
     mix = kept && JSON.stringify(savedOf(kept)) === incoming ? kept : mixFrom(m.mix);
     lastSaved = incoming;
     hover = drag = edit = null;
     push();
+    heatChanged();
   } else if (incoming !== lastSaved) {
     // Cambiada fuera (otro dispositivo, o la app no la pudo guardar): se coge; lo marcado sigue si encaja.
     const next = mixFrom(m.mix);
@@ -73,6 +154,7 @@ function useSong(m) {
     mix = next;
     lastSaved = incoming;
     push();
+    heatChanged();
   }
 }
 
@@ -88,6 +170,7 @@ async function engine() {
   node.connect(sOut);
   node.connect(ac.destination);
   node.port.postMessage(engineParams(mix, soft));
+  node.port.onmessage = (e) => { if (e.data?.heat) { live = e.data; heatChanged(); } };
 }
 
 /** Conecta un flujo de audio estéreo al motor (la captura, o uno de prueba). */
@@ -110,6 +193,7 @@ function stop() {
   for (const t of stream?.getTracks() || []) t.stop();
   source?.disconnect();
   stream = null; source = null; inL = inR = null;
+  flushHeat();
   status();
 }
 
@@ -236,7 +320,7 @@ if (chan) {
   };
   say({ type: 'hello' });
 }
-window.addEventListener('pagehide', () => say({ type: 'on', on: false }));
+window.addEventListener('pagehide', () => { flushHeat(); if (saveTimer) sendMix(); say({ type: 'on', on: false }); });
 
 if (!mixerSupport().ok) error('Este navegador no puede capturar el audio de una pestaña: abre ChordBook en Chrome o Edge en el ordenador.');
 
@@ -380,12 +464,14 @@ function draw() {
   if (!W) return;
   g2.clearRect(0, 0, W, H);
   cells();
+  if (heatShown) { g2.imageSmoothingEnabled = true; g2.drawImage(heatShown, x0(), y0(), x1() - x0(), y1() - y0()); }
   if (inL) { dots(inL, inR, 'rgba(180,186,204,.45)'); dots(outL, outR, '#ff6b4a'); }
   axes();
 }
 requestAnimationFrame(draw);
 push();
+heatChanged();
 status();
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, get mix() { return mix; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
