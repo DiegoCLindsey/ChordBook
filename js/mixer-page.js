@@ -11,7 +11,7 @@
 import {
   newMix, mixFrom, savedOf, engineParams, hz, canAddF, canAddP, addF, addP, removeF, removeP, moveF, moveP, setCuts,
   snapLines, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
-  proposeCuts, mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, mixerSupport,
+  proposeCuts, mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
 
 const $ = (s) => document.querySelector(s);
@@ -53,9 +53,31 @@ function changed(now = false, keepUndo = false) {
 function sendMix() {
   clearTimeout(saveTimer);
   saveTimer = 0;
+  if (appOld) return;
   const saved = savedOf(mix);
   lastSaved = JSON.stringify(saved);
-  say({ type: 'mix', id: songId, mix: saved });
+  say({ type: 'mix', v: MIX_V, id: songId, mix: saved });
+}
+
+/**
+ * ¿La app es de esta versión? Si es más nueva, esta ventana se recarga (una vez) para ponerse al
+ * día; si es más vieja, avisa y no le manda nada hasta que se recargue.
+ */
+let appOld = false;
+function sameVersion(v) {
+  const n = Number(v) || 0;
+  if (n === MIX_V) {
+    if (appOld) { appOld = false; $('#mx-err').hidden = true; }
+    return true;
+  }
+  if (n > MIX_V) {
+    let tried = null;
+    try { tried = sessionStorage.getItem('chordbook.mixer.reload'); sessionStorage.setItem('chordbook.mixer.reload', String(n)); } catch { /* sin recargar */ }
+    if (tried !== String(n)) { location.reload(); return false; }
+    error('ChordBook se ha actualizado: cierra esta ventana y vuelve a abrir el mezclador.');
+  } else error('Esta ventana es de una versión más nueva que ChordBook: recarga la pestaña de ChordBook para que se guarden las zonas.');
+  appOld = n < MIX_V;
+  return false;
 }
 
 // ---------- Mapa de calor ----------
@@ -317,10 +339,11 @@ $('#mx-tags').addEventListener('pointerleave', () => { hoverZone = -1; });
 if (chan) {
   chan.onmessage = (e) => {
     const m = e.data || {};
-    if (m.type === 'song') useSong(m);
+    if (m.type === 'song') { if (sameVersion(m.v) || appOld) useSong(m); }
+    else if (m.type === 'hi') say({ type: 'hello', v: MIX_V });
     else if (m.type === 'ask') say({ type: 'on', on: !!stream });
   };
-  say({ type: 'hello' });
+  say({ type: 'hello', v: MIX_V });
 }
 window.addEventListener('pagehide', () => { flushHeat(); if (saveTimer) sendMix(); say({ type: 'on', on: false }); });
 

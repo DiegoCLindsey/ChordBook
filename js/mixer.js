@@ -21,6 +21,12 @@
  * y los valores en base64 (un byte cada uno, raíz cuadrada de lo relativo al máximo).
  */
 export const HEAT_F = 40, HEAT_P = 32, HEAT_V = 1;
+/**
+ * Versión de lo que se cuentan la app y la ventana (y del formato de song.mix). Si no coinciden,
+ * la ventana más vieja se recarga (o avisa, si la vieja es la app) y no se guarda nada entre medias:
+ * una versión no entiende lo de la otra y lo borraría.
+ */
+export const MIX_V = 2;
 export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 8, NAMELEN = 40;
 export const FSEP = 2 ** (1 / 3); // dos cortes de frecuencia, a 1/3 de octava como poco
 export const PSEP = 0.12; // y dos de posición, a esto
