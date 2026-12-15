@@ -266,7 +266,13 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     real (unos 46 ms de retardo); al parar o cerrar la ventana, todo vuelve a sonar como
     siempre. El audio se pide sin los retoques de micrófono (cancelación de eco y ruido): con
     ellos, Chrome lo pasa a mono y chisporrotea; si aun así llega en mono, la ventana avisa.
-    Tiene que ser otra ventana: si la pestaña se capturase a sí misma, se acoplaría. El motor
+    Tiene que ser otra ventana: si la pestaña se capturase a sí misma, se acoplaría. La app y la
+    ventana se dicen su versión (`MIX_V`): si ChordBook se actualiza con la ventana abierta,
+    la ventana se recarga sola para no mezclar formatos (una versión vieja no entiende lo que
+    guarda la nueva y lo borraría); si la vieja es la app, la ventana avisa y no guarda nada
+    hasta que se recargue. La app escucha a la ventana desde que arranca, así que una ventana
+    abierta de antes sigue guardando aunque ChordBook se recargue; contesta solo la pestaña
+    con el reproductor abierto. El motor
     (`js/sep.js`, en un AudioWorklet) trocea el audio en 1025 frecuencias 86 veces por
     segundo; en cada una, lo que suena igual (en fase) en los dos lados va a su sitio según el
     volumen de cada canal, y lo abierto (ecos, reverberación) se reparte entre los extremos.

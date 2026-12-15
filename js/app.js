@@ -16,7 +16,7 @@ import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_R
 import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE, AWAY_RID, awayRanges, awayOn } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
-import { mixerSupport, parseSaved as parseMix } from './mixer.js';
+import { mixerSupport, parseSaved as parseMix, MIX_V } from './mixer.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -434,14 +434,19 @@ function mixerChannel() {
   mixer.chan = new BroadcastChannel('chordbook-mixer');
   mixer.chan.onmessage = (e) => {
     const m = e.data || {};
-    if (m.type === 'hello') { mixer.song = ''; mixerSong(studySong()); }
+    // Contesta la pestaña con el reproductor abierto (las demás también escuchan, pero callan).
+    if (m.type === 'hello') { if (studySong()) { mixer.song = ''; mixerSong(studySong()); } }
     else if (m.type === 'on') document.getElementById('sp-mixer')?.setAttribute('aria-pressed', String(!!m.on));
-    else if (m.type === 'mix') saveMix(findSong(m.id), m.mix);
+    // Solo de una ventana de esta versión: una de otra no entiende lo guardado y lo estropearía.
+    // Y solo guarda la que le ha contado qué suena.
+    else if (m.type === 'mix' && m.v === MIX_V && mixer.song) saveMix(findSong(m.id), m.mix);
   };
+  // Si la ventana ya estaba abierta (la app se ha recargado o actualizado), que vuelva a saludar.
+  mixer.chan.postMessage({ type: 'hi' });
   return mixer.chan;
 }
 
-/** Rejilla del mezclador de la canción ({ fc, pc, tags }); null si no tiene o es de otro enlace. */
+/** Zonas del mezclador de la canción ({ fc, pc, zones, heat? }); null si no tiene o es de otro enlace. */
 function mixOf(song) {
   const a = audioOf(song);
   return a && song?.mix?.track === a ? parseMix(song.mix) : null;
@@ -450,7 +455,7 @@ function sanitizeMix(x) {
   const track = parseAudio(x?.track), g = parseMix(x);
   return track && g ? { track, ...g } : null;
 }
-/** Guarda la rejilla que manda la ventana del mezclador (va con la canción y su enlace). */
+/** Guarda las zonas que manda la ventana del mezclador (va con la canción y su enlace). */
 function saveMix(song, mix) {
   const a = audioOf(song);
   if (!song || !a) return;
@@ -469,7 +474,7 @@ function mixerSong(song) {
   const key = JSON.stringify([song?.id, song?.title, song?.artist, mix]);
   if (key === mixer.song) return;
   mixer.song = key;
-  mixer.chan.postMessage({ type: 'song', id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix });
+  mixer.chan.postMessage({ type: 'song', v: MIX_V, id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix });
 }
 
 function openMixer() {
@@ -7119,3 +7124,4 @@ route();
 setTimeout(studyBoot, 0);
 initLens(app);
 initPwa({ toast, updateReady: showUpdateBar });
+if (mixerSupport().ok) mixerChannel(); // desde el principio: una ventana del mezclador abierta de antes sigue guardando
