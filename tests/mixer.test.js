@@ -1,63 +1,88 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newMix, mixFrom, savedOf, parseSaved, cellGains, regrid, addF, addP, removeF, removeP, moveF, moveP, canAddF, canAddP,
-  toggleCell, invert, clearSel, tagOn, toggleTag, addTag, renameTag, removeTag, mixerSupport, FSEP, PSEP, SOFT,
+  newMix, mixFrom, savedOf, parseSaved, engineParams, normRect, addF, addP, removeF, removeP, moveF, moveP, canAddF, canAddP,
+  setCuts, snapLines, zoneAt, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
+  mixerSupport, FSEP, PSEP, SOFT, FMIN, FMAX, MAXZONES, MAXRECTS,
 } from '../js/mixer.js';
 import { Sep } from '../js/sep.js';
 
-const sel = (m, ...cells) => cells.reduce((x, i) => toggleCell(x, i), m);
-const on = (m) => m.sel.flatMap((s, i) => (s ? [i] : []));
+const VOZ = [-0.3, 0.3, 180, 5000], BAJO = [-0.3, 0.3, 30, 180], IZQ = [-1, -0.3, 180, 5000], DER = [0.3, 1, 180, 5000];
 
-test('rejilla de entrada: 3×3, sin marcas, suena todo; no hace falta guardarla', () => {
+test('de entrada: sin zonas, suena todo; no hace falta guardarlo', () => {
   const m = newMix();
-  assert.equal(m.sel.length, 9);
-  assert.deepEqual(cellGains(m), new Array(9).fill(1));
+  assert.deepEqual(m.zones, []);
+  assert.deepEqual(engineParams(m), { rects: [], inv: false, floor: 0 });
   assert.equal(savedOf(m), null);
   assert.deepEqual(mixFrom(null), m);
 });
 
-test('aislar quita lo no marcado; realzar lo deja más bajo', () => {
-  const m = sel(newMix(), 1, 4);
-  assert.deepEqual(cellGains(m), [0, 1, 0, 0, 1, 0, 0, 0, 0]);
-  assert.deepEqual(cellGains(m, true), [SOFT, 1, SOFT, SOFT, 1, SOFT, SOFT, SOFT, SOFT]);
-  assert.deepEqual(on(invert(m)), [0, 2, 3, 5, 6, 7, 8]);
-  assert.deepEqual(on(clearSel(m)), []);
+test('rectángulos: ordenados, dentro del plano, redondeados; los muy pequeños no valen', () => {
+  assert.deepEqual(normRect([0.333, -0.5, 5000.4, 179.6]), [-0.5, 0.33, 180, 5000]);
+  assert.deepEqual(normRect([-3, 2, 1, 99999]), [-1, 1, FMIN, FMAX]);
+  assert.equal(normRect([0, 0.01, 100, 1000]), null);
+  assert.equal(normRect([0, 0.5, 1000, 1050]), null);
+  assert.equal(normRect([0, 0.5, 100]), null);
+  assert.equal(normRect([0, NaN, 100, 1000]), null);
 });
 
-test('etiquetas: se crean con lo marcado, marcan sus casillas y se suman', () => {
-  let m = addTag(sel(newMix(), 4), ' Voz principal ');
-  m = addTag(sel(clearSel(m), 1), 'Bajo');
-  m = clearSel(m);
-  assert.deepEqual(m.tags, [{ name: 'Voz principal', cells: [4] }, { name: 'Bajo', cells: [1] }]);
-  m = toggleTag(m, 0);
-  assert.deepEqual(on(m), [4]);
-  assert.ok(tagOn(m, m.tags[0]) && !tagOn(m, m.tags[1]));
-  m = toggleTag(m, 1);
-  assert.deepEqual(on(m), [1, 4]);
-  m = toggleTag(m, 0);
-  assert.deepEqual(on(m), [1]);
-  // Mismo nombre: la sustituye; sin nada marcado o sin nombre, nada
-  assert.deepEqual(addTag(sel(clearSel(m), 7, 4), 'voz principal').tags[0], { name: 'voz principal', cells: [4, 7] });
-  const none = clearSel(m);
-  assert.equal(addTag(none, 'Otra'), none);
-  assert.equal(addTag(m, '  '), m);
-  assert.equal(renameTag(m, 0, 'Voz').tags[0].name, 'Voz');
-  assert.equal(renameTag(m, 0, 'bajo'), m, 'no repite nombre');
-  assert.deepEqual(removeTag(m, 0).tags, [{ name: 'Bajo', cells: [1] }]);
+test('zonas: se recuadran (elegidas), se eligen, se nombran y se quitan', () => {
+  let m = addZone(newMix(), VOZ);
+  m = addZone(m, BAJO, ' Bajo ');
+  assert.deepEqual(m.zones, [{ name: 'Zona 1', rects: [VOZ] }, { name: 'Bajo', rects: [BAJO] }]);
+  assert.deepEqual(m.sel, [true, true]);
+  assert.deepEqual(engineParams(m).rects, [VOZ, BAJO]);
+  m = toggleZone(m, 1);
+  assert.deepEqual(engineParams(m), { rects: [VOZ], inv: false, floor: 0 });
+  assert.deepEqual(engineParams(m, true), { rects: [VOZ], inv: false, floor: SOFT });
+  assert.deepEqual(engineParams(invert(m)), { rects: [VOZ], inv: true, floor: 0 });
+  assert.equal(engineParams(invert(clearSel(m))).inv, false, 'invertir nada es oír todo');
+  assert.deepEqual(clearSel(invert(m)).sel, [false, false]);
+  assert.equal(clearSel(invert(m)).inv, false);
+  m = renameZone(m, 0, 'Voz principal');
+  assert.equal(m.zones[0].name, 'Voz principal');
+  assert.equal(renameZone(m, 0, '  '), m);
+  // El nombre por defecto no repite
+  assert.equal(addZone(removeZone(addZone(m, IZQ), 0), DER).zones.at(-1).name, 'Zona 4');
+  m = removeZone(m, 0);
+  assert.deepEqual(m.zones, [{ name: 'Bajo', rects: [BAJO] }]);
+  assert.deepEqual(m.sel, [false]);
+  // Pequeño o demasiadas: nada
+  assert.equal(addZone(m, [0, 0.01, 100, 1000]), m);
+  let full = newMix();
+  for (let i = 0; i < MAXZONES + 3; i++) full = addZone(full, VOZ);
+  assert.equal(full.zones.length, MAXZONES);
 });
 
-test('al partir una casilla, las dos mitades conservan marca y etiquetas; al juntar, la del centro', () => {
-  let m = addTag(sel(newMix(), 4), 'Voz');
-  m = addF(m, 1200);
-  assert.deepEqual(m.fc, [180, 1200, 5000]);
-  assert.deepEqual(on(m), [4, 7]);
-  assert.deepEqual(m.tags[0].cells, [4, 7]);
-  m = addP(m, 0.6);
-  assert.deepEqual(m.pc, [-0.3, 0.3, 0.6]);
-  assert.deepEqual(m.tags[0].cells, [5, 9]);
-  m = removeF(removeP(m, 2), 1);
-  assert.deepEqual(m, addTag(sel(newMix(), 4), 'Voz'));
+test('una zona puede tener varios recuadros; se mueven, se estiran y se quitan', () => {
+  let m = addZone(newMix(), IZQ, 'Guitarras');
+  m = addRect(m, 0, DER);
+  assert.deepEqual(m.zones[0].rects, [IZQ, DER]);
+  assert.deepEqual(zoneAt(m, 0.5, 1000), { k: 0, j: 1 });
+  assert.equal(zoneAt(m, 0, 1000), null);
+  m = addZone(m, [-0.5, 0.5, 500, 2000], 'Encima');
+  assert.deepEqual(zoneAt(m, -0.4, 1000), { k: 1, j: 0 }, 'la última, encima');
+  m = setRect(m, 0, 1, [0.4, 1, 200, 6000]);
+  assert.deepEqual(m.zones[0].rects[1], [0.4, 1, 200, 6000]);
+  assert.equal(setRect(m, 0, 1, [0.4, 0.41, 200, 6000]), m, 'demasiado pequeño: como estaba');
+  m = removeRect(m, 0, 0);
+  assert.deepEqual(m.zones[0].rects, [[0.4, 1, 200, 6000]]);
+  m = removeRect(m, 0, 0);
+  assert.deepEqual(m.zones.map((z) => z.name), ['Encima'], 'sin recuadros, sin zona');
+  let many = addZone(newMix(), VOZ);
+  for (let i = 0; i < MAXRECTS + 2; i++) many = addRect(many, 0, BAJO);
+  assert.equal(many.zones[0].rects.length, MAXRECTS);
+});
+
+test('la rejilla es solo de ayuda: sus cortes no tocan las zonas', () => {
+  const m = addZone(newMix(), VOZ, 'Voz');
+  const n = addP(addF(m, 1200), 0.6);
+  assert.deepEqual(n.fc, [180, 1200, 5000]);
+  assert.deepEqual(n.pc, [-0.3, 0.3, 0.6]);
+  assert.deepEqual(n.zones, m.zones);
+  assert.deepEqual(snapLines(n), { p: [-1, -0.3, 0.3, 0.6, 1], f: [FMIN, 180, 1200, 5000, FMAX] });
+  assert.deepEqual(removeF(removeP(n, 2), 1), m);
+  assert.deepEqual(setCuts(m, [100], [0]).zones, m.zones);
 });
 
 test('los cortes no se juntan ni se salen', () => {
@@ -71,17 +96,26 @@ test('los cortes no se juntan ni se salen', () => {
   assert.equal(moveF(m, 0, 10000).fc[0], 5000 / FSEP);
   assert.equal(moveF(m, 0, 1).fc[0], 40);
   assert.equal(moveP(m, 1, -1).pc[1], -0.3 + PSEP);
-  assert.deepEqual(regrid(m, m.fc, m.pc), m);
 });
 
 test('lo guardado se valida y vuelve igual', () => {
   assert.equal(parseSaved(null), null);
   assert.equal(parseSaved({ fc: [5000, 180], pc: [-0.3, 0.3] }), null);
-  assert.deepEqual(parseSaved({ fc: [180], pc: [], tags: [{ name: ' A ', cells: [1, 1, 0, 9, 'x'] }, { name: '', cells: [0] }, { name: 'B', cells: [] }] }),
-    { fc: [180], pc: [], tags: [{ name: 'A', cells: [0, 1] }] });
-  const m = addTag(sel(addF(newMix(), 1200), 4), 'Voz');
+  assert.deepEqual(parseSaved({ fc: [180], pc: [], zones: [{ name: ' A ', rects: [[0.5, -0.5, 100, 1000], [0, 0.01, 1, 2], 'x'] }, { name: '', rects: [VOZ] }, { name: 'B', rects: [] }] }),
+    { fc: [180], pc: [], zones: [{ name: 'A', rects: [[-0.5, 0.5, 100, 1000]] }] });
+  const m = toggleZone(addRect(addZone(addF(newMix(), 1200), VOZ, 'Voz'), 0, BAJO), 0);
   const back = mixFrom(JSON.parse(JSON.stringify(savedOf(m))));
-  assert.deepEqual(back, clearSel(m));
+  assert.deepEqual(back, m);
+  assert.deepEqual(mixFrom(savedOf(invert(toggleZone(m, 0)))), m, 'lo elegido y el invertir no se guardan');
+});
+
+test('las etiquetas de casillas de antes pasan a ser zonas', () => {
+  // Rejilla 3×3: casilla = fila (desde los graves) × 3 + columna
+  const old = { fc: [180, 5000], pc: [-0.3, 0.3], tags: [{ name: 'Voz', cells: [4, 7] }, { name: 'Lados', cells: [3, 5] }, { name: 'Nada', cells: [] }] };
+  assert.deepEqual(parseSaved(old).zones, [
+    { name: 'Voz', rects: [[-0.3, 0.3, 180, FMAX]] },
+    { name: 'Lados', rects: [IZQ, DER] },
+  ]);
 });
 
 test('el mezclador solo se ofrece en Chromium de ordenador con captura', () => {
@@ -115,23 +149,32 @@ test('motor: sin tocar nada devuelve lo mismo (con 2048 muestras de retardo)', (
   assert.ok(err < 1e-4, `error ${err}`);
 });
 
-test('motor: cada cosa va a su casilla (posición y frecuencia)', () => {
+test('motor: cada cosa suena en su zona (posición y frecuencia)', () => {
   const n = 128 * 400, from = 8192;
-  const cells = (on) => ({ fc: [180, 5000], pc: [-0.3, 0.3], cells: [...Array(9)].map((_, i) => Number(on.includes(i))) });
-  const run = (L, R, on) => { const s = new Sep(SR); s.set(cells(on)); return render(s, L, R); };
-  // Un tono de 1 kHz en el centro: está en «voz» (4) y no en «bajo y bombo» (1) ni a la izquierda (3).
+  const run = (L, R, rects, extra = {}) => { const s = new Sep(SR); s.set({ rects, ...extra }); return render(s, L, R); };
+  // Un tono de 1 kHz en el centro: está en la voz, no en el bajo ni a los lados.
   const c = tone(1000, n);
   const ref = rms(c, from);
-  assert.ok(rms(run(c, c, [4])[0], from) > ref * 0.95);
-  assert.ok(rms(run(c, c, [1, 3, 5])[0], from) < ref * 0.05);
-  // Un bajo de 80 Hz en el centro, en «bajo y bombo».
+  assert.ok(rms(run(c, c, [VOZ])[0], from) > ref * 0.95);
+  assert.ok(rms(run(c, c, [BAJO, IZQ, DER])[0], from) < ref * 0.05);
+  // Al revés: todo menos la voz
+  assert.ok(rms(run(c, c, [VOZ], { inv: true })[0], from) < ref * 0.05);
+  assert.ok(rms(run(c, c, [BAJO], { inv: true })[0], from) > ref * 0.95);
+  // Realzar: lo demás, más bajo
+  const soft = rms(run(c, c, [BAJO], { floor: SOFT })[0], from) / ref;
+  assert.ok(Math.abs(soft - SOFT) < 0.03, `realzar ${soft}`);
+  // Un bajo de 80 Hz en el centro: en el bajo (que llega hasta abajo del todo).
   const b = tone(80, n);
-  assert.ok(rms(run(b, b, [1])[0], from) > rms(b, from) * 0.9);
-  assert.ok(rms(run(b, b, [4])[0], from) < rms(b, from) * 0.1);
-  // Una guitarra de 600 Hz solo a la izquierda: medios izquierda (3).
+  assert.ok(rms(run(b, b, [BAJO])[0], from) > rms(b, from) * 0.9);
+  assert.ok(rms(run(b, b, [VOZ])[0], from) < rms(b, from) * 0.1);
+  // Una guitarra de 600 Hz solo a la izquierda.
   const g = tone(600, n), z = new Float32Array(n);
-  assert.ok(rms(run(g, z, [3])[0], from) > rms(g, from) * 0.95);
-  assert.ok(rms(run(g, z, [4, 5])[0], from) < rms(g, from) * 0.05);
+  assert.ok(rms(run(g, z, [IZQ])[0], from) > rms(g, from) * 0.95);
+  assert.ok(rms(run(g, z, [VOZ, DER])[0], from) < rms(g, from) * 0.05);
+  // Recuadros que se tocan suman sin agujero: centro-izquierda y centro-derecha
+  assert.ok(rms(run(c, c, [[-0.3, 0, 180, 5000], [0, 0.3, 180, 5000]])[0], from) > ref * 0.95);
+  // Sin recuadros, todo (aunque pida invertir)
+  assert.ok(rms(run(c, c, [], { inv: true })[0], from) > ref * 0.95);
 });
 
 // ---------- Mapa de calor ----------

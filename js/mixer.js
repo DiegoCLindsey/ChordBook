@@ -1,48 +1,78 @@
 /**
- * Mezclador: la rejilla de cada canción, lo que se oye y si el navegador puede capturar una pestaña.
- * Sin DOM: lo usan la ventana del mezclador (mixer-page.js), la app y las pruebas.
+ * Mezclador: las zonas de cada canción, lo que se oye y si el navegador puede capturar una pestaña.
+ * Sin DOM: lo usan la ventana del mezclador (mixer-page.js), el motor (sep.js), la app y las pruebas.
  *
- * Rejilla (se guarda con la canción, en song.mix): fc son los cortes de frecuencia en Hz (de grave
- * a agudo), pc los de posición (-1 izquierda … 1 derecha) y tags las etiquetas que ha puesto el
- * usuario: { name, cells } con los números de sus casillas. Las casillas van por filas desde los
- * graves y, en cada fila, de izquierda a derecha: fila r, columna c → r * columnas + c.
+ * El plano: en horizontal, la posición en el estéreo (-1 izquierda … 1 derecha); en vertical, la
+ * frecuencia (de FMIN a FMAX Hz, en escala logarítmica).
  *
- * Mezcla (en la ventana): la rejilla más sel, las casillas que suenan (true/false por casilla).
- * Sin ninguna marcada suena todo.
+ * Se guarda con la canción (song.mix):
+ * - zones: las zonas que recuadra el usuario, { name, rects }, cada una con uno o varios
+ *   rectángulos [p0, p1, f0, f1] (de la posición p0 a la p1 y de f0 a f1 Hz).
+ * - fc y pc: los cortes de la rejilla de ayuda, en Hz y en posición. No separan nada: sirven
+ *   para que los bordes de las zonas encajen.
+ * - heat: el mapa de calor (ver más abajo).
  *
- * Mapa de calor (heat, también con la rejilla): por dónde ha pasado el sonido de la canción mientras
- * se escuchaba con el mezclador, en una rejilla fina de HEAT_F franjas por HEAT_P posiciones.
- * Se guarda como { v, secs, data }: la versión del cálculo (si cambia, se rehace solo), los segundos
- * escuchados y los valores en base64 (un byte cada uno, raíz cuadrada de lo relativo al máximo).
+ * Mezcla (en la ventana): lo guardado más sel (qué zonas están elegidas) e inv (oír todo menos
+ * lo elegido). Sin ninguna elegida suena todo.
+ *
+ * Mapa de calor (heat): por dónde ha pasado el sonido de la canción mientras se escuchaba con el
+ * mezclador, en una rejilla fina de HEAT_F franjas por HEAT_P posiciones. Se guarda como
+ * { v, secs, data }: la versión del cálculo (si cambia, se rehace solo), los segundos escuchados
+ * y los valores en base64 (un byte cada uno, raíz cuadrada de lo relativo al máximo).
  */
 export const HEAT_F = 40, HEAT_P = 32, HEAT_V = 1;
-export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXTAGS = 24, NAMELEN = 40;
+export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 8, NAMELEN = 40;
 export const FSEP = 2 ** (1 / 3); // dos cortes de frecuencia, a 1/3 de octava como poco
 export const PSEP = 0.12; // y dos de posición, a esto
 export const FLIM = [40, 14000], PLIM = 0.92;
+export const RMIN_P = 0.04, RMIN_F = 2 ** (1 / 6); // tamaño mínimo de un rectángulo
 
-export const newMix = () => ({ fc: [180, 5000], pc: [-0.3, 0.3], tags: [], sel: new Array(9).fill(false) });
-
-export const rowsOf = (m) => m.fc.length + 1;
-export const colsOf = (m) => m.pc.length + 1;
-export const cellCount = (m) => rowsOf(m) * colsOf(m);
-export const rowSpan = (m, r) => [r ? m.fc[r - 1] : FMIN, r < m.fc.length ? m.fc[r] : FMAX];
-export const colSpan = (m, c) => [c ? m.pc[c - 1] : -1, c < m.pc.length ? m.pc[c] : 1];
+export const newMix = () => ({ fc: [180, 5000], pc: [-0.3, 0.3], zones: [], sel: [], inv: false });
 
 const cutsOk = (cuts, lo, hi, sep, ratio) => Array.isArray(cuts) && cuts.length <= MAXCUTS
   && cuts.every((v, i) => Number.isFinite(v) && v >= lo && v <= hi && (!i || (ratio ? v / cuts[i - 1] : v - cuts[i - 1]) >= sep - 1e-9));
 
-/** La rejilla guardada, validada: { fc, pc, tags }, o null si no vale. */
+/** Un rectángulo bien puesto (ordenado, dentro del plano, redondeado), o null si es demasiado pequeño. */
+export function normRect(r) {
+  if (!Array.isArray(r) || r.length !== 4 || !r.every(Number.isFinite)) return null;
+  const p0 = Math.max(-1, Math.min(r[0], r[1])), p1 = Math.min(1, Math.max(r[0], r[1]));
+  const f0 = Math.max(FMIN, Math.min(r[2], r[3])), f1 = Math.min(FMAX, Math.max(r[2], r[3]));
+  if (p1 - p0 < RMIN_P - 1e-9 || f1 / f0 < RMIN_F - 1e-9) return null;
+  return [Math.round(p0 * 100) / 100, Math.round(p1 * 100) / 100, Math.round(f0), Math.round(f1)];
+}
+
+/** Lo guardado, validado: { fc, pc, zones, heat? }, o null si no vale. Lee también las etiquetas de casillas de antes. */
 export function parseSaved(x) {
   if (!x || !cutsOk(x.fc, FLIM[0], FLIM[1], FSEP, true) || !cutsOk(x.pc, -PLIM, PLIM, PSEP, false)) return null;
-  const n = (x.fc.length + 1) * (x.pc.length + 1);
-  const tags = (Array.isArray(x.tags) ? x.tags : []).flatMap((t) => {
-    const name = String(t?.name ?? '').trim().slice(0, NAMELEN);
-    const cells = [...new Set((Array.isArray(t?.cells) ? t.cells : []).filter((i) => Number.isInteger(i) && i >= 0 && i < n))].sort((a, b) => a - b);
-    return name && cells.length ? [{ name, cells }] : [];
-  }).slice(0, MAXTAGS);
+  const zones = (Array.isArray(x.zones) ? x.zones : tagsToZones(x)).flatMap((z) => {
+    const name = String(z?.name ?? '').trim().slice(0, NAMELEN);
+    const rects = (Array.isArray(z?.rects) ? z.rects : []).map(normRect).filter(Boolean).slice(0, MAXRECTS);
+    return name && rects.length ? [{ name, rects }] : [];
+  }).slice(0, MAXZONES);
   const heat = parseHeat(x.heat);
-  return { fc: [...x.fc], pc: [...x.pc], tags, ...(heat ? { heat } : {}) };
+  return { fc: [...x.fc], pc: [...x.pc], zones, ...(heat ? { heat } : {}) };
+}
+
+/** Las etiquetas de casillas (versión anterior) como zonas: cada casilla, un rectángulo (las de una columna seguidas, juntas). */
+function tagsToZones(x) {
+  if (!Array.isArray(x.tags)) return [];
+  const C = x.pc.length + 1, n = (x.fc.length + 1) * C;
+  const row = (r) => [r ? x.fc[r - 1] : FMIN, r < x.fc.length ? x.fc[r] : FMAX];
+  const col = (c) => [c ? x.pc[c - 1] : -1, c < x.pc.length ? x.pc[c] : 1];
+  return x.tags.map((t) => {
+    const cells = new Set((Array.isArray(t?.cells) ? t.cells : []).filter((i) => Number.isInteger(i) && i >= 0 && i < n));
+    const rects = [];
+    for (let c = 0; c < C; c++) {
+      for (let r = 0; r <= x.fc.length; r++) {
+        if (!cells.has(r * C + c)) continue;
+        let top = r;
+        while (cells.has((top + 1) * C + c)) top++;
+        rects.push([...col(c), row(r)[0], row(top)[1]]);
+        r = top;
+      }
+    }
+    return { name: t?.name, rects };
+  });
 }
 
 // ---------- Mapa de calor ----------
@@ -145,50 +175,36 @@ export function proposeCuts(heat) {
   return { fc: fc.length ? fc : [180, 5000], pc };
 }
 
-/** Mezcla a partir de una rejilla guardada (o la de entrada), sin nada marcado. */
+/** Mezcla a partir de lo guardado (o la de entrada), sin nada elegido. */
 export function mixFrom(saved) {
   const g = parseSaved(saved);
-  return g ? { ...g, sel: new Array((g.fc.length + 1) * (g.pc.length + 1)).fill(false) } : newMix();
+  return g ? { ...g, sel: g.zones.map(() => false), inv: false } : newMix();
 }
-/** Lo que se guarda con la canción; null si es la de entrada sin etiquetas (no hace falta guardar nada). */
+/** Lo que se guarda con la canción; null si es lo de entrada (no hace falta guardar nada). */
 export function savedOf(m) {
   const d = newMix();
-  if (!m.tags.length && !m.heat && String(m.fc) === String(d.fc) && String(m.pc) === String(d.pc)) return null;
-  return { fc: [...m.fc], pc: [...m.pc], tags: m.tags.map((t) => ({ name: t.name, cells: [...t.cells] })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
+  if (!m.zones.length && !m.heat && String(m.fc) === String(d.fc) && String(m.pc) === String(d.pc)) return null;
+  return { fc: [...m.fc], pc: [...m.pc], zones: m.zones.map((z) => ({ name: z.name, rects: z.rects.map((r) => [...r]) })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
 }
 
-/** Con «Realzar», lo no seleccionado suena a esto (unos -14 dB); con «Aislar», nada. */
+/** Con «Realzar», lo no elegido suena a esto (unos -14 dB); con «Aislar», nada. */
 export const SOFT = 0.2;
-/** Ganancia de cada casilla para el motor. */
-export function cellGains(m, soft = false) {
-  const any = m.sel.some(Boolean);
-  return m.sel.map((s) => (!any || s ? 1 : soft ? SOFT : 0));
-}
-export const engineParams = (m, soft = false) => ({ fc: [...m.fc], pc: [...m.pc], cells: cellGains(m, soft) });
-
-/** Cambia los cortes: cada casilla nueva hereda lo de la vieja que contenía su centro (marca y etiquetas). */
-export function regrid(m, fc, pc) {
-  const oc = colsOf(m);
-  const find = (cuts, v) => { let i = 0; while (i < cuts.length && v > cuts[i]) i++; return i; };
-  const from = []; // casilla nueva → casilla vieja
-  for (let r = 0; r <= fc.length; r++) {
-    for (let c = 0; c <= pc.length; c++) {
-      const f0 = r ? fc[r - 1] : FMIN, f1 = r < fc.length ? fc[r] : FMAX, p0 = c ? pc[c - 1] : -1, p1 = c < pc.length ? pc[c] : 1;
-      from.push(find(m.fc, Math.sqrt(f0 * f1)) * oc + find(m.pc, (p0 + p1) / 2));
-    }
-  }
-  const tags = m.tags.map((t) => ({ ...t, cells: from.flatMap((o, i) => (t.cells.includes(o) ? [i] : [])) })).filter((t) => t.cells.length);
-  return { ...m, fc, pc, tags, sel: from.map((o) => !!m.sel[o]) };
+/** Para el motor: los rectángulos de lo elegido, si es al revés y cuánto suena lo demás. Sin nada elegido, suena todo. */
+export function engineParams(m, soft = false) {
+  const rects = m.zones.flatMap((z, k) => (m.sel[k] ? z.rects : []));
+  return { rects, inv: !!m.inv && rects.length > 0, floor: soft ? SOFT : 0 };
 }
 
+// ---------- Rejilla de ayuda ----------
 export const canAddF = (m, f) => m.fc.length < MAXCUTS && f > FLIM[0] && f < FLIM[1] && m.fc.every((x) => Math.max(f, x) / Math.min(f, x) >= FSEP);
 export const canAddP = (m, p) => m.pc.length < MAXCUTS && Math.abs(p) < PLIM && m.pc.every((x) => Math.abs(p - x) >= PSEP);
-export const addF = (m, f) => (canAddF(m, f) ? regrid(m, [...m.fc, f].sort((a, b) => a - b), m.pc) : m);
-export const addP = (m, p) => (canAddP(m, p) ? regrid(m, m.fc, [...m.pc, p].sort((a, b) => a - b)) : m);
-export const removeF = (m, i) => regrid(m, m.fc.filter((_, j) => j !== i), m.pc);
-export const removeP = (m, i) => regrid(m, m.fc, m.pc.filter((_, j) => j !== i));
+export const addF = (m, f) => (canAddF(m, f) ? { ...m, fc: [...m.fc, Math.round(f)].sort((a, b) => a - b) } : m);
+export const addP = (m, p) => (canAddP(m, p) ? { ...m, pc: [...m.pc, Math.round(p * 100) / 100].sort((a, b) => a - b) } : m);
+export const removeF = (m, i) => ({ ...m, fc: m.fc.filter((_, j) => j !== i) });
+export const removeP = (m, i) => ({ ...m, pc: m.pc.filter((_, j) => j !== i) });
+export const setCuts = (m, fc, pc) => ({ ...m, fc, pc });
 
-/** Mueve un corte sin pasar de sus vecinos (las casillas no cambian). */
+/** Mueve un corte sin pasar de sus vecinos. */
 export function moveF(m, i, f) {
   const lo = i ? m.fc[i - 1] * FSEP : FLIM[0], hi = i < m.fc.length - 1 ? m.fc[i + 1] / FSEP : FLIM[1];
   const fc = [...m.fc];
@@ -201,43 +217,58 @@ export function moveP(m, i, p) {
   pc[i] = Math.min(hi, Math.max(lo, p));
   return { ...m, pc };
 }
+/** Líneas a las que se pegan los bordes: los cortes y los bordes del plano. */
+export const snapLines = (m) => ({ p: [-1, ...m.pc, 1], f: [FMIN, ...m.fc, FMAX] });
 
-export function toggleCell(m, i) {
-  const sel = [...m.sel];
-  sel[i] = !sel[i];
-  return { ...m, sel };
+// ---------- Zonas ----------
+/** Zona y rectángulo bajo un punto (la última dibujada, encima): { k, j } o null. */
+export function zoneAt(m, p, f) {
+  for (let k = m.zones.length - 1; k >= 0; k--) {
+    const j = m.zones[k].rects.findIndex(([p0, p1, f0, f1]) => p >= p0 && p <= p1 && f >= f0 && f <= f1);
+    if (j >= 0) return { k, j };
+  }
+  return null;
 }
-export const invert = (m) => ({ ...m, sel: m.sel.map((s) => !s) });
-export const clearSel = (m) => ({ ...m, sel: m.sel.map(() => false) });
-
-/** ¿Están marcadas todas las casillas de la etiqueta? */
-export const tagOn = (m, t) => t.cells.length > 0 && t.cells.every((i) => m.sel[i]);
-/** Pulsar una etiqueta: si estaba entera, desmarca sus casillas; si no, las marca (se suma a lo que hubiera). */
-export function toggleTag(m, k) {
-  const t = m.tags[k];
-  if (!t) return m;
-  const on = !tagOn(m, t), sel = [...m.sel];
-  for (const i of t.cells) sel[i] = on;
-  return { ...m, sel };
+/** Zona nueva con un rectángulo (elegida). */
+export function addZone(m, rect, name) {
+  const r = normRect(rect);
+  if (!r || m.zones.length >= MAXZONES) return m;
+  let n = m.zones.length + 1;
+  while (m.zones.some((z) => z.name === `Zona ${n}`)) n++;
+  const nm = String(name ?? '').trim().slice(0, NAMELEN) || `Zona ${n}`;
+  return { ...m, zones: [...m.zones, { name: nm, rects: [r] }], sel: [...m.sel, true] };
 }
-/** Guarda lo marcado como etiqueta (con ese nombre, la sustituye). */
-export function addTag(m, name) {
+/** Otro rectángulo para una zona que ya existe. */
+export function addRect(m, k, rect) {
+  const r = normRect(rect), z = m.zones[k];
+  if (!r || !z || z.rects.length >= MAXRECTS) return m;
+  return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...x, rects: [...x.rects, r] } : x)) };
+}
+/** Cambia un rectángulo (moverlo o estirarlo); si queda demasiado pequeño, se deja como estaba. */
+export function setRect(m, k, j, rect) {
+  const r = normRect(rect);
+  if (!r || !m.zones[k]?.rects[j]) return m;
+  return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...x, rects: x.rects.map((y, q) => (q === j ? r : y)) } : x)) };
+}
+/** Quita un rectángulo; si era el último de su zona, quita la zona. */
+export function removeRect(m, k, j) {
+  const z = m.zones[k];
+  if (!z) return m;
+  if (z.rects.length <= 1) return removeZone(m, k);
+  return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...x, rects: x.rects.filter((_, q) => q !== j) } : x)) };
+}
+export const removeZone = (m, k) => ({ ...m, zones: m.zones.filter((_, i) => i !== k), sel: m.sel.filter((_, i) => i !== k) });
+export function renameZone(m, k, name) {
   const n = String(name ?? '').trim().slice(0, NAMELEN);
-  const cells = m.sel.flatMap((s, i) => (s ? [i] : []));
-  if (!n || !cells.length) return m;
-  const same = m.tags.findIndex((t) => t.name.toLowerCase() === n.toLowerCase());
-  const tags = [...m.tags];
-  if (same >= 0) tags[same] = { name: n, cells };
-  else if (tags.length < MAXTAGS) tags.push({ name: n, cells });
-  else return m;
-  return { ...m, tags };
+  if (!n || !m.zones[k]) return m;
+  return { ...m, zones: m.zones.map((z, i) => (i === k ? { ...z, name: n } : z)) };
 }
-export function renameTag(m, k, name) {
-  const n = String(name ?? '').trim().slice(0, NAMELEN);
-  if (!n || !m.tags[k] || m.tags.some((t, j) => j !== k && t.name.toLowerCase() === n.toLowerCase())) return m;
-  return { ...m, tags: m.tags.map((t, j) => (j === k ? { ...t, name: n } : t)) };
+export function toggleZone(m, k) {
+  if (!m.zones[k]) return m;
+  return { ...m, sel: m.sel.map((s, i) => (i === k ? !s : s)) };
 }
-export const removeTag = (m, k) => ({ ...m, tags: m.tags.filter((_, j) => j !== k) });
+export const invert = (m) => ({ ...m, inv: !m.inv });
+export const clearSel = (m) => ({ ...m, sel: m.sel.map(() => false), inv: false });
 
 export const hz = (f) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1).replace('.', ',').replace(/,0$/, '')} kHz` : `${Math.round(f)} Hz`);
 
