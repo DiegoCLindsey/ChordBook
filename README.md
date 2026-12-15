@@ -183,6 +183,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     o abrir otra lista (otro bolo o cancionero: lo de antes para y toma la nueva); abrir una
     canción suelta no le quita su lista. Se recuerda en el navegador: al volver a abrir la app
     reaparece con su lista y por donde iba.
+    **Entre dispositivos** (con la copia en la nube conectada): el estado del reproductor (abierto
+    o cerrado, la lista, la canción y por dónde va) va con la copia de la nube, así que al abrir
+    la app en otro dispositivo de la misma cuenta sigue por ahí, sin darle al play. Se sube solo
+    cuando cambia de verdad (otra canción, una pausa, al cerrarlo o al salir de la app), no cada
+    segundo; manda lo último que se hizo en cualquiera de ellos. Si en un dispositivo está
+    sonando algo, no se lo cambia otro.
     Pasa a la siguiente solo cuando el reproductor avisa de que la canción ha acabado (Spotify
     se para al final, o se para y vuelve al principio justo al acabar; YouTube avisa de que ha
     terminado): ni por tiempo ni por suposiciones. Lo que llega en los 3 primeros segundos tras
@@ -287,7 +293,8 @@ Pantalla «Copia en la nube» (icono de nube en la portada). Se conecta **Google
 (ChordBook)**, **Dropbox** o **Google Drive** y la biblioteca (canciones, cancioneros, bolos y grupos) se sube sola tras cada cambio,
 al abrir la app y cada minuto mientras está abierta. Si se edita en dos dispositivos, se
 fusiona canción a canción y cancionero a cancionero (gana la edición más reciente) y los
-borrados no resucitan. El tema, la notación y el tamaño de letra son de cada dispositivo.
+borrados no resucitan. El tema, la notación y el tamaño de letra son de cada dispositivo; el
+reproductor (qué lista, qué canción y por dónde) sigue en todos.
 
 - **Conflictos**: si la misma canción, cancionero o bolo se cambió en los dos sitios desde
   la última sincronización (o se editó en uno y se borró en otro), no se sube ni se aplica
@@ -439,7 +446,8 @@ y no se guardan en su biblioteca).
 ### Menos lecturas y escrituras en Firebase
 
 - La copia personal se guarda en partes estables (cada canción cae siempre en la misma) con
-  una huella por parte. Sincronizar sin cambios lee un solo documento; un cambio escribe solo
+  una huella por parte. La parte 0 lleva solo la cabecera (con el estado del reproductor) y los
+  borrados, así que una pausa o un cambio de canción reescribe una parte pequeña. Sincronizar sin cambios lee un solo documento; un cambio escribe solo
   la parte que lo contiene, y otro dispositivo lee solo las partes que no tiene ya guardadas.
   Las versiones anteriores de la app no leen este formato: hay que actualizar la app en todos
   los dispositivos.

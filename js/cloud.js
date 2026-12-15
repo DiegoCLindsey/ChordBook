@@ -112,7 +112,7 @@ export function createCloud({ read, apply, firstSyncFilter, onConflict }) {
       emit({ state: 'off' });
     },
 
-    changed() { engine?.changed(); },
+    changed(delay) { engine?.changed(delay); },
     syncNow() { return engine ? engine.sync() : Promise.resolve(); },
     /** Conflicto pendiente de elegir ({ remote, rev, conflicts }) o null. */
     get conflict() { return engine?.conflict || null; },

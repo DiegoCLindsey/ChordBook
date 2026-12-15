@@ -20,7 +20,8 @@ const bucketOf = (id, n) => parseInt(hashText(String(id)), 16) % n;
 
 /**
  * Biblioteca (texto JSON de serializeLibrary) → { parts: [texto], hashes: [hash] }.
- * El trozo 0 lleva además la cabecera y los borrados.
+ * El trozo 0 lleva la cabecera y los borrados; los demás, los elementos. (Antes el trozo 0 llevaba
+ * también elementos: joinLibrary lee los dos formatos, y las versiones anteriores, este.)
  */
 export function splitLibrary(text) {
   const lib = JSON.parse(text);
@@ -37,7 +38,9 @@ export function splitLibrary(text) {
   while (n < 256 && text.length / n > TARGET) n *= 2;
   const buckets = Array.from({ length: n }, () => []);
   for (const [c, x] of items) buckets[bucketOf(x?.id ?? JSON.stringify(x).slice(0, 50), n)].push([c, x]);
-  const parts = buckets.map((b, i) => JSON.stringify(i === 0 ? { head, collections, deleted, items: b } : { items: b }));
+  // El trozo 0 lleva solo la cabecera (con el estado del reproductor, que cambia a menudo) y los
+  // borrados: así una pausa reescribe un trozo pequeño y no uno lleno de canciones.
+  const parts = [JSON.stringify({ head, collections, deleted, items: [] }), ...buckets.map((b) => JSON.stringify({ items: b }))];
   return { parts, hashes: parts.map(hashText) };
 }
 
