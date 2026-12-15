@@ -4,20 +4,27 @@
  * Tiene que ser otra ventana: si ChordBook se capturase a sí misma, también capturaría lo que
  * suena filtrado (y se acoplaría) o lo dejaría en silencio con el resto.
  *
- * Habla con la app por el canal 'chordbook-mixer': recibe la canción que suena y avisa de si
- * está capturando. La rejilla se guarda en este navegador.
+ * Habla con la app por el canal 'chordbook-mixer': recibe la canción que suena con su rejilla
+ * (song.mix) y le manda la rejilla cuando cambian los cortes o las etiquetas, para que la guarde
+ * con la canción. Lo marcado (lo que suena) es de esta ventana y no se guarda.
  */
 import {
-  newGrid, parseGrid, engineParams, describe, rowsOf, colsOf, rowSpan, colSpan, cellName, hz,
-  canAddF, canAddP, addF, addP, removeF, removeP, moveF, moveP, FMIN, FMAX, mixerSupport,
+  newMix, mixFrom, savedOf, engineParams, rowsOf, colsOf, rowSpan, colSpan, hz, canAddF, canAddP, addF, addP,
+  removeF, removeP, moveF, moveP, toggleCell, invert, clearSel, tagOn, toggleTag, addTag, renameTag, removeTag,
+  FMIN, FMAX, mixerSupport,
 } from './mixer.js';
 
 const $ = (s) => document.querySelector(s);
-const KEY = 'chordbook.mixer';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+try { localStorage.removeItem('chordbook.mixer'); } catch { /* la rejilla suelta de antes */ }
 
-let grid = newGrid();
-try { grid = parseGrid(JSON.parse(localStorage.getItem(KEY))); } catch { /* la de siempre */ }
+let mix = newMix();
+let songId = null; // canción de la rejilla (null: ninguna, no se guarda)
+let lastSaved = 'null'; // la rejilla tal como la tiene la app (para no pisar lo que llega con lo que mandamos)
+const bySong = new Map(); // id → mezcla, para volver a una canción con lo marcado
+// «Aislar» quita lo no seleccionado; «Realzar» lo deja más bajo. Se recuerda en este navegador.
+let soft = false;
+try { soft = localStorage.getItem('chordbook.mixer.soft') === '1'; } catch { /* aislar */ }
 
 const chan = 'BroadcastChannel' in window ? new BroadcastChannel('chordbook-mixer') : null;
 const say = (m) => chan?.postMessage(m);
@@ -25,12 +32,48 @@ const say = (m) => chan?.postMessage(m);
 // ---------- Audio ----------
 let ac = null, node = null, stream = null, source = null, inL, inR, outL, outR;
 
+/** Lo marcado cambió: al motor y a los botones. */
 function push() {
-  try { localStorage.setItem(KEY, JSON.stringify(grid)); } catch { /* sin sitio: no pasa nada */ }
-  node?.port.postMessage(engineParams(grid));
-  const { lead, names } = describe(grid);
-  $('#mx-now').innerHTML = names.length ? `${lead}: <span>${names.map(esc).join(' + ')}</span>` : `${lead}. <small>Pulsa una casilla para elegir.</small>`;
-  document.querySelectorAll('[data-m]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === grid.mode)));
+  node?.port.postMessage(engineParams(mix, soft));
+  renderTags();
+  document.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.f === 'realzar') === soft)));
+}
+
+/** La rejilla cambió (cortes o etiquetas): además, a la app para que la guarde con la canción. */
+let saveTimer = 0;
+function changed(now = false) {
+  push();
+  clearTimeout(saveTimer);
+  if (!songId) return;
+  const send = () => {
+    const saved = savedOf(mix);
+    lastSaved = JSON.stringify(saved);
+    say({ type: 'mix', id: songId, mix: saved });
+  };
+  if (now) send(); else saveTimer = setTimeout(send, 400);
+}
+
+/** Llega la canción que suena (o la misma con la rejilla cambiada en otro sitio). */
+function useSong(m) {
+  $('#mx-song').textContent = m.title ? `${m.title}${m.artist ? ` · ${m.artist}` : ''}` : '';
+  const incoming = JSON.stringify(m.mix ?? null);
+  if ((m.id || null) !== songId) {
+    if (songId) bySong.set(songId, mix);
+    clearTimeout(saveTimer);
+    songId = m.id || null;
+    const kept = songId && bySong.get(songId);
+    mix = kept && JSON.stringify(savedOf(kept)) === incoming ? kept : mixFrom(m.mix);
+    lastSaved = incoming;
+    hover = drag = edit = null;
+    push();
+  } else if (incoming !== lastSaved) {
+    // Cambiada fuera (otro dispositivo, o la app no la pudo guardar): se coge; lo marcado sigue si encaja.
+    const next = mixFrom(m.mix);
+    if (next.sel.length === mix.sel.length) next.sel = mix.sel;
+    mix = next;
+    lastSaved = incoming;
+    push();
+  }
 }
 
 async function engine() {
@@ -44,7 +87,7 @@ async function engine() {
   sOut.connect(outL, 0); sOut.connect(outR, 1);
   node.connect(sOut);
   node.connect(ac.destination);
-  node.port.postMessage(engineParams(grid));
+  node.port.postMessage(engineParams(mix, soft));
 }
 
 /** Conecta un flujo de audio estéreo al motor (la captura, o uno de prueba). */
@@ -117,7 +160,6 @@ function status() {
   $('#mx-status').innerHTML = on
     ? '<span class="live">Filtrando ChordBook</span><button type="button" id="mx-stop">Parar</button>'
     : '<button type="button" id="mx-start" class="mx-start">Empezar</button>';
-  $('#mx-help').hidden = on;
   say({ type: 'on', on });
 }
 
@@ -125,22 +167,78 @@ $('#mx-status').addEventListener('click', (e) => {
   if (e.target.closest('#mx-start')) start();
   else if (e.target.closest('#mx-stop')) stop();
 });
-document.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => { grid = { ...grid, mode: b.dataset.m }; push(); }));
-$('#mx-clear').addEventListener('click', () => { grid = { ...grid, marks: grid.marks.map(() => false) }; push(); });
+$('#mx-inv').addEventListener('click', () => { mix = invert(mix); push(); });
+$('#mx-all').addEventListener('click', () => { mix = clearSel(mix); push(); });
+document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
+  soft = b.dataset.f === 'realzar';
+  try { localStorage.setItem('chordbook.mixer.soft', soft ? '1' : '0'); } catch { /* da igual */ }
+  push();
+}));
+
+// ---------- Etiquetas ----------
+// Pulsar: marca sus casillas (o las desmarca si ya estaban). «+ Etiqueta» guarda lo marcado con un
+// nombre; doble clic para cambiarlo; × para quitarla.
+let edit = null; // { k } cambiando el nombre de una; { k: -1 } poniéndolo a una nueva
+let hoverTag = -1;
+let tagsShape = '';
+function renderTags() {
+  const box = $('#mx-tags');
+  // Si solo cambia lo marcado, se actualiza en su sitio: rehacerlas a cada clic rompería el doble clic.
+  const shape = JSON.stringify([mix.tags.map((t) => t.name), edit]);
+  if (shape === tagsShape) {
+    box.querySelectorAll('.mx-tag').forEach((x) => x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(tagOn(mix, mix.tags[x.dataset.k]))));
+    const add = $('#mx-add'), any = mix.sel.some(Boolean);
+    if (add) { add.disabled = !any; add.title = any ? 'Guardar lo marcado con un nombre' : 'Marca casillas para guardarlas con un nombre'; }
+    return;
+  }
+  tagsShape = shape;
+  const input = (k, v) => `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(v)}" placeholder="Nombre" aria-label="${k < 0 ? 'Nombre de la etiqueta' : 'Nuevo nombre'}">`;
+  const any = mix.sel.some(Boolean);
+  box.innerHTML = mix.tags.map((t, k) => (edit?.k === k ? input(k, t.name)
+    : `<span class="mx-tag" data-k="${k}"><button type="button" class="mx-tag-b" aria-pressed="${tagOn(mix, t)}" title="Doble clic para cambiar el nombre">${esc(t.name)}</button><button type="button" class="mx-tag-x" aria-label="Quitar la etiqueta «${esc(t.name)}»" title="Quitar">×</button></span>`)).join('')
+    + (edit?.k === -1 ? input(-1, '') : `<button type="button" class="mx-add" id="mx-add"${any ? '' : ' disabled'} title="${any ? 'Guardar lo marcado con un nombre' : 'Marca casillas para guardarlas con un nombre'}">+ Etiqueta</button>`);
+  const inp = $('#mx-name');
+  if (inp) { inp.focus(); inp.select(); }
+}
+function commitEdit(ok) {
+  const inp = $('#mx-name');
+  if (!edit || !inp) return;
+  const k = edit.k, v = inp.value;
+  edit = null;
+  if (ok && v.trim()) { mix = k < 0 ? addTag(mix, v) : renameTag(mix, k, v); changed(true); } else renderTags();
+}
+$('#mx-tags').addEventListener('click', (e) => {
+  const x = e.target.closest('.mx-tag-x'), b = e.target.closest('.mx-tag-b');
+  if (e.target.closest('#mx-add')) { edit = { k: -1 }; renderTags(); return; }
+  const k = Number(e.target.closest('[data-k]')?.dataset.k);
+  if (x) { mix = removeTag(mix, k); hoverTag = -1; changed(true); }
+  else if (b) { mix = toggleTag(mix, k); push(); }
+});
+$('#mx-tags').addEventListener('dblclick', (e) => {
+  const b = e.target.closest('.mx-tag-b');
+  if (!b) return;
+  edit = { k: Number(b.closest('[data-k]').dataset.k) };
+  renderTags();
+});
+$('#mx-tags').addEventListener('keydown', (e) => {
+  if (e.target.id !== 'mx-name') return;
+  if (e.key === 'Enter') { e.preventDefault(); commitEdit(true); } else if (e.key === 'Escape') { e.preventDefault(); commitEdit(false); }
+});
+$('#mx-tags').addEventListener('focusout', (e) => { if (e.target.id === 'mx-name') commitEdit(true); });
+$('#mx-tags').addEventListener('pointerover', (e) => { hoverTag = Number(e.target.closest('.mx-tag')?.dataset.k ?? -1); });
+$('#mx-tags').addEventListener('pointerleave', () => { hoverTag = -1; });
 
 if (chan) {
   chan.onmessage = (e) => {
     const m = e.data || {};
-    if (m.type === 'song') $('#mx-song').textContent = m.title ? `${m.title}${m.artist ? ` · ${m.artist}` : ''}` : '';
+    if (m.type === 'song') useSong(m);
     else if (m.type === 'ask') say({ type: 'on', on: !!stream });
   };
   say({ type: 'hello' });
 }
 window.addEventListener('pagehide', () => say({ type: 'on', on: false }));
 
-if (!mixerSupport().ok) {
-  $('#mx-help').innerHTML = '<p><b>Este navegador no puede capturar el audio de una pestaña.</b> Abre ChordBook en Chrome o Edge en el ordenador.</p>';
-}
+if (!mixerSupport().ok) error('Este navegador no puede capturar el audio de una pestaña: abre ChordBook en Chrome o Edge en el ordenador.');
 
 // ---------- Rejilla ----------
 const cv = $('#mx-map'), g2 = cv.getContext('2d');
@@ -157,11 +255,11 @@ const yOf = (f) => y1() - (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * (y1() -
 const fOf = (y) => FMIN * (FMAX / FMIN) ** ((y1() - y) / (y1() - y0()));
 
 function hit(x, y) {
-  for (let i = 0; i < grid.fc.length; i++) if (Math.abs(y - yOf(grid.fc[i])) < 8 && x >= 0 && x <= x1()) return { kind: 'fcut', i };
-  for (let i = 0; i < grid.pc.length; i++) if (Math.abs(x - xOf(grid.pc[i])) < 8 && y >= y0() && y <= H) return { kind: 'pcut', i };
+  for (let i = 0; i < mix.fc.length; i++) if (Math.abs(y - yOf(mix.fc[i])) < 8 && x >= 0 && x <= x1()) return { kind: 'fcut', i };
+  for (let i = 0; i < mix.pc.length; i++) if (Math.abs(x - xOf(mix.pc[i])) < 8 && y >= y0() && y <= H) return { kind: 'pcut', i };
   if (x >= x0() && x <= x1() && y >= y0() && y <= y1()) {
-    let r = 0; while (r < grid.fc.length && fOf(y) > grid.fc[r]) r++;
-    let c = 0; while (c < grid.pc.length && pOf(x) > grid.pc[c]) c++;
+    let r = 0; while (r < mix.fc.length && fOf(y) > mix.fc[r]) r++;
+    let c = 0; while (c < mix.pc.length && pOf(x) > mix.pc[c]) c++;
     return { kind: 'cell', r, c };
   }
   if (x < x0() && y >= y0() && y <= y1()) return { kind: 'addf', f: fOf(y) };
@@ -176,18 +274,18 @@ cv.addEventListener('pointermove', (e) => {
   if (drag) {
     if (drag.kind === 'fcut') {
       drag.out = y > y1() + 26 || y < y0() - 4 || x > x1() + 30;
-      grid = moveF(grid, drag.i, fOf(y));
+      mix = moveF(mix, drag.i, fOf(y));
     } else {
       drag.out = x < x0() - 26 || x > x1() + 4 || y < y0() - 20;
-      grid = moveP(grid, drag.i, pOf(x));
+      mix = moveP(mix, drag.i, pOf(x));
     }
     push();
     return;
   }
   hover = hit(x, y);
   cv.style.cursor = !hover ? 'default' : hover.kind === 'fcut' ? 'ns-resize' : hover.kind === 'pcut' ? 'ew-resize'
-    : hover.kind === 'addf' ? (canAddF(grid, hover.f) ? 'copy' : 'not-allowed')
-      : hover.kind === 'addp' ? (canAddP(grid, hover.p) ? 'copy' : 'not-allowed') : 'pointer';
+    : hover.kind === 'addf' ? (canAddF(mix, hover.f) ? 'copy' : 'not-allowed')
+      : hover.kind === 'addp' ? (canAddP(mix, hover.p) ? 'copy' : 'not-allowed') : 'pointer';
 });
 cv.addEventListener('pointerleave', () => { if (!drag) hover = null; });
 cv.addEventListener('pointerdown', (e) => {
@@ -195,50 +293,41 @@ cv.addEventListener('pointerdown', (e) => {
   hover = h;
   if (!h) return;
   if (h.kind === 'fcut' || h.kind === 'pcut') { drag = { ...h, out: false }; cv.setPointerCapture(e.pointerId); return; }
-  if (h.kind === 'cell') {
-    const marks = [...grid.marks], i = h.r * colsOf(grid) + h.c;
-    marks[i] = !marks[i];
-    grid = { ...grid, marks };
-  } else if (h.kind === 'addf') grid = addF(grid, h.f);
-  else if (h.kind === 'addp') grid = addP(grid, h.p);
-  push();
+  if (h.kind === 'cell') { mix = toggleCell(mix, h.r * colsOf(mix) + h.c); push(); return; }
+  if (h.kind === 'addf') mix = addF(mix, h.f);
+  else if (h.kind === 'addp') mix = addP(mix, h.p);
+  else return;
+  changed(true);
 });
-const removeCut = (kind, i) => { grid = kind === 'fcut' ? removeF(grid, i) : removeP(grid, i); hover = null; push(); };
-cv.addEventListener('pointerup', () => { if (drag?.out) removeCut(drag.kind, drag.i); drag = null; });
+const removeCut = (kind, i) => { mix = kind === 'fcut' ? removeF(mix, i) : removeP(mix, i); hover = null; changed(true); };
+cv.addEventListener('pointerup', () => {
+  if (drag?.out) removeCut(drag.kind, drag.i);
+  else if (drag) changed(true);
+  drag = null;
+});
 cv.addEventListener('dblclick', (e) => {
   const h = hit(...at(e));
   if (h?.kind === 'fcut' || h?.kind === 'pcut') removeCut(h.kind, h.i);
 });
 
 function cells() {
-  const any = grid.marks.some(Boolean), R = rowsOf(grid), C = colsOf(grid);
+  const any = mix.sel.some(Boolean), R = rowsOf(mix), C = colsOf(mix), tag = mix.tags[hoverTag];
   for (let r = 0; r < R; r++) {
     for (let c = 0; c < C; c++) {
-      const [f0, f1] = rowSpan(grid, r), [p0, p1] = colSpan(grid, c);
-      const a = xOf(p0), b = xOf(p1), top = yOf(f1), bot = yOf(f0);
-      const m = grid.marks[r * C + c], solo = grid.mode === 'solo', sounds = !any || (solo ? m : !m);
-      g2.fillStyle = m ? (solo ? 'rgba(255,90,54,.30)' : 'rgba(0,0,0,.35)') : sounds ? 'rgba(255,90,54,.10)' : 'rgba(255,255,255,.015)';
+      const [f0, f1] = rowSpan(mix, r), [p0, p1] = colSpan(mix, c);
+      const a = xOf(p0), b = xOf(p1), top = yOf(f1), bot = yOf(f0), i = r * C + c;
+      const on = mix.sel[i];
+      g2.fillStyle = on ? 'rgba(255,90,54,.30)' : !any ? 'rgba(255,90,54,.10)' : soft ? 'rgba(255,90,54,.05)' : 'rgba(255,255,255,.015)';
       g2.fillRect(a + 1, top + 1, b - a - 2, bot - top - 2);
-      if (m) {
-        g2.strokeStyle = solo ? '#ff5a36' : 'rgba(255,255,255,.35)'; g2.lineWidth = 2;
-        g2.strokeRect(a + 2, top + 2, b - a - 4, bot - top - 4); g2.lineWidth = 1;
-        if (!solo) {
-          g2.strokeStyle = 'rgba(255,255,255,.18)'; g2.beginPath();
-          g2.moveTo(a + 3, top + 3); g2.lineTo(b - 3, bot - 3); g2.moveTo(b - 3, top + 3); g2.lineTo(a + 3, bot - 3); g2.stroke();
-        }
-      }
+      if (on) { g2.strokeStyle = '#ff5a36'; g2.lineWidth = 2; g2.strokeRect(a + 2, top + 2, b - a - 4, bot - top - 4); g2.lineWidth = 1; }
+      if (tag?.cells.includes(i)) { g2.strokeStyle = '#eceef3'; g2.setLineDash([4, 4]); g2.strokeRect(a + 5, top + 5, b - a - 10, bot - top - 10); g2.setLineDash([]); }
       if (hover?.kind === 'cell' && hover.r === r && hover.c === c) { g2.fillStyle = 'rgba(255,255,255,.06)'; g2.fillRect(a + 1, top + 1, b - a - 2, bot - top - 2); }
-      const name = cellName(grid, r, c);
-      if ((name === 'voz' || name === 'bajo y bombo') && b - a > 60 && bot - top > 26) {
-        g2.fillStyle = sounds ? '#ffb19e' : '#6d7385'; g2.font = '600 13px system-ui, sans-serif';
-        g2.fillText(name, a + 8, top + 18);
-      }
     }
   }
 }
 function axes() {
   g2.font = '12px system-ui, sans-serif'; g2.fillStyle = '#7d8396';
-  for (const f of [50, 100, 250, 500, 1000, 2500, 5000, 10000]) if (grid.fc.every((g) => Math.abs(yOf(g) - yOf(f)) > 14)) g2.fillText(hz(f), 4, yOf(f) + 4);
+  for (const f of [50, 100, 250, 500, 1000, 2500, 5000, 10000]) if (mix.fc.every((g) => Math.abs(yOf(g) - yOf(f)) > 14)) g2.fillText(hz(f), 4, yOf(f) + 4);
   g2.fillStyle = '#a7adbd'; g2.font = '13px system-ui, sans-serif';
   g2.fillText('Izquierda', x0() + 4, H - 10);
   g2.textAlign = 'center'; g2.fillText('Centro', xOf(0), H - 10);
@@ -250,12 +339,12 @@ function axes() {
     g2.fillStyle = out ? '#ff5a36' : '#ffb19e';
     return out;
   };
-  grid.fc.forEach((f, i) => {
+  mix.fc.forEach((f, i) => {
     const y = yOf(f), out = line('fcut', i);
     g2.beginPath(); g2.moveTo(x0() - 4, y); g2.lineTo(x1(), y); g2.stroke(); g2.setLineDash([]);
     g2.font = '600 12px system-ui, sans-serif'; g2.fillText(out ? 'quitar' : hz(f), 4, y + 4);
   });
-  grid.pc.forEach((p, i) => {
+  mix.pc.forEach((p, i) => {
     const x = xOf(p), out = line('pcut', i);
     g2.beginPath(); g2.moveTo(x, y0()); g2.lineTo(x, y1() + 6); g2.stroke(); g2.setLineDash([]);
     g2.beginPath(); g2.arc(x, y1() + 6, 4, 0, Math.PI * 2); g2.fill();
@@ -267,8 +356,8 @@ function axes() {
     g2.beginPath(); g2.moveTo(ax, ay); g2.lineTo(bx, by); g2.stroke(); g2.setLineDash([]);
     g2.fillStyle = '#eceef3'; g2.font = '600 12px system-ui, sans-serif'; g2.textAlign = align; g2.fillText(label, lx, ly); g2.textAlign = 'left';
   };
-  if (!drag && hover?.kind === 'addf' && canAddF(grid, hover.f)) { const y = yOf(hover.f); ghost(x0(), y, x1(), y, `+ ${hz(hover.f)}`, 4, y + 4, 'left'); }
-  if (!drag && hover?.kind === 'addp' && canAddP(grid, hover.p)) { const x = xOf(hover.p); ghost(x, y0(), x, y1(), '+ corte', x, y1() + 16, 'center'); }
+  if (!drag && hover?.kind === 'addf' && canAddF(mix, hover.f)) { const y = yOf(hover.f); ghost(x0(), y, x1(), y, `+ ${hz(hover.f)}`, 4, y + 4, 'left'); }
+  if (!drag && hover?.kind === 'addp' && canAddP(mix, hover.p)) { const x = xOf(hover.p); ghost(x, y0(), x, y1(), '+ corte', x, y1() + 16, 'center'); }
 }
 let bL, bR;
 function dots(aL, aR, color) {
@@ -299,4 +388,4 @@ push();
 status();
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, get grid() { return grid; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, get mix() { return mix; }, get out() { return [outL, outR]; } };

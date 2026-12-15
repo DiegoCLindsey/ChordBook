@@ -230,19 +230,27 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     solo el bajo, quitar la voz, un lado… sin IA. Abre una ventana aparte (`mixer.html`) con
     una rejilla: en horizontal, de dónde viene el sonido (izquierda, centro, derecha); en
     vertical, graves, medios y agudos (3×3 de entrada). Se pulsan las casillas que se quieren
-    oír, o con «Quitar lo marcado», las que sobran; las líneas se arrastran, se añaden más
-    cortes pulsando en los bordes (izquierdo, frecuencia; inferior, posición) y se quitan con
-    doble clic o sacándolas fuera. La rejilla se recuerda en el navegador. Al pulsar «Empezar»,
-    Chrome pide elegir la pestaña de ChordBook con su audio: ChordBook se queda en silencio y
-    suena la ventana del mezclador, filtrado en tiempo real (unos 46 ms de retardo); al parar
-    o cerrar la ventana, todo vuelve a sonar como siempre. Tiene que ser otra ventana: si la
-    pestaña se capturase a sí misma, se acoplaría. El motor (`js/sep.js`, en un AudioWorklet)
-    trocea el audio en 1025 frecuencias 86 veces por segundo; en cada una, lo que suena igual
-    (en fase) en los dos lados va a su sitio según el volumen de cada canal, y lo abierto
-    (ecos, reverberación) se reparte entre los extremos. Con todo encendido sale el audio tal
-    cual. Bajo y bombo salen limpios; la voz arrastra la caja y lo que esté en mono. En los
-    móviles y tabletas no hay captura de pestañas: el botón no sale; en Firefox o Safari sale
-    apagado y avisa de que se abra en Chrome o Edge.
+    oír (sin ninguna, suena todo); «Invertir selección» da la vuelta y «Oír todo» desmarca.
+    **Aislar / Realzar**: lo no seleccionado se quita del todo o suena más bajo (al 20 %,
+    unos -14 dB; se recuerda en el navegador). Las líneas se arrastran, se añaden cortes
+    pulsando en los bordes (izquierdo, frecuencia; inferior, posición) y se quitan con doble
+    clic o sacándolas fuera. **Etiquetas**: «+ Etiqueta» guarda lo marcado con un nombre
+    («Voz principal», «Guitarra 1 y voz 2», «Batería»…); pulsarla marca sus casillas (o las
+    desmarca, si ya estaban) y se suman entre ellas; doble clic cambia el nombre y × la quita.
+    **Cada canción tiene su rejilla** (cortes y etiquetas, en `song.mix`, con su enlace de
+    audio como las marcas de secciones): se guarda con la canción y se sincroniza; lo marcado
+    es de la ventana. Al pulsar «Empezar», Chrome pide elegir la pestaña de ChordBook con su
+    audio: ChordBook se queda en silencio y suena la ventana del mezclador, filtrado en tiempo
+    real (unos 46 ms de retardo); al parar o cerrar la ventana, todo vuelve a sonar como
+    siempre. El audio se pide sin los retoques de micrófono (cancelación de eco y ruido): con
+    ellos, Chrome lo pasa a mono y chisporrotea; si aun así llega en mono, la ventana avisa.
+    Tiene que ser otra ventana: si la pestaña se capturase a sí misma, se acoplaría. El motor
+    (`js/sep.js`, en un AudioWorklet) trocea el audio en 1025 frecuencias 86 veces por
+    segundo; en cada una, lo que suena igual (en fase) en los dos lados va a su sitio según el
+    volumen de cada canal, y lo abierto (ecos, reverberación) se reparte entre los extremos.
+    Con todo encendido sale el audio tal cual. En los móviles y tabletas no hay captura de
+    pestañas: el botón no sale; en Firefox o Safari sale apagado y avisa de que se abra en
+    Chrome o Edge.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
     canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
     luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas

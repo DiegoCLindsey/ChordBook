@@ -1,62 +1,87 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newGrid, parseGrid, cellGains, regrid, addF, addP, removeF, removeP, moveF, moveP, canAddF, canAddP,
-  cellName, describe, mixerSupport, FSEP, PSEP,
+  newMix, mixFrom, savedOf, parseSaved, cellGains, regrid, addF, addP, removeF, removeP, moveF, moveP, canAddF, canAddP,
+  toggleCell, invert, clearSel, tagOn, toggleTag, addTag, renameTag, removeTag, mixerSupport, FSEP, PSEP, SOFT,
 } from '../js/mixer.js';
 import { Sep } from '../js/sep.js';
 
-test('rejilla de entrada: 3×3, sin marcas, suena todo', () => {
-  const g = newGrid();
-  assert.equal(g.marks.length, 9);
-  assert.deepEqual(cellGains(g), new Array(9).fill(1));
-  assert.equal(describe(g).lead, 'Suena todo');
-  assert.equal(cellName(g, 1, 1), 'voz');
-  assert.equal(cellName(g, 0, 1), 'bajo y bombo');
-  assert.equal(cellName(g, 2, 0), 'izquierda agudos (>5 kHz)');
+const sel = (m, ...cells) => cells.reduce((x, i) => toggleCell(x, i), m);
+const on = (m) => m.sel.flatMap((s, i) => (s ? [i] : []));
+
+test('rejilla de entrada: 3×3, sin marcas, suena todo; no hace falta guardarla', () => {
+  const m = newMix();
+  assert.equal(m.sel.length, 9);
+  assert.deepEqual(cellGains(m), new Array(9).fill(1));
+  assert.equal(savedOf(m), null);
+  assert.deepEqual(mixFrom(null), m);
 });
 
-test('oír lo marcado y quitar lo marcado', () => {
-  const g = { ...newGrid(), marks: [false, true, false, false, true, false, false, false, false] };
-  assert.deepEqual(cellGains(g), [0, 1, 0, 0, 1, 0, 0, 0, 0]);
-  assert.deepEqual(describe(g), { lead: 'Suena solo', names: ['bajo y bombo', 'voz'] });
-  const q = { ...g, mode: 'quitar' };
-  assert.deepEqual(cellGains(q), [1, 0, 1, 1, 0, 1, 1, 1, 1]);
-  assert.equal(describe(q).lead, 'Suena todo menos');
+test('aislar quita lo no marcado; realzar lo deja más bajo', () => {
+  const m = sel(newMix(), 1, 4);
+  assert.deepEqual(cellGains(m), [0, 1, 0, 0, 1, 0, 0, 0, 0]);
+  assert.deepEqual(cellGains(m, true), [SOFT, 1, SOFT, SOFT, 1, SOFT, SOFT, SOFT, SOFT]);
+  assert.deepEqual(on(invert(m)), [0, 2, 3, 5, 6, 7, 8]);
+  assert.deepEqual(on(clearSel(m)), []);
 });
 
-test('al partir una casilla, las dos mitades conservan su marca; al juntar, la del centro', () => {
-  let g = { ...newGrid(), marks: [false, false, false, false, true, false, false, false, false] };
-  g = addF(g, 1200);
-  assert.deepEqual(g.fc, [180, 1200, 5000]);
-  assert.deepEqual(g.marks, [false, false, false, false, true, false, false, true, false, false, false, false]);
-  g = addP(g, 0.6);
-  assert.deepEqual(g.pc, [-0.3, 0.3, 0.6]);
-  assert.equal(g.marks.length, 16);
-  assert.ok(g.marks[1 * 4 + 1] && g.marks[2 * 4 + 1]);
-  g = removeF(removeP(g, 2), 1);
-  assert.deepEqual(g, { ...newGrid(), marks: [false, false, false, false, true, false, false, false, false] });
+test('etiquetas: se crean con lo marcado, marcan sus casillas y se suman', () => {
+  let m = addTag(sel(newMix(), 4), ' Voz principal ');
+  m = addTag(sel(clearSel(m), 1), 'Bajo');
+  m = clearSel(m);
+  assert.deepEqual(m.tags, [{ name: 'Voz principal', cells: [4] }, { name: 'Bajo', cells: [1] }]);
+  m = toggleTag(m, 0);
+  assert.deepEqual(on(m), [4]);
+  assert.ok(tagOn(m, m.tags[0]) && !tagOn(m, m.tags[1]));
+  m = toggleTag(m, 1);
+  assert.deepEqual(on(m), [1, 4]);
+  m = toggleTag(m, 0);
+  assert.deepEqual(on(m), [1]);
+  // Mismo nombre: la sustituye; sin nada marcado o sin nombre, nada
+  assert.deepEqual(addTag(sel(clearSel(m), 7, 4), 'voz principal').tags[0], { name: 'voz principal', cells: [4, 7] });
+  const none = clearSel(m);
+  assert.equal(addTag(none, 'Otra'), none);
+  assert.equal(addTag(m, '  '), m);
+  assert.equal(renameTag(m, 0, 'Voz').tags[0].name, 'Voz');
+  assert.equal(renameTag(m, 0, 'bajo'), m, 'no repite nombre');
+  assert.deepEqual(removeTag(m, 0).tags, [{ name: 'Bajo', cells: [1] }]);
+});
+
+test('al partir una casilla, las dos mitades conservan marca y etiquetas; al juntar, la del centro', () => {
+  let m = addTag(sel(newMix(), 4), 'Voz');
+  m = addF(m, 1200);
+  assert.deepEqual(m.fc, [180, 1200, 5000]);
+  assert.deepEqual(on(m), [4, 7]);
+  assert.deepEqual(m.tags[0].cells, [4, 7]);
+  m = addP(m, 0.6);
+  assert.deepEqual(m.pc, [-0.3, 0.3, 0.6]);
+  assert.deepEqual(m.tags[0].cells, [5, 9]);
+  m = removeF(removeP(m, 2), 1);
+  assert.deepEqual(m, addTag(sel(newMix(), 4), 'Voz'));
 });
 
 test('los cortes no se juntan ni se salen', () => {
-  const g = newGrid();
-  assert.equal(canAddF(g, 190), false);
-  assert.equal(canAddF(g, 180 * FSEP + 1), true);
-  assert.equal(canAddF(g, 20), false);
-  assert.equal(canAddP(g, 0.35), false);
-  assert.equal(canAddP(g, 0.95), false);
-  assert.equal(addF(g, 190), g);
-  assert.equal(moveF(g, 0, 10000).fc[0], 5000 / FSEP);
-  assert.equal(moveF(g, 0, 1).fc[0], 40);
-  assert.equal(moveP(g, 1, -1).pc[1], -0.3 + PSEP);
-  assert.deepEqual(regrid(g, g.fc, g.pc), g);
+  const m = newMix();
+  assert.equal(canAddF(m, 190), false);
+  assert.equal(canAddF(m, 180 * FSEP + 1), true);
+  assert.equal(canAddF(m, 20), false);
+  assert.equal(canAddP(m, 0.35), false);
+  assert.equal(canAddP(m, 0.95), false);
+  assert.equal(addF(m, 190), m);
+  assert.equal(moveF(m, 0, 10000).fc[0], 5000 / FSEP);
+  assert.equal(moveF(m, 0, 1).fc[0], 40);
+  assert.equal(moveP(m, 1, -1).pc[1], -0.3 + PSEP);
+  assert.deepEqual(regrid(m, m.fc, m.pc), m);
 });
 
-test('lo guardado se valida', () => {
-  assert.deepEqual(parseGrid(null), newGrid());
-  assert.deepEqual(parseGrid({ fc: [5000, 180], pc: [-0.3, 0.3] }), newGrid());
-  assert.deepEqual(parseGrid({ fc: [180], pc: [], marks: [true, 'x'], mode: 'quitar' }), { fc: [180], pc: [], marks: [true, true], mode: 'quitar' });
-  assert.deepEqual(parseGrid({ fc: [180], pc: [], marks: [true] }).marks, [false, false]);
+test('lo guardado se valida y vuelve igual', () => {
+  assert.equal(parseSaved(null), null);
+  assert.equal(parseSaved({ fc: [5000, 180], pc: [-0.3, 0.3] }), null);
+  assert.deepEqual(parseSaved({ fc: [180], pc: [], tags: [{ name: ' A ', cells: [1, 1, 0, 9, 'x'] }, { name: '', cells: [0] }, { name: 'B', cells: [] }] }),
+    { fc: [180], pc: [], tags: [{ name: 'A', cells: [0, 1] }] });
+  const m = addTag(sel(addF(newMix(), 1200), 4), 'Voz');
+  const back = mixFrom(JSON.parse(JSON.stringify(savedOf(m))));
+  assert.deepEqual(back, clearSel(m));
 });
 
 test('el mezclador solo se ofrece en Chromium de ordenador con captura', () => {

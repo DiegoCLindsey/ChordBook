@@ -16,7 +16,7 @@ import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_R
 import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE, AWAY_RID, awayRanges, awayOn } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
-import { mixerSupport } from './mixer.js';
+import { mixerSupport, parseSaved as parseMix } from './mixer.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -436,17 +436,40 @@ function mixerChannel() {
     const m = e.data || {};
     if (m.type === 'hello') { mixer.song = ''; mixerSong(studySong()); }
     else if (m.type === 'on') document.getElementById('sp-mixer')?.setAttribute('aria-pressed', String(!!m.on));
+    else if (m.type === 'mix') saveMix(findSong(m.id), m.mix);
   };
   return mixer.chan;
 }
 
-/** Cuenta a la ventana del mezclador qué canción suena (solo si está abierta y ha cambiado). */
+/** Rejilla del mezclador de la canción ({ fc, pc, tags }); null si no tiene o es de otro enlace. */
+function mixOf(song) {
+  const a = audioOf(song);
+  return a && song?.mix?.track === a ? parseMix(song.mix) : null;
+}
+function sanitizeMix(x) {
+  const track = parseAudio(x?.track), g = parseMix(x);
+  return track && g ? { track, ...g } : null;
+}
+/** Guarda la rejilla que manda la ventana del mezclador (va con la canción y su enlace). */
+function saveMix(song, mix) {
+  const a = audioOf(song);
+  if (!song || !a) return;
+  const g = parseMix(mix);
+  if (JSON.stringify(g) === JSON.stringify(mixOf(song))) return;
+  if (g) song.mix = { track: a, ...g };
+  else delete song.mix;
+  save(song);
+  mixerSong(song);
+}
+
+/** Cuenta a la ventana del mezclador qué canción suena y su rejilla (solo si está abierta y ha cambiado). */
 function mixerSong(song) {
   if (!mixer.chan) return;
-  const key = `${song?.title || ''}\n${song?.artist || ''}`;
+  const mix = mixOf(song);
+  const key = JSON.stringify([song?.id, song?.title, song?.artist, mix]);
   if (key === mixer.song) return;
   mixer.song = key;
-  mixer.chan.postMessage({ type: 'song', title: song?.title || '', artist: song?.artist || '' });
+  mixer.chan.postMessage({ type: 'song', id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix });
 }
 
 function openMixer() {
@@ -4869,6 +4892,7 @@ function sanitizeSong(s) {
     ...(sanitizeSongVoices(s.voices) ? { voices: sanitizeSongVoices(s.voices) } : {}),
     ...(audioOf(s) ? { audio: audioOf(s) } : {}),
     ...(sanitizeSync(s.sync) ? { sync: sanitizeSync(s.sync) } : {}),
+    ...(sanitizeMix(s.mix) ? { mix: sanitizeMix(s.mix) } : {}),
     ...(sanitizeComments(s.comments).length ? { comments: sanitizeComments(s.comments) } : {}),
     ...(s.scale && SCALES[s.scale.type] ? { scale: { type: s.scale.type, ...(Number.isInteger(s.scale.root) && s.scale.root >= 0 && s.scale.root < 12 ? { root: s.scale.root } : {}) } } : {}),
     createdAt: Number(s.createdAt) || now,
