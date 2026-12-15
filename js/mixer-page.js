@@ -11,6 +11,7 @@
 import {
   newMix, mixFrom, savedOf, engineParams, hz, canAddF, canAddP, addF, addP, removeF, removeP, moveF, moveP, setCuts,
   snapLines, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
+  setGain, mergeZones, chosen, GMIN, GMAX,
   proposeCuts, mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
 
@@ -34,8 +35,12 @@ let ac = null, node = null, stream = null, source = null, inL, inR, outL, outR;
 
 /** Lo elegido cambió: al motor y a los botones. */
 function push() {
-  node?.port.postMessage(engineParams(mix, soft));
+  const params = engineParams(mix, soft);
+  node?.port.postMessage(params);
   renderZones();
+  const n = chosen(mix).length, mg = $('#mx-merge');
+  mg.disabled = n < 2;
+  mg.title = n < 2 ? 'Elige dos zonas o más para juntarlas en una' : `Juntar las ${n} zonas elegidas en una`;
   $('#mx-inv').setAttribute('aria-pressed', String(!!mix.inv));
   document.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.f === 'realzar') === soft)));
 }
@@ -168,7 +173,7 @@ function useSong(m) {
     mix = kept && JSON.stringify(savedOf(kept)) === incoming ? kept : mixFrom(m.mix);
     lastSaved = incoming;
     hover = drag = edit = null;
-    addTo = hoverZone = -1;
+    addTo = hoverZone = gainK = -1;
     push();
     heatChanged();
   } else if (incoming !== lastSaved) {
@@ -276,6 +281,13 @@ $('#mx-status').addEventListener('click', (e) => {
   else if (e.target.closest('#mx-stop')) stop();
 });
 $('#mx-inv').addEventListener('click', () => { mix = invert(mix); push(); });
+$('#mx-merge').addEventListener('click', () => {
+  const ks = chosen(mix);
+  if (ks.length < 2) return;
+  mix = mergeZones(mix, ks);
+  addTo = gainK = hoverZone = -1;
+  changed(true);
+});
 $('#mx-all').addEventListener('click', () => { mix = clearSel(mix); push(); });
 document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => {
   soft = b.dataset.f === 'realzar';
@@ -288,6 +300,7 @@ document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click',
 // zona (el siguiente que se dibuje). ×: quitarla.
 const COLORS = ['#ff6b4a', '#4ab3ff', '#ffd24a', '#7be07b', '#c78bff', '#ff8fc8', '#4ae0d2', '#ffa64a'];
 const colorOf = (k) => COLORS[k % COLORS.length];
+const dbText = (g) => (g ? `${g > 0 ? '+' : '−'}${Math.abs(g)} dB` : '0 dB');
 let edit = null; // { k }: cambiando el nombre de una zona
 let addTo = -1; // zona a la que va el siguiente recuadro (-1: zona nueva)
 let hoverZone = -1;
@@ -297,18 +310,63 @@ function renderZones() {
   // Si solo cambia lo elegido, se actualiza en su sitio: rehacerlas a cada clic rompería el doble clic.
   const shape = JSON.stringify([mix.zones.map((z) => z.name), edit, addTo]);
   if (shape === zonesShape) {
-    el.querySelectorAll('.mx-tag').forEach((x) => x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(!!mix.sel[x.dataset.k])));
+    el.querySelectorAll('.mx-tag').forEach((x) => {
+      const k = Number(x.dataset.k), z = mix.zones[k], g = x.querySelector('.mx-tag-g');
+      x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(!!mix.sel[k]));
+      g.textContent = dbText(z.gain); g.classList.toggle('on', !!z.gain);
+      g.setAttribute('aria-label', `Volumen de «${z.name}»: ${dbText(z.gain)}`);
+    });
+    gainPop();
     return;
   }
   zonesShape = shape;
   el.innerHTML = mix.zones.map((z, k) => (edit?.k === k
     ? `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(z.name)}" placeholder="Nombre" aria-label="Nombre de la zona" style="--c:${colorOf(k)}">`
     : `<span class="mx-tag" data-k="${k}" style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}</button>`
+      + `<button type="button" class="mx-tag-g${z.gain ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}" title="Volumen (o la rueda del ratón encima)">${dbText(z.gain)}</button>`
       + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
       + `<button type="button" class="mx-tag-x" aria-label="Quitar la zona «${esc(z.name)}»" title="Quitar">×</button></span>`)).join('');
   const inp = $('#mx-name');
   if (inp) { inp.focus(); inp.select(); }
+  gainPop();
 }
+
+// Volumen de una zona: el botón de dB abre un deslizador; la rueda del ratón (encima del botón o
+// del recuadro) sube o baja de 1 en 1; doble clic en el deslizador lo deja a 0.
+let gainK = -1;
+function gainPop() {
+  const pop = $('#mx-gain'), z = mix.zones[gainK], chip = document.querySelector(`.mx-tag[data-k="${gainK}"]`);
+  if (!z || !chip) { pop.hidden = true; gainK = -1; return; }
+  pop.hidden = false;
+  pop.style.setProperty('--c', colorOf(gainK));
+  $('#mx-gain-name').textContent = z.name;
+  $('#mx-gain-v').textContent = dbText(z.gain);
+  const r = $('#mx-gain-r');
+  if (Number(r.value) !== (z.gain || 0)) r.value = z.gain || 0;
+  const cr = chip.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, cr.left + cr.width / 2 - w / 2))}px`;
+  pop.style.top = `${Math.max(8, cr.top - h - 8)}px`;
+}
+function gainTo(k, db) {
+  const before = mix;
+  mix = setGain(mix, k, db);
+  if (mix !== before) changed();
+}
+$('#mx-gain-r').min = GMIN; $('#mx-gain-r').max = GMAX;
+$('#mx-gain-r').addEventListener('input', (e) => gainTo(gainK, Number(e.target.value)));
+$('#mx-gain-r').addEventListener('dblclick', () => gainTo(gainK, 0));
+$('#mx-gain-0').addEventListener('click', () => gainTo(gainK, 0));
+document.addEventListener('pointerdown', (e) => {
+  if (gainK >= 0 && !e.target.closest('#mx-gain, .mx-tag-g')) { gainK = -1; gainPop(); }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && gainK >= 0) { gainK = -1; gainPop(); } });
+addEventListener('resize', gainPop);
+const wheelGain = (k, e) => { e.preventDefault(); gainTo(k, (mix.zones[k].gain || 0) + (e.deltaY < 0 ? 1 : -1)); };
+$('#mx-tags').addEventListener('wheel', (e) => {
+  const g = e.target.closest('.mx-tag-g');
+  if (g) wheelGain(Number(g.closest('[data-k]').dataset.k), e);
+}, { passive: false });
+
 function commitEdit(ok) {
   const inp = $('#mx-name');
   if (!edit || !inp) return;
@@ -318,7 +376,8 @@ function commitEdit(ok) {
 }
 $('#mx-tags').addEventListener('click', (e) => {
   const k = Number(e.target.closest('[data-k]')?.dataset.k);
-  if (e.target.closest('.mx-tag-x')) { mix = removeZone(mix, k); hoverZone = addTo = -1; changed(true); }
+  if (e.target.closest('.mx-tag-x')) { mix = removeZone(mix, k); hoverZone = addTo = gainK = -1; changed(true); }
+  else if (e.target.closest('.mx-tag-g')) { gainK = gainK === k ? -1 : k; gainPop(); }
   else if (e.target.closest('.mx-tag-r')) { addTo = addTo === k ? -1 : k; renderZones(); }
   else if (e.target.closest('.mx-tag-b')) { mix = toggleZone(mix, k); push(); }
 });
@@ -500,6 +559,10 @@ cv.addEventListener('dblclick', (e) => {
   if (h?.kind === 'fcut' || h?.kind === 'pcut') removeCut(h.kind, h.i);
   else if (h?.kind === 'rect') { edit = { k: h.k }; renderZones(); } // los dos clics ya se han anulado: a cambiarle el nombre
 });
+cv.addEventListener('wheel', (e) => {
+  const h = hit(...at(e));
+  if (h?.kind === 'rect' || h?.kind === 'edge') wheelGain(h.k, e);
+}, { passive: false });
 cv.addEventListener('contextmenu', (e) => {
   const h = hit(...at(e));
   if (h?.kind !== 'rect' && h?.kind !== 'edge') return;
@@ -524,7 +587,7 @@ function zones() {
       if (hl) { g2.setLineDash([]); g2.strokeStyle = '#eceef3'; g2.lineWidth = 1; g2.strokeRect(l + 3, t + 3, r - l - 6, b - t - 6); }
       if (!j && r - l > 30 && b - t > 18) {
         g2.globalAlpha = 1; g2.fillStyle = on ? '#fff' : c; g2.font = '600 12px system-ui, sans-serif';
-        g2.save(); g2.beginPath(); g2.rect(l, t, r - l, b - t); g2.clip(); g2.fillText(z.name, l + 6, t + 15); g2.restore();
+        g2.save(); g2.beginPath(); g2.rect(l, t, r - l, b - t); g2.clip(); g2.fillText(z.gain ? `${z.name} ${dbText(z.gain)}` : z.name, l + 6, t + 15); g2.restore();
       }
     });
     g2.restore();
