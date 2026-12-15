@@ -133,3 +133,61 @@ test('motor: cada cosa va a su casilla (posición y frecuencia)', () => {
   assert.ok(rms(run(g, z, [3])[0], from) > rms(g, from) * 0.95);
   assert.ok(rms(run(g, z, [4, 5])[0], from) < rms(g, from) * 0.05);
 });
+
+// ---------- Mapa de calor ----------
+import { HEAT_F, HEAT_P, HEAT_V, packHeat, mergeHeat, heatValues, parseHeat, proposeCuts } from '../js/mixer.js';
+
+const rowOf = (hz) => Math.floor(Math.log(hz / 30) / Math.log(16000 / 30) * HEAT_F);
+const colOf = (pan) => Math.min(HEAT_P - 1, Math.floor((pan + 1) / 2 * HEAT_P));
+/** Un mapa con «instrumentos»: [pan, desde Hz, hasta Hz, energía]. */
+function fakeHeat(parts) {
+  const h = new Float64Array(HEAT_F * HEAT_P);
+  for (const [pan, f0, f1, e] of parts) for (let f = rowOf(f0); f <= rowOf(f1); f++) h[f * HEAT_P + colOf(pan)] += e;
+  return h;
+}
+
+test('mapa de calor: se guarda en poco, se lee igual y se va juntando por segundos', () => {
+  const a = packHeat(fakeHeat([[0, 100, 1000, 1]]), 30);
+  assert.equal(a.v, HEAT_V);
+  assert.equal(a.secs, 30);
+  assert.ok(a.data.length < 2000);
+  assert.deepEqual(parseHeat(JSON.parse(JSON.stringify(a))), a);
+  assert.equal(parseHeat({ ...a, v: HEAT_V + 1 }), null, 'otra versión del cálculo: se rehace');
+  assert.equal(parseHeat({ ...a, data: 'AAAA' }), null);
+  const va = heatValues(a);
+  assert.ok(Math.abs(va.reduce((t, v) => t + v, 0) - 1) < 1e-9);
+  // 30 s de una cosa y 10 s de otra: la segunda pesa un cuarto
+  const m = mergeHeat(a, fakeHeat([[0.9, 3000, 6000, 1]]), 10);
+  assert.equal(m.secs, 40);
+  const vm = heatValues(m);
+  const right = vm.reduce((t, v, i) => t + (i % HEAT_P === colOf(0.9) ? v : 0), 0);
+  assert.ok(Math.abs(right - 0.25) < 0.03, `la parte nueva pesa ${right}`);
+  assert.equal(mergeHeat(a, null, 0), a);
+  assert.equal(mergeHeat(null, null, 0), null);
+});
+
+test('proponer cortes: una columna por grupo a lo ancho y franjas donde cambia el reparto', () => {
+  // Guitarra a la izquierda (150 Hz-5 kHz), voz y bajo en el centro, platos a la derecha (arriba)
+  const heat = packHeat(fakeHeat([[-0.8, 150, 5000, 1], [0, 40, 5000, 2], [0.75, 150, 12000, 0.6]]), 60);
+  const { fc, pc } = proposeCuts(heat);
+  assert.equal(pc.length, 2, `dos cortes de posición: ${pc}`);
+  assert.ok(pc[0] > -0.8 && pc[0] < 0 && pc[1] > 0 && pc[1] < 0.75, `entre los grupos: ${pc}`);
+  assert.ok(fc.some((f) => f > 90 && f < 220), `un corte donde empiezan los lados (~150 Hz): ${fc}`);
+  // Todo en el centro: centro y lados de siempre
+  assert.deepEqual(proposeCuts(packHeat(fakeHeat([[0, 40, 8000, 1]]), 10)).pc, [-0.3, 0.3]);
+  assert.equal(proposeCuts(null), null);
+});
+
+test('el motor apunta en el mapa dónde suena cada cosa', () => {
+  const n = 128 * 300, sep = new Sep(SR);
+  const g = tone(600, n), z = new Float32Array(n);
+  render(sep, g, z); // a la izquierda
+  const left = sep.heat.reduce((t, v, i) => t + (i % HEAT_P === 0 ? v : 0), 0), all = sep.heat.reduce((t, v) => t + v, 0);
+  assert.ok(left / all > 0.95, 'a la izquierda');
+  assert.ok(sep.heat.reduce((t, v, i) => t + (Math.floor(i / HEAT_P) === rowOf(600) ? v : 0), 0) / all > 0.6, 'en su franja');
+  assert.ok(sep.heatFrames > 0);
+  sep.heatReset();
+  render(sep, tone(1000, n), tone(1000, n)); // en el centro
+  const mid = sep.heat.reduce((t, v, i) => t + (Math.abs(i % HEAT_P - HEAT_P / 2) <= 1 ? v : 0), 0);
+  assert.ok(mid / sep.heat.reduce((t, v) => t + v, 0) > 0.95, 'en el centro');
+});
