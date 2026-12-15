@@ -20,17 +20,23 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-status .live { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 600; }
 .mx-status .live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgb(255 90 54 / 0.25); }
 .mx-start { background: var(--accent); border-color: var(--accent); color: #fff; }
-.mx-help { background: #171a21; border-radius: 12px; padding: 10px 14px; font-size: 14px; color: #c9cdd8; }
-.mx-help ol { margin: 6px 0; padding-left: 1.3em; }
-.mx-help b { color: var(--ink); }
 .mx-err { color: #ffb19e; font-weight: 600; font-size: 14px; background: #2a1a17; border-radius: 10px; padding: 8px 12px; }
 .mx-scr { background: var(--scr); border-radius: 14px; padding: 10px; flex: 1; display: flex; flex-direction: column; min-height: 320px; }
 #mx-map { display: block; width: 100%; flex: 1; min-height: 240px; touch-action: none; user-select: none; -webkit-user-select: none; }
 .mx-foot { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 10px 2px 0; }
-.mx-now { font-weight: 600; flex: 1 1 220px; }
-.mx-now span { color: #ff8a6e; }
+.mx-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: 1 1 240px; }
+.mx-tag { display: inline-flex; align-items: stretch; border-radius: 999px; background: #1d2029; border: 1px solid var(--line); overflow: hidden; }
+.mx-tag-b { border: 0; background: transparent; min-height: 34px; padding: 0 4px 0 12px; border-radius: 0; font-size: 13px; }
+.mx-tag-x { border: 0; background: transparent; min-height: 34px; padding: 0 10px 0 6px; border-radius: 0; color: var(--muted); font-size: 16px; opacity: 0; }
+.mx-tag:hover .mx-tag-x, .mx-tag-x:focus-visible { opacity: 1; }
+.mx-tag-x:hover { color: var(--ink); }
+.mx-tag:has(.mx-tag-b[aria-pressed=true]) { background: var(--accent); border-color: var(--accent); }
+.mx-tag:has(.mx-tag-b[aria-pressed=true]) .mx-tag-b, .mx-tag:has(.mx-tag-b[aria-pressed=true]) .mx-tag-x { color: #fff; }
+.mx-add { min-height: 34px; border-radius: 999px; border-style: dashed; font-size: 13px; color: #c9cdd8; background: transparent; }
+.mx-add:disabled { opacity: 0.45; cursor: default; }
+.mx-name { font: 600 13px system-ui, sans-serif; min-height: 34px; width: 11em; padding: 0 12px; border-radius: 999px; border: 1px solid var(--accent); background: #1d2029; color: var(--ink); outline: none; }
+.mx-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mx-acts > button { min-height: 38px; font-size: 13px; }
 .mx-seg { display: flex; background: #1d2029; border-radius: 10px; padding: 3px; gap: 3px; }
 .mx-seg button { background: transparent; border: 0; color: #c9cdd8; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
 .mx-seg button[aria-pressed=true] { background: var(--accent); color: #fff; }
-.mx-seg .mx-clear { color: var(--muted); }
-.mx-hint { font-size: 12px; color: var(--muted); padding: 6px 2px 0; }

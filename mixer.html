@@ -12,30 +12,23 @@
   <header class="mx-head">
     <div><h1>Mezclador</h1><p id="mx-song" class="mx-song"></p></div>
     <div class="mx-status" id="mx-status">
-      <button type="button" id="mx-start" class="mx-start">Empezar</button>
+      <button type="button" id="mx-start" class="mx-start" title="Elige la pestaña de ChordBook y comparte su audio">Empezar</button>
     </div>
   </header>
-  <section class="mx-help" id="mx-help">
-    <p><b>Para oír la canción filtrada</b> pulsa «Empezar» y, en la ventana de Chrome:</p>
-    <ol>
-      <li>Elige la pestaña de <b>ChordBook</b>.</li>
-      <li>Deja marcado <b>«Compartir también el audio de la pestaña»</b>.</li>
-      <li>Pulsa <b>Compartir</b>.</li>
-    </ol>
-    <p>ChordBook se queda en silencio y lo que oyes sale de esta ventana. Al cerrarla o pulsar «Parar», todo vuelve a sonar como siempre.</p>
-  </section>
   <p class="mx-err" id="mx-err" role="alert" hidden></p>
   <main class="mx-scr">
     <canvas id="mx-map" aria-label="Rejilla de posición estéreo por frecuencia. Pulsa una casilla para marcarla; arrastra las líneas para mover los cortes; pulsa en el borde izquierdo o en el inferior para añadir un corte; doble clic en una línea o arrástrala fuera para quitarla."></canvas>
     <div class="mx-foot">
-      <p id="mx-now" class="mx-now" aria-live="polite"></p>
-      <div class="mx-seg" role="group" aria-label="Qué hacer con lo marcado">
-        <button type="button" data-m="solo" aria-pressed="true">Oír lo marcado</button>
-        <button type="button" data-m="quitar" aria-pressed="false">Quitar lo marcado</button>
-        <button type="button" class="mx-clear" id="mx-clear">Desmarcar</button>
+      <div class="mx-tags" id="mx-tags" role="group" aria-label="Etiquetas"></div>
+      <div class="mx-acts">
+        <div class="mx-seg" role="group" aria-label="Lo que no está seleccionado">
+          <button type="button" data-f="aislar" aria-pressed="true" title="Lo que no está seleccionado no suena">Aislar</button>
+          <button type="button" data-f="realzar" aria-pressed="false" title="Lo que no está seleccionado suena más bajo">Realzar</button>
+        </div>
+        <button type="button" id="mx-inv" title="Lo que suena deja de sonar y al revés">Invertir selección</button>
+        <button type="button" id="mx-all" title="Desmarcar todo: suena la canción entera">Oír todo</button>
       </div>
     </div>
-    <p class="mx-hint">Casilla: marcar o desmarcar · Línea: arrastrar para mover, doble clic o sacarla fuera para quitarla · Borde izquierdo o inferior: añadir un corte</p>
   </main>
   <script type="module" src="js/mixer-page.js"></script>
 </body>
