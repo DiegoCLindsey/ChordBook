@@ -5,10 +5,11 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = 'bdc602c3d177';
+const VERSION = 'ac6f222dd6f5';
 const FILES = [
   './',
   'index.html',
+  'mixer.html',
   'manifest.webmanifest',
   'icon.svg',
   'icons/icon-192.png',
@@ -17,6 +18,7 @@ const FILES = [
   'icons/maskable-512.png',
   'icons/apple-touch-icon.png',
   'css/app.css',
+  'css/mixer.css',
   'js/app.js',
   'js/chordpro.js',
   'js/cloud-config.js',
@@ -45,6 +47,10 @@ const FILES = [
   'js/sync.js',
   'js/tuner.js',
   'js/zip.js',
+  'js/mixer.js',
+  'js/mixer-page.js',
+  'js/sep.js',
+  'js/sep-worklet.js',
 ];
 
 const CACHE = `chordbook-${VERSION}`;
@@ -76,8 +82,10 @@ self.addEventListener('fetch', (e) => {
   // Solo lo de la app; la nube (Google, Dropbox, Firebase) y otras webs van directas a la red.
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
   if (req.mode === 'navigate') {
-    // Cualquier página de la app (también la vuelta de Dropbox con ?code=…) es index.html.
-    e.respondWith(caches.match(shell).then((r) => r || fetch(req)));
+    // Cualquier página de la app (también la vuelta de Dropbox con ?code=…) es index.html,
+    // salvo las que tienen su propio archivo (la ventana del mezclador).
+    const own = url.pathname.endsWith('.html') && url.pathname !== new URL(shell).pathname + 'index.html';
+    e.respondWith((own ? caches.match(req, { ignoreSearch: true }) : caches.match(shell)).then((r) => r || fetch(req)));
     return;
   }
   e.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req)));

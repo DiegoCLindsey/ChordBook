@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12141b">
+  <title>Mezclador · ChordBook</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/mixer.css">
+</head>
+<body>
+  <header class="mx-head">
+    <div><h1>Mezclador</h1><p id="mx-song" class="mx-song"></p></div>
+    <div class="mx-status" id="mx-status">
+      <button type="button" id="mx-start" class="mx-start">Empezar</button>
+    </div>
+  </header>
+  <section class="mx-help" id="mx-help">
+    <p><b>Para oír la canción filtrada</b> pulsa «Empezar» y, en la ventana de Chrome:</p>
+    <ol>
+      <li>Elige la pestaña de <b>ChordBook</b>.</li>
+      <li>Deja marcado <b>«Compartir también el audio de la pestaña»</b>.</li>
+      <li>Pulsa <b>Compartir</b>.</li>
+    </ol>
+    <p>ChordBook se queda en silencio y lo que oyes sale de esta ventana. Al cerrarla o pulsar «Parar», todo vuelve a sonar como siempre.</p>
+    <p class="mx-err" id="mx-err" role="alert" hidden></p>
+  </section>
+  <main class="mx-scr">
+    <canvas id="mx-map" aria-label="Rejilla de posición estéreo por frecuencia. Pulsa una casilla para marcarla; arrastra las líneas para mover los cortes; pulsa en el borde izquierdo o en el inferior para añadir un corte; doble clic en una línea o arrástrala fuera para quitarla."></canvas>
+    <div class="mx-foot">
+      <p id="mx-now" class="mx-now" aria-live="polite"></p>
+      <div class="mx-seg" role="group" aria-label="Qué hacer con lo marcado">
+        <button type="button" data-m="solo" aria-pressed="true">Oír lo marcado</button>
+        <button type="button" data-m="quitar" aria-pressed="false">Quitar lo marcado</button>
+        <button type="button" class="mx-clear" id="mx-clear">Desmarcar</button>
+      </div>
+    </div>
+    <p class="mx-hint">Casilla: marcar o desmarcar · Línea: arrastrar para mover, doble clic o sacarla fuera para quitarla · Borde izquierdo o inferior: añadir un corte</p>
+  </main>
+  <script type="module" src="js/mixer-page.js"></script>
+</body>
+</html>

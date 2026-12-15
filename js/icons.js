@@ -43,5 +43,6 @@ export const ICON = {
   calendar: svg('<rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>'),
   person: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>'),
   marker: svg('<path d="M15 4l5 5-8.5 8.5H7v-4.5z"/><path d="M7 17.5L4 20.5h5"/><path d="M12.5 6.5l5 5"/>'),
+  sliders: svg('<path d="M6 3v18M12 3v18M18 3v18"/><path d="M3.5 8h5M9.5 15h5M15.5 10h5"/>'),
   search: svg('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>'),
 };
