@@ -226,6 +226,23 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     el ▶ sigue desde ahí («sigue en 1:05»). En una hoja (visor o modo continuo) solo sigue si
     se está leyendo esa misma canción: abrir el reproductor nunca mueve la hoja a otra. No
     arranca sola: el navegador pide un toque.
+  - **Mezclador** (botón en el reproductor; Chrome o Edge en el ordenador): oír solo la voz,
+    solo el bajo, quitar la voz, un lado… sin IA. Abre una ventana aparte (`mixer.html`) con
+    una rejilla: en horizontal, de dónde viene el sonido (izquierda, centro, derecha); en
+    vertical, graves, medios y agudos (3×3 de entrada). Se pulsan las casillas que se quieren
+    oír, o con «Quitar lo marcado», las que sobran; las líneas se arrastran, se añaden más
+    cortes pulsando en los bordes (izquierdo, frecuencia; inferior, posición) y se quitan con
+    doble clic o sacándolas fuera. La rejilla se recuerda en el navegador. Al pulsar «Empezar»,
+    Chrome pide elegir la pestaña de ChordBook con su audio: ChordBook se queda en silencio y
+    suena la ventana del mezclador, filtrado en tiempo real (unos 46 ms de retardo); al parar
+    o cerrar la ventana, todo vuelve a sonar como siempre. Tiene que ser otra ventana: si la
+    pestaña se capturase a sí misma, se acoplaría. El motor (`js/sep.js`, en un AudioWorklet)
+    trocea el audio en 1025 frecuencias 86 veces por segundo; en cada una, lo que suena igual
+    (en fase) en los dos lados va a su sitio según el volumen de cada canal, y lo abierto
+    (ecos, reverberación) se reparte entre los extremos. Con todo encendido sale el audio tal
+    cual. Bajo y bombo salen limpios; la voz arrastra la caja y lo que esté en mono. En los
+    móviles y tabletas no hay captura de pestañas: el botón no sale; en Firefox o Safari sale
+    apagado y avisa de que se abra en Chrome o Edge.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
     canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
     luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas

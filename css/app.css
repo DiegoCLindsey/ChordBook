@@ -819,6 +819,7 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
 .chip-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip-btn svg { width: 17px; height: 17px; }
 .chip-btn b { color: var(--text); font-weight: 650; }
+.chip-btn.off { opacity: 0.55; }
 .chip-btn.on, .chip-btn[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 .role-hint { color: var(--muted); font-size: 0.82rem; }
 

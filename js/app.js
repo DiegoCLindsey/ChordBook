@@ -16,6 +16,7 @@ import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_R
 import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE, AWAY_RID, awayRanges, awayOn } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
+import { mixerSupport } from './mixer.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -415,6 +416,50 @@ function toggleAid(chordsMode) {
   syncPanelBtns();
 }
 
+// ---------- Mezclador: la canción filtrada por posición y frecuencia (mixer.html) ----------
+// Va en otra ventana que captura esta pestaña: solo en Chrome o Edge de ordenador.
+
+const mixer = { win: null, chan: null, song: '' };
+
+function mixerButton() {
+  const { ok, mobile } = mixerSupport();
+  if (mobile) return ''; // en móviles y tabletas no hay captura de pestañas: ni se ofrece
+  const why = 'El mezclador funciona en Chrome o Edge: ábreme ahí';
+  return `<button class="chip-btn${ok ? '' : ' off'}" data-sp="mixer" id="sp-mixer" aria-pressed="false"${ok ? '' : ' aria-disabled="true"'}
+    title="${ok ? 'Mezclador: oír solo la voz, el bajo, un lado… (en otra ventana)' : why}">${ICON.sliders}<span>Mezclador</span></button>`;
+}
+
+function mixerChannel() {
+  if (mixer.chan || !('BroadcastChannel' in window)) return mixer.chan;
+  mixer.chan = new BroadcastChannel('chordbook-mixer');
+  mixer.chan.onmessage = (e) => {
+    const m = e.data || {};
+    if (m.type === 'hello') { mixer.song = ''; mixerSong(studySong()); }
+    else if (m.type === 'on') document.getElementById('sp-mixer')?.setAttribute('aria-pressed', String(!!m.on));
+  };
+  return mixer.chan;
+}
+
+/** Cuenta a la ventana del mezclador qué canción suena (solo si está abierta y ha cambiado). */
+function mixerSong(song) {
+  if (!mixer.chan) return;
+  const key = `${song?.title || ''}\n${song?.artist || ''}`;
+  if (key === mixer.song) return;
+  mixer.song = key;
+  mixer.chan.postMessage({ type: 'song', title: song?.title || '', artist: song?.artist || '' });
+}
+
+function openMixer() {
+  if (!mixerSupport().ok) {
+    toast('El mezclador funciona en Chrome o Edge en el ordenador: ¡ábreme ahí!');
+    return;
+  }
+  mixerChannel();
+  if (mixer.win && !mixer.win.closed) { mixer.win.focus(); return; }
+  mixer.win = window.open('mixer.html', 'chordbook-mixer', 'popup,width=560,height=780');
+  if (!mixer.win) toast('El navegador ha bloqueado la ventana del mezclador: permite las ventanas emergentes de ChordBook.');
+}
+
 /**
  * Panel del modo estudio: uno solo para toda la app, fuera de las vistas, para que la canción
  * siga sonando al pasar a la siguiente. Arriba, el reproductor; debajo, el mástil (mountAid).
@@ -445,6 +490,7 @@ function studyPanel() {
           <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente de la lista">Seguir con la siguiente</button>
           <button class="chip-btn" data-sp="marks" id="sp-marks" aria-pressed="false" title="Marcar dónde empieza cada sección en el audio"><span>Secciones</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
+          ${mixerButton()}
           <label class="sp-vol" id="sp-vol" title="Volumen de la canción" hidden>${ICON.volume}<input type="range" min="0" max="100" step="1" value="${studyVolume()}" aria-label="Volumen de la canción"></label>
           <a class="sp-login sp-open small" id="sp-open" data-sp="open" target="_blank" rel="noopener" hidden>Abrir en Spotify</a>
           <a class="sp-login small" id="sp-login" href="${SPOTIFY_LOGIN}" target="_blank" rel="noopener" title="Sin sesión de Spotify en este navegador solo suenan unos 30 s">¿Solo 30 s? Inicia sesión</a>
@@ -944,6 +990,7 @@ function studyHead() {
   const i = studyIndex();
   const song = v.queue[i];
   t.textContent = song?.title || '';
+  mixerSong(song);
   const shown = v.queue[v.index];
   const resume = study.resumeAt && study.resumeSong === study.songId ? ` · sigue en ${formatDuration(Math.round(study.resumeAt))}` : '';
   document.getElementById('sp-s').textContent = (v.queue.length > 1
@@ -1213,6 +1260,7 @@ async function studyClick(e) {
       } else study.ctrl?.toggle();
       break;
     case 'aid': study.aid?.(); break;
+    case 'mixer': openMixer(); break;
     case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;
     case 'next': studyStep(1); break;

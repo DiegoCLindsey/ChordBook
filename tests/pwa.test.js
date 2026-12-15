@@ -13,7 +13,7 @@ const walk = (dir) => readdirSync(join(root, dir)).flatMap((f) => {
 
 test('el service worker guarda todos los archivos de la app (y solo esos)', () => {
   const { files } = swInfo();
-  const app = ['index.html', 'manifest.webmanifest', 'icon.svg', ...walk('icons'), ...walk('css'), ...walk('js')]
+  const app = ['index.html', 'mixer.html', 'manifest.webmanifest', 'icon.svg', ...walk('icons'), ...walk('css'), ...walk('js')]
     .map((f) => relative('.', f).split('\\').join('/')).sort();
   assert.deepEqual(files.filter((f) => f !== './').sort(), app);
   assert.ok(files.includes('./'), 'la página de inicio');
