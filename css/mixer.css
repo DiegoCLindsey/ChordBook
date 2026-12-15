@@ -29,6 +29,9 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-tag-b { border: 0; background: transparent; min-height: 34px; padding: 0 4px 0 10px; border-radius: 0; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; }
 .mx-tag-b::before { content: ''; width: 10px; height: 10px; border-radius: 3px; border: 2px solid var(--c); flex: none; }
 .mx-tag-b[aria-pressed=true]::before { background: var(--c); }
+.mx-tag-g { border: 0; background: transparent; min-height: 34px; padding: 0 6px; border-radius: 0; color: var(--muted); font: 600 12px system-ui, sans-serif; opacity: 0; font-variant-numeric: tabular-nums; }
+.mx-tag-g.on { opacity: 1; color: var(--ink); }
+.mx-tag:hover .mx-tag-g, .mx-tag-g:focus-visible { opacity: 1; }
 .mx-tag-r, .mx-tag-x { border: 0; background: transparent; min-height: 34px; padding: 0 7px; border-radius: 0; color: var(--muted); font-size: 16px; opacity: 0; }
 .mx-tag-x { padding-right: 10px; }
 .mx-tag:hover :is(.mx-tag-r, .mx-tag-x), :is(.mx-tag-r, .mx-tag-x):focus-visible, .mx-tag-r[aria-pressed=true] { opacity: 1; }
@@ -43,3 +46,10 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-seg button { background: transparent; border: 0; color: #c9cdd8; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
 .mx-seg button[aria-pressed=true] { background: var(--accent); color: #fff; }
 .mx-acts > button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mx-gain { --c: var(--accent); position: fixed; z-index: 10; width: 220px; background: #1d2029; border: 1px solid var(--c); border-radius: 12px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); display: grid; gap: 8px; }
+.mx-gain[hidden] { display: none; }
+.mx-gain-h { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
+.mx-gain-h span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mx-gain-h output { font-variant-numeric: tabular-nums; color: var(--c); }
+.mx-gain input { width: 100%; accent-color: var(--c); }
+.mx-gain button { min-height: 30px; font-size: 12px; justify-self: start; }

@@ -237,14 +237,22 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     botón derecho); los bordes se pegan a la rejilla de ayuda y a los de los otros recuadros
     (con Alt, no). Una zona puede tener varios recuadros (el + de su botón: el siguiente que se
     dibuje va a ella, p. ej. las dos guitarras abiertas a los lados); doble clic cambia el
-    nombre y × la quita. «Invertir selección» hace sonar todo menos lo elegido y «Oír todo»
-    deja de elegir nada. **Aislar / Realzar**: lo no elegido se quita del todo o suena más
+    nombre y × la quita. **Volumen de cada zona** (de −18 a +12 dB, se guarda): el botón de dB
+    de la zona abre un deslizador («0 dB» lo deja como estaba) y la rueda del ratón, encima de
+    ese botón o de un recuadro, sube o baja de 1 en 1; sirve para sacar lo que está detrás o
+    bajar un poco otra cosa. Con alguna zona subida, un limitador a la salida del motor no
+    deja que sature (sin subidas no toca nada); donde se pisan zonas con volúmenes distintos,
+    cuenta la media. **Juntar**: con dos zonas elegidas o más, las hace una sola (los
+    recuadros de todas; el nombre y el volumen de la primera), p. ej. lo de fondo que se ha
+    quedado repartido a los dos lados. «Invertir selección» hace sonar todo menos lo elegido
+    (sin volúmenes) y «Oír todo» deja de elegir nada. **Aislar / Realzar**: lo no elegido se quita del todo o suena más
     bajo (al 20 %, unos -14 dB; se recuerda en el navegador). La **rejilla de ayuda** (3×3 de
     entrada) no separa nada: es la guía a la que se pegan los recuadros. Sus líneas se cogen
     por los márgenes (izquierdo, frecuencia; inferior, posición): se arrastran, se añaden
     pulsando y se quitan con doble clic o sacándolas fuera.
     **Cada canción tiene sus zonas** (en `song.mix`, con su enlace de audio como las marcas de
-    secciones: cada zona es un nombre y sus rectángulos `[izq, der, desde Hz, hasta Hz]`, más
+    secciones: cada zona es un nombre, sus rectángulos `[izq, der, desde Hz, hasta Hz]` y su
+    volumen si no es 0, más
     los cortes de la rejilla y el mapa de calor): se guarda con la canción y se sincroniza; lo
     elegido es de la ventana. Las etiquetas de casillas de la versión anterior se leen como
     zonas (cada casilla, un rectángulo; las de una columna seguidas, juntas). El motor hace con

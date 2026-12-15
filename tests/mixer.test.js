@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   newMix, mixFrom, savedOf, parseSaved, engineParams, normRect, addF, addP, removeF, removeP, moveF, moveP, canAddF, canAddP,
   setCuts, snapLines, zoneAt, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
-  mixerSupport, FSEP, PSEP, SOFT, FMIN, FMAX, MAXZONES, MAXRECTS,
+  mixerSupport, FSEP, PSEP, SOFT, FMIN, FMAX, MAXZONES, MAXRECTS, setGain, mergeZones, chosen, gainOf, GMIN, GMAX,
 } from '../js/mixer.js';
 import { Sep } from '../js/sep.js';
 
@@ -12,7 +12,7 @@ const VOZ = [-0.3, 0.3, 180, 5000], BAJO = [-0.3, 0.3, 30, 180], IZQ = [-1, -0.3
 test('de entrada: sin zonas, suena todo; no hace falta guardarlo', () => {
   const m = newMix();
   assert.deepEqual(m.zones, []);
-  assert.deepEqual(engineParams(m), { rects: [], inv: false, floor: 0 });
+  assert.deepEqual(engineParams(m), { zones: [], inv: false, floor: 0 });
   assert.equal(savedOf(m), null);
   assert.deepEqual(mixFrom(null), m);
 });
@@ -31,11 +31,11 @@ test('zonas: se recuadran (elegidas), se eligen, se nombran y se quitan', () => 
   m = addZone(m, BAJO, ' Bajo ');
   assert.deepEqual(m.zones, [{ name: 'Zona 1', rects: [VOZ] }, { name: 'Bajo', rects: [BAJO] }]);
   assert.deepEqual(m.sel, [true, true]);
-  assert.deepEqual(engineParams(m).rects, [VOZ, BAJO]);
+  assert.deepEqual(engineParams(m).zones, [{ rects: [VOZ], g: 1 }, { rects: [BAJO], g: 1 }]);
   m = toggleZone(m, 1);
-  assert.deepEqual(engineParams(m), { rects: [VOZ], inv: false, floor: 0 });
-  assert.deepEqual(engineParams(m, true), { rects: [VOZ], inv: false, floor: SOFT });
-  assert.deepEqual(engineParams(invert(m)), { rects: [VOZ], inv: true, floor: 0 });
+  assert.deepEqual(engineParams(m), { zones: [{ rects: [VOZ], g: 1 }], inv: false, floor: 0 });
+  assert.deepEqual(engineParams(m, true), { zones: [{ rects: [VOZ], g: 1 }], inv: false, floor: SOFT });
+  assert.deepEqual(engineParams(invert(m)), { zones: [{ rects: [VOZ], g: 1 }], inv: true, floor: 0 });
   assert.equal(engineParams(invert(clearSel(m))).inv, false, 'invertir nada es oír todo');
   assert.deepEqual(clearSel(invert(m)).sel, [false, false]);
   assert.equal(clearSel(invert(m)).inv, false);
@@ -72,6 +72,39 @@ test('una zona puede tener varios recuadros; se mueven, se estiran y se quitan',
   let many = addZone(newMix(), VOZ);
   for (let i = 0; i < MAXRECTS + 2; i++) many = addRect(many, 0, BAJO);
   assert.equal(many.zones[0].rects.length, MAXRECTS);
+});
+
+test('volumen de cada zona: en dB, entero, con límites; 0 no se guarda', () => {
+  let m = addZone(addZone(newMix(), VOZ, 'Voz'), BAJO, 'Fondo');
+  m = setGain(m, 1, 6.4);
+  assert.equal(m.zones[1].gain, 6);
+  assert.ok(Math.abs(engineParams(m).zones[1].g - 10 ** (6 / 20)) < 1e-9);
+  assert.equal(setGain(m, 1, 99).zones[1].gain, GMAX);
+  assert.equal(setGain(m, 1, -99).zones[1].gain, GMIN);
+  assert.equal(setGain(m, 1, 6), m, 'igual: nada');
+  assert.ok(!('gain' in setGain(m, 1, 0).zones[1]));
+  assert.equal(gainOf('x'), 0); assert.equal(gainOf(null), 0); assert.equal(gainOf(-3), -3);
+  const back = mixFrom(JSON.parse(JSON.stringify(savedOf(m))));
+  assert.deepEqual(back.zones, [{ name: 'Voz', rects: [VOZ] }, { name: 'Fondo', rects: [BAJO], gain: 6 }]);
+  assert.deepEqual(parseSaved({ fc: [], pc: [], zones: [{ name: 'A', rects: [VOZ], gain: 40 }, { name: 'B', rects: [VOZ], gain: 'x' }] }).zones,
+    [{ name: 'A', rects: [VOZ], gain: GMAX }, { name: 'B', rects: [VOZ] }]);
+});
+
+test('juntar zonas: la primera se queda con los recuadros de todas, elegida', () => {
+  let m = addZone(newMix(), IZQ, 'Fondo izq');
+  m = addZone(m, VOZ, 'Voz');
+  m = setGain(addZone(m, DER, 'Fondo der'), 0, 4);
+  m = toggleZone(m, 1); // la voz, sin elegir
+  assert.deepEqual(chosen(m), [0, 2]);
+  const j = mergeZones(m, chosen(m));
+  assert.deepEqual(j.zones, [{ name: 'Fondo izq', rects: [IZQ, DER], gain: 4 }, { name: 'Voz', rects: [VOZ] }]);
+  assert.deepEqual(j.sel, [true, false]);
+  assert.equal(mergeZones(m, [1]), m, 'una sola: nada');
+  // Sin recuadros repetidos, y como mucho MAXRECTS
+  assert.deepEqual(mergeZones(addZone(m, IZQ, 'Otra'), [0, 3]).zones[0].rects, [IZQ]);
+  let big = newMix();
+  for (let i = 0; i < 3; i++) { big = addZone(big, [-1 + i * 0.1, -0.85 + i * 0.1, 100, 1000]); for (let r = 1; r < 8; r++) big = addRect(big, i, [-1 + i * 0.1, -0.85 + i * 0.1, 100 * 2 ** r, 1000 * 2 ** r]); }
+  assert.equal(mergeZones(big, [0, 1, 2]).zones[0].rects.length, MAXRECTS);
 });
 
 test('la rejilla es solo de ayuda: sus cortes no tocan las zonas', () => {
@@ -151,7 +184,7 @@ test('motor: sin tocar nada devuelve lo mismo (con 2048 muestras de retardo)', (
 
 test('motor: cada cosa suena en su zona (posición y frecuencia)', () => {
   const n = 128 * 400, from = 8192;
-  const run = (L, R, rects, extra = {}) => { const s = new Sep(SR); s.set({ rects, ...extra }); return render(s, L, R); };
+  const run = (L, R, rects, extra = {}) => { const s = new Sep(SR); s.set({ zones: rects.length ? [{ rects, g: 1 }] : [], ...extra }); return render(s, L, R); };
   // Un tono de 1 kHz en el centro: está en la voz, no en el bajo ni a los lados.
   const c = tone(1000, n);
   const ref = rms(c, from);
@@ -173,6 +206,20 @@ test('motor: cada cosa suena en su zona (posición y frecuencia)', () => {
   assert.ok(rms(run(g, z, [VOZ, DER])[0], from) < rms(g, from) * 0.05);
   // Recuadros que se tocan suman sin agujero: centro-izquierda y centro-derecha
   assert.ok(rms(run(c, c, [[-0.3, 0, 180, 5000], [0, 0.3, 180, 5000]])[0], from) > ref * 0.95);
+  // Volumen: +6 dB, el doble; al revés no cuenta
+  const q = tone(1000, n, 0.2), qref = rms(q, from); // flojo: sin que salte el limitador
+  const boost = (zones, extra = {}, x = q) => { const s = new Sep(SR); s.set({ zones, ...extra }); return render(s, x, x)[0]; };
+  assert.ok(Math.abs(rms(boost([{ rects: [VOZ], g: 2 }]), from) / qref - 2) < 0.05);
+  assert.ok(rms(boost([{ rects: [BAJO], g: 2 }], { inv: true }), from) / qref > 0.95);
+  // Dos zonas que se tocan con volúmenes distintos: en el borde, la media; dentro, el suyo
+  const two = [{ rects: [[-0.3, 0, 180, 5000]], g: 1 }, { rects: [[0, 0.3, 180, 5000]], g: 3 }];
+  assert.ok(Math.abs(rms(boost(two), from) / qref - 2) < 0.1, 'centro justo en el borde: media');
+  const r = tone(1000, n, 0.2), l = tone(1000, n, 0.172); // algo a la derecha (posición 0,15)
+  const s3 = new Sep(SR); s3.set({ zones: two });
+  assert.ok(rms(render(s3, l, r)[1], from) / rms(r, from) > 2.5);
+  // Subido de más: el limitador no deja pasar de 0,95
+  const loud = boost([{ rects: [VOZ], g: 4 }], {}, tone(1000, n, 0.9));
+  assert.ok(Math.max(...loud.subarray(from).map(Math.abs)) <= 0.951);
   // Sin recuadros, todo (aunque pida invertir)
   assert.ok(rms(run(c, c, [], { inv: true })[0], from) > ref * 0.95);
 });

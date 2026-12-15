@@ -6,8 +6,9 @@
  * frecuencia (de FMIN a FMAX Hz, en escala logarítmica).
  *
  * Se guarda con la canción (song.mix):
- * - zones: las zonas que recuadra el usuario, { name, rects }, cada una con uno o varios
- *   rectángulos [p0, p1, f0, f1] (de la posición p0 a la p1 y de f0 a f1 Hz).
+ * - zones: las zonas que recuadra el usuario, { name, rects, gain? }, cada una con uno o varios
+ *   rectángulos [p0, p1, f0, f1] (de la posición p0 a la p1 y de f0 a f1 Hz) y, si no es 0,
+ *   su volumen en dB (de GMIN a GMAX: subir lo que está detrás, bajar un poco otra cosa).
  * - fc y pc: los cortes de la rejilla de ayuda, en Hz y en posición. No separan nada: sirven
  *   para que los bordes de las zonas encajen.
  * - heat: el mapa de calor (ver más abajo).
@@ -26,8 +27,9 @@ export const HEAT_F = 40, HEAT_P = 32, HEAT_V = 1;
  * la ventana más vieja se recarga (o avisa, si la vieja es la app) y no se guarda nada entre medias:
  * una versión no entiende lo de la otra y lo borraría.
  */
-export const MIX_V = 2;
-export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 8, NAMELEN = 40;
+export const MIX_V = 3;
+export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 16, NAMELEN = 40;
+export const GMIN = -18, GMAX = 12; // volumen de cada zona, en dB
 export const FSEP = 2 ** (1 / 3); // dos cortes de frecuencia, a 1/3 de octava como poco
 export const PSEP = 0.12; // y dos de posición, a esto
 export const FLIM = [40, 14000], PLIM = 0.92;
@@ -37,6 +39,9 @@ export const newMix = () => ({ fc: [180, 5000], pc: [-0.3, 0.3], zones: [], sel:
 
 const cutsOk = (cuts, lo, hi, sep, ratio) => Array.isArray(cuts) && cuts.length <= MAXCUTS
   && cuts.every((v, i) => Number.isFinite(v) && v >= lo && v <= hi && (!i || (ratio ? v / cuts[i - 1] : v - cuts[i - 1]) >= sep - 1e-9));
+
+/** Volumen en dB, entero y dentro de lo permitido (0 si no vale). */
+export const gainOf = (g) => (Number.isFinite(Number(g)) && g !== null && g !== '' ? Math.max(GMIN, Math.min(GMAX, Math.round(Number(g)))) : 0);
 
 /** Un rectángulo bien puesto (ordenado, dentro del plano, redondeado), o null si es demasiado pequeño. */
 export function normRect(r) {
@@ -53,7 +58,8 @@ export function parseSaved(x) {
   const zones = (Array.isArray(x.zones) ? x.zones : tagsToZones(x)).flatMap((z) => {
     const name = String(z?.name ?? '').trim().slice(0, NAMELEN);
     const rects = (Array.isArray(z?.rects) ? z.rects : []).map(normRect).filter(Boolean).slice(0, MAXRECTS);
-    return name && rects.length ? [{ name, rects }] : [];
+    const gain = gainOf(z?.gain);
+    return name && rects.length ? [{ name, rects, ...(gain ? { gain } : {}) }] : [];
   }).slice(0, MAXZONES);
   const heat = parseHeat(x.heat);
   return { fc: [...x.fc], pc: [...x.pc], zones, ...(heat ? { heat } : {}) };
@@ -190,15 +196,18 @@ export function mixFrom(saved) {
 export function savedOf(m) {
   const d = newMix();
   if (!m.zones.length && !m.heat && String(m.fc) === String(d.fc) && String(m.pc) === String(d.pc)) return null;
-  return { fc: [...m.fc], pc: [...m.pc], zones: m.zones.map((z) => ({ name: z.name, rects: z.rects.map((r) => [...r]) })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
+  return { fc: [...m.fc], pc: [...m.pc], zones: m.zones.map((z) => ({ name: z.name, rects: z.rects.map((r) => [...r]), ...(z.gain ? { gain: z.gain } : {}) })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
 }
 
 /** Con «Realzar», lo no elegido suena a esto (unos -14 dB); con «Aislar», nada. */
 export const SOFT = 0.2;
-/** Para el motor: los rectángulos de lo elegido, si es al revés y cuánto suena lo demás. Sin nada elegido, suena todo. */
+/**
+ * Para el motor: las zonas elegidas (sus rectángulos y su volumen, en veces), si es al revés y cuánto
+ * suena lo demás. Sin nada elegido, suena todo. Al revés, los volúmenes no cuentan.
+ */
 export function engineParams(m, soft = false) {
-  const rects = m.zones.flatMap((z, k) => (m.sel[k] ? z.rects : []));
-  return { rects, inv: !!m.inv && rects.length > 0, floor: soft ? SOFT : 0 };
+  const zones = m.zones.flatMap((z, k) => (m.sel[k] ? [{ rects: z.rects, g: 10 ** ((z.gain || 0) / 20) }] : []));
+  return { zones, inv: !!m.inv && zones.length > 0, floor: soft ? SOFT : 0 };
 }
 
 // ---------- Rejilla de ayuda ----------
@@ -273,6 +282,31 @@ export function toggleZone(m, k) {
   if (!m.zones[k]) return m;
   return { ...m, sel: m.sel.map((s, i) => (i === k ? !s : s)) };
 }
+/** Cambia el volumen de una zona (dB). */
+export function setGain(m, k, db) {
+  const z = m.zones[k];
+  if (!z) return m;
+  const gain = gainOf(db);
+  if (gain === (z.gain || 0)) return m;
+  const { gain: _old, ...rest } = z;
+  return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...rest, ...(gain ? { gain } : {}) } : x)) };
+}
+/** Junta varias zonas en la primera (su nombre y su volumen; los recuadros de todas). Queda elegida. */
+export function mergeZones(m, ks) {
+  const list = [...new Set(ks)].filter((k) => m.zones[k]).sort((a, b) => a - b);
+  if (list.length < 2) return m;
+  const [first, ...rest] = list, seen = new Set();
+  const rects = list.flatMap((k) => m.zones[k].rects).filter((r) => !seen.has(String(r)) && seen.add(String(r))).slice(0, MAXRECTS);
+  const zones = [], sel = [];
+  m.zones.forEach((z, k) => {
+    if (rest.includes(k)) return;
+    zones.push(k === first ? { ...z, rects } : z);
+    sel.push(k === first ? true : m.sel[k]);
+  });
+  return { ...m, zones, sel };
+}
+/** Zonas elegidas (sus posiciones). */
+export const chosen = (m) => m.sel.flatMap((s, k) => (s && m.zones[k] ? [k] : []));
 export const invert = (m) => ({ ...m, inv: !m.inv });
 export const clearSel = (m) => ({ ...m, sel: m.sel.map(() => false), inv: false });
 

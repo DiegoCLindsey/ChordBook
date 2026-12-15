@@ -28,11 +28,17 @@
         <button type="button" id="mx-propose" title="Colocar la rejilla de ayuda donde el mapa de calor separa el sonido" disabled>Proponer cortes</button>
         <button type="button" id="mx-undo" title="Volver a los cortes de antes" hidden>Deshacer</button>
         <button type="button" id="mx-reheat" title="Borrar el mapa de calor y rehacerlo escuchando" disabled>Rehacer mapa</button>
+        <button type="button" id="mx-merge" title="Elige dos zonas o más para juntarlas en una" disabled>Juntar</button>
         <button type="button" id="mx-inv" aria-pressed="false" title="Oír todo menos las zonas elegidas">Invertir selección</button>
         <button type="button" id="mx-all" title="Ninguna zona elegida: suena la canción entera">Oír todo</button>
       </div>
     </div>
   </main>
+  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen de la zona" hidden>
+    <div class="mx-gain-h"><span id="mx-gain-name"></span><output id="mx-gain-v">0 dB</output></div>
+    <input type="range" id="mx-gain-r" min="-18" max="12" step="1" value="0" aria-label="Volumen en dB">
+    <button type="button" id="mx-gain-0">0 dB</button>
+  </div>
   <script type="module" src="js/mixer-page.js"></script>
 </body>
 </html>

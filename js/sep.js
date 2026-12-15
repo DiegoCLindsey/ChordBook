@@ -6,7 +6,7 @@
  * los dos canales está en su sitio según el volumen de cada lado; lo abierto (ecos, reverberación,
  * sonidos anchos) se reparte entre los extremos. Lo que suena sale de una máscara de frecuencia por
  * posición (PB posiciones de -1 a 1) hecha con los rectángulos de las zonas elegidas, con bordes
- * suaves. Sin zonas elegidas sale el audio tal cual (con unos 46 ms de retardo).
+ * suaves y el volumen de cada zona. Sin zonas elegidas sale el audio tal cual (con unos 46 ms de retardo).
  *
  * De paso, va sumando el mapa de calor (heat): cuánta energía pasa por cada sitio y franja, en una
  * rejilla fina de HEAT_F frecuencias (de FMIN a FMAX, en escala logarítmica) por HEAT_P posiciones,
@@ -17,13 +17,15 @@
 import { HEAT_F, HEAT_P, FMIN, FMAX } from './mixer.js';
 
 export const PB = 64; // posiciones de la máscara, de -1 a 1 (los extremos incluidos)
+const LIM = 0.95; // techo del limitador (con zonas subidas)
 const EF = 1 / 6, EP = 0.06; // bordes suaves: 1/6 de octava y esto de posición, a cada lado
 const ss = (x) => { const t = Math.min(1, Math.max(0, (x + 1) / 2)); return t * t * (3 - 2 * t); };
 
 export class Sep {
   constructor(sr, N = 2048) {
     const H = N / 4, K = N / 2 + 1;
-    Object.assign(this, { N, H, K, sr, w: 0, hop: 0, q: 0, settling: false });
+    Object.assign(this, { N, H, K, sr, w: 0, hop: 0, q: 0, settling: false, boost: false, lg: 1 });
+    this.rel = 1 - Math.exp(-1 / (0.15 * sr)); // el limitador se suelta en unos 150 ms
     this.win = new Float64Array(N);
     for (let i = 0; i < N; i++) this.win[i] = Math.sqrt(0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
     this.bL = new Float32Array(N); this.bR = new Float32Array(N);
@@ -48,16 +50,23 @@ export class Sep {
   heatReset() { this.heat.fill(0); this.heatFrames = 0; }
 
   /**
-   * { rects: [[p0, p1, f0, f1], …] de lo que se oye, inv: oír todo menos eso, floor: cuánto suena lo demás (0…1) }.
-   * Sin rectángulos suena todo. Los bordes suaves de dos recuadros que se tocan suman 1: sin agujero entre ellos.
+   * { zones: [{ rects: [[p0, p1, f0, f1], …], g: volumen (veces) }] de lo que se oye, inv: oír todo
+   * menos eso, floor: cuánto suena lo demás (0…1) }. Sin zonas suena todo.
+   * Dentro de una zona, los bordes suaves de dos recuadros que se tocan suman 1: sin agujero entre
+   * ellos. Donde se pisan dos zonas, cuenta la media de sus volúmenes.
    */
   set(d) {
-    const { K, N, sr, target } = this, rects = d.rects || [], floor = Math.min(1, Math.max(0, d.floor || 0));
-    if (!rects.length) target.fill(1);
-    else {
-      target.fill(0);
-      const sp = new Float32Array(PB);
-      for (const [p0, p1, f0, f1] of rects) {
+    const { K, N, sr, target } = this, zones = (d.zones || []).filter((z) => z.rects?.length), floor = Math.min(1, Math.max(0, d.floor || 0));
+    // Con alguna zona subida, limitador a la salida (sin subidas no toca nada: sale tal cual).
+    this.boost = !d.inv && zones.some((z) => Number(z.g) > 1.001);
+    if (!zones.length) { target.fill(1); this.settling = true; return; }
+    const cov = this.cov ||= new Float32Array(K * PB), sum = this.sum ||= new Float32Array(K * PB), gsum = this.gsum ||= new Float32Array(K * PB);
+    sum.fill(0); gsum.fill(0);
+    const sp = new Float32Array(PB);
+    for (const z of zones) {
+      const g = d.inv ? 1 : Math.max(0, Number(z.g) || 0);
+      cov.fill(0);
+      for (const [p0, p1, f0, f1] of z.rects) {
         for (let b = 0; b < PB; b++) {
           const p = -1 + (2 * b) / (PB - 1);
           sp[b] = (p0 <= -1 ? 1 : ss((p - p0) / EP)) * (p1 >= 1 ? 1 : 1 - ss((p - p1) / EP));
@@ -66,10 +75,14 @@ export class Sep {
           const f = Math.max(1, k * sr / N);
           const a = (f0 <= FMIN ? 1 : ss(Math.log2(f / f0) / EF)) * (f1 >= FMAX ? 1 : 1 - ss(Math.log2(f / f1) / EF));
           if (a <= 0) continue;
-          for (let b = 0, i = k * PB; b < PB; b++, i++) target[i] = Math.min(1, target[i] + a * sp[b]);
+          for (let b = 0, i = k * PB; b < PB; b++, i++) cov[i] = Math.min(1, cov[i] + a * sp[b]);
         }
       }
-      for (let i = 0; i < target.length; i++) target[i] = floor + (1 - floor) * (d.inv ? 1 - target[i] : target[i]);
+      for (let i = 0; i < cov.length; i++) { sum[i] += cov[i]; gsum[i] += cov[i] * g; }
+    }
+    for (let i = 0; i < target.length; i++) {
+      const s = Math.min(1, sum[i]), g = sum[i] > 0 ? gsum[i] / sum[i] : 1;
+      target[i] = d.inv ? floor + (1 - floor) * (1 - s) : s * g + (1 - s) * floor;
     }
     this.settling = true;
   }
@@ -95,7 +108,15 @@ export class Sep {
     const M = this.N - 1;
     for (let i = 0; i < inL.length; i++) {
       this.bL[this.w] = inL[i]; this.bR[this.w] = inR[i]; this.w = (this.w + 1) & M;
-      outL[i] = this.qL[this.q]; outR[i] = this.qR[this.q]; this.q++;
+      let l = this.qL[this.q], r = this.qR[this.q]; this.q++;
+      if (this.boost || this.lg < 1) {
+        // Limitador de picos: baja al momento lo que pasaría de LIM y vuelve poco a poco.
+        const peak = Math.max(Math.abs(l), Math.abs(r)), want = peak * this.lg > LIM ? LIM / peak : 1;
+        this.lg = want < this.lg ? want : Math.min(1, this.lg + (1 - this.lg) * this.rel);
+        if (!this.boost && this.lg > 0.9999) this.lg = 1;
+        l *= this.lg; r *= this.lg;
+      }
+      outL[i] = l; outR[i] = r;
       if (++this.hop === this.H) { this.hop = 0; this.frame(); this.q = 0; }
     }
   }
