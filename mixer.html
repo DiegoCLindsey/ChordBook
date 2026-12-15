@@ -17,19 +17,19 @@
   </header>
   <p class="mx-err" id="mx-err" role="alert" hidden></p>
   <main class="mx-scr">
-    <canvas id="mx-map" aria-label="Rejilla de posición estéreo por frecuencia. Pulsa una casilla para marcarla; arrastra las líneas para mover los cortes; pulsa en el borde izquierdo o en el inferior para añadir un corte; doble clic en una línea o arrástrala fuera para quitarla."></canvas>
+    <canvas id="mx-map" aria-label="Plano de posición estéreo por frecuencia. Arrastra en un hueco para recuadrar una zona; pulsa un recuadro para oír su zona o dejar de oírla; arrástralo para moverlo, por los bordes para estirarlo o fuera del plano para quitarlo. La rejilla de ayuda, desde los márgenes izquierdo e inferior: arrastra sus líneas, pulsa para añadir una, doble clic para quitarla."></canvas>
     <div class="mx-foot">
-      <div class="mx-tags" id="mx-tags" role="group" aria-label="Etiquetas"></div>
+      <div class="mx-tags" id="mx-tags" role="group" aria-label="Zonas"></div>
       <div class="mx-acts">
-        <div class="mx-seg" role="group" aria-label="Lo que no está seleccionado">
-          <button type="button" data-f="aislar" aria-pressed="true" title="Lo que no está seleccionado no suena">Aislar</button>
-          <button type="button" data-f="realzar" aria-pressed="false" title="Lo que no está seleccionado suena más bajo">Realzar</button>
+        <div class="mx-seg" role="group" aria-label="Lo que no está elegido">
+          <button type="button" data-f="aislar" aria-pressed="true" title="Lo que no está elegido no suena">Aislar</button>
+          <button type="button" data-f="realzar" aria-pressed="false" title="Lo que no está elegido suena más bajo">Realzar</button>
         </div>
-        <button type="button" id="mx-propose" title="Colocar los cortes donde el mapa de calor separa el sonido" disabled>Proponer cortes</button>
+        <button type="button" id="mx-propose" title="Colocar la rejilla de ayuda donde el mapa de calor separa el sonido" disabled>Proponer cortes</button>
         <button type="button" id="mx-undo" title="Volver a los cortes de antes" hidden>Deshacer</button>
         <button type="button" id="mx-reheat" title="Borrar el mapa de calor y rehacerlo escuchando" disabled>Rehacer mapa</button>
-        <button type="button" id="mx-inv" title="Lo que suena deja de sonar y al revés">Invertir selección</button>
-        <button type="button" id="mx-all" title="Desmarcar todo: suena la canción entera">Oír todo</button>
+        <button type="button" id="mx-inv" aria-pressed="false" title="Oír todo menos las zonas elegidas">Invertir selección</button>
+        <button type="button" id="mx-all" title="Ninguna zona elegida: suena la canción entera">Oír todo</button>
       </div>
     </div>
   </main>

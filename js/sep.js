@@ -4,9 +4,9 @@
  * Trocea el audio en 1025 frecuencias, 86 veces por segundo (STFT de 2048 muestras, salto de 512,
  * ventanas raíz de Hann). En cada frecuencia mira de dónde viene: lo que suena igual (en fase) en
  * los dos canales está en su sitio según el volumen de cada lado; lo abierto (ecos, reverberación,
- * sonidos anchos) se reparte entre los extremos. Y la franja: graves, medios, agudos o los cortes
- * que haya. Cada trocito va a su casilla de la rejilla con un peso; las casillas encendidas suman.
- * Con todas encendidas sale el audio tal cual (con unos 46 ms de retardo).
+ * sonidos anchos) se reparte entre los extremos. Lo que suena sale de una máscara de frecuencia por
+ * posición (PB posiciones de -1 a 1) hecha con los rectángulos de las zonas elegidas, con bordes
+ * suaves. Sin zonas elegidas sale el audio tal cual (con unos 46 ms de retardo).
  *
  * De paso, va sumando el mapa de calor (heat): cuánta energía pasa por cada sitio y franja, en una
  * rejilla fina de HEAT_F frecuencias (de FMIN a FMAX, en escala logarítmica) por HEAT_P posiciones,
@@ -16,20 +16,22 @@
  */
 import { HEAT_F, HEAT_P, FMIN, FMAX } from './mixer.js';
 
+export const PB = 64; // posiciones de la máscara, de -1 a 1 (los extremos incluidos)
+const EF = 1 / 6, EP = 0.06; // bordes suaves: 1/6 de octava y esto de posición, a cada lado
 const ss = (x) => { const t = Math.min(1, Math.max(0, (x + 1) / 2)); return t * t * (3 - 2 * t); };
 
 export class Sep {
   constructor(sr, N = 2048) {
     const H = N / 4, K = N / 2 + 1;
-    Object.assign(this, { N, H, K, sr, w: 0, hop: 0, q: 0, fc: [180, 5000], pc: [-0.3, 0.3], rows: 3, cols: 3 });
+    Object.assign(this, { N, H, K, sr, w: 0, hop: 0, q: 0, settling: false });
     this.win = new Float64Array(N);
     for (let i = 0; i < N; i++) this.win[i] = Math.sqrt(0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
     this.bL = new Float32Array(N); this.bR = new Float32Array(N);
     this.oL = new Float32Array(N); this.oR = new Float32Array(N);
     this.qL = new Float32Array(H); this.qR = new Float32Array(H);
     this.re = new Float64Array(N); this.im = new Float64Array(N);
-    this.cell = new Float32Array(9).fill(1); this.target = new Float32Array(9).fill(1);
-    this.tmp = new Float64Array(16);
+    this.mask = new Float32Array(K * PB).fill(1); this.target = new Float32Array(K * PB).fill(1);
+    this.gs = new Float32Array(K).fill(1); // ganancia de cada frecuencia, suavizada en el tiempo
     this.rev = new Uint32Array(N);
     for (let i = 0, j = 0; i < N; i++) { this.rev[i] = j; let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; }
     this.cos = new Float64Array(N / 2); this.sin = new Float64Array(N / 2);
@@ -41,33 +43,35 @@ export class Sep {
       const f = k * sr / N;
       this.hrow[k] = f < FMIN || f >= FMAX ? -1 : Math.min(HEAT_F - 1, Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * HEAT_F));
     }
-    this.layout(true);
   }
 
   heatReset() { this.heat.fill(0); this.heatFrames = 0; }
 
-  /** { fc: cortes en Hz, pc: cortes de posición (-1…1), cells: ganancia de cada casilla (fila desde los graves) }. */
+  /**
+   * { rects: [[p0, p1, f0, f1], …] de lo que se oye, inv: oír todo menos eso, floor: cuánto suena lo demás (0…1) }.
+   * Sin rectángulos suena todo. Los bordes suaves de dos recuadros que se tocan suman 1: sin agujero entre ellos.
+   */
   set(d) {
-    const R = d.fc.length + 1, C = d.pc.length + 1, resized = R !== this.rows || C !== this.cols;
-    this.fc = d.fc; this.pc = d.pc; this.rows = R; this.cols = C;
-    this.target = Float32Array.from(d.cells);
-    if (resized) this.cell = Float32Array.from(d.cells);
-    this.layout(resized);
-  }
-
-  layout(resized) {
-    const { K, rows, fc } = this;
-    this.fw = new Float32Array(K * rows);
-    for (let k = 0; k < K; k++) {
-      const f = Math.max(1, k * this.sr / this.N);
-      let prev = 1;
-      for (let r = 0; r < rows; r++) {
-        const next = r < rows - 1 ? ss(Math.log2(f / fc[r]) / 0.25) : 0; // cruce suave de ±1/4 de octava
-        this.fw[k * rows + r] = prev - next;
-        prev = next;
+    const { K, N, sr, target } = this, rects = d.rects || [], floor = Math.min(1, Math.max(0, d.floor || 0));
+    if (!rects.length) target.fill(1);
+    else {
+      target.fill(0);
+      const sp = new Float32Array(PB);
+      for (const [p0, p1, f0, f1] of rects) {
+        for (let b = 0; b < PB; b++) {
+          const p = -1 + (2 * b) / (PB - 1);
+          sp[b] = (p0 <= -1 ? 1 : ss((p - p0) / EP)) * (p1 >= 1 ? 1 : 1 - ss((p - p1) / EP));
+        }
+        for (let k = 0; k < K; k++) {
+          const f = Math.max(1, k * sr / N);
+          const a = (f0 <= FMIN ? 1 : ss(Math.log2(f / f0) / EF)) * (f1 >= FMAX ? 1 : 1 - ss(Math.log2(f / f1) / EF));
+          if (a <= 0) continue;
+          for (let b = 0, i = k * PB; b < PB; b++, i++) target[i] = Math.min(1, target[i] + a * sp[b]);
+        }
       }
+      for (let i = 0; i < target.length; i++) target[i] = floor + (1 - floor) * (d.inv ? 1 - target[i] : target[i]);
     }
-    if (resized || !this.pw) this.pw = new Float32Array(K * this.cols).fill(1 / this.cols);
+    this.settling = true;
   }
 
   fft(re, im, inv) {
@@ -97,11 +101,15 @@ export class Sep {
   }
 
   frame() {
-    const { N, H, re, im, win, fw, pw, cell, rows, cols, pc, tmp } = this, M = N - 1;
+    const { N, H, re, im, win, mask, target, gs } = this, M = N - 1;
     // Los dos canales en una sola FFT compleja: L en la parte real, R en la imaginaria.
     for (let i = 0; i < N; i++) { const j = (this.w + i) & M; re[i] = this.bL[j] * win[i]; im[i] = this.bR[j] * win[i]; }
     this.fft(re, im, false);
-    for (let c = 0; c < cell.length; c++) cell[c] += (this.target[c] - cell[c]) * 0.5; // sin chasquidos
+    if (this.settling) { // hacia la máscara nueva, sin chasquidos
+      let d = 0;
+      for (let i = 0; i < mask.length; i++) { const x = target[i] - mask[i]; mask[i] += x * 0.5; if (Math.abs(x) > d) d = Math.abs(x); }
+      if (d < 1e-4) { mask.set(target); this.settling = false; }
+    }
     const heat = this.heat;
     let energy = 0;
     for (let k = 0; k <= N / 2; k++) {
@@ -125,27 +133,12 @@ export class Sep {
         heat[row + HEAT_P - 1] += mR * tot;
         energy += tot;
       }
-      let prev = 1;
-      for (let c = 0; c < cols; c++) {
-        const next = c < cols - 1 ? ss((p - pc[c]) / 0.08) : 0;
-        let w = coh * (prev - next);
-        if (c === 0) w += mL;
-        if (c === cols - 1) w += mR;
-        prev = next;
-        const ix = k * cols + c;
-        tmp[c] = pw[ix] = pw[ix] * 0.4 + w * 0.6;
-      }
-      let g = 0;
-      for (let r = 0; r < rows; r++) {
-        const f = fw[k * rows + r];
-        if (!f) continue;
-        let s = 0;
-        for (let c = 0; c < cols; c++) s += tmp[c] * cell[r * cols + c];
-        g += f * s;
-      }
+      const o = k * PB, x = (p + 1) / 2 * (PB - 1), b = Math.min(PB - 2, Math.floor(x)), t = x - b;
+      const g = coh * (mask[o + b] * (1 - t) + mask[o + b + 1] * t) + mL * mask[o] + mR * mask[o + PB - 1];
+      const gk = gs[k] = gs[k] * 0.4 + g * 0.6;
       // La misma ganancia real en k y en N-k: L y R siguen siendo reales al volver.
-      re[k] *= g; im[k] *= g;
-      if (k > 0 && k < N / 2) { re[k2] *= g; im[k2] *= g; }
+      re[k] *= gk; im[k] *= gk;
+      if (k > 0 && k < N / 2) { re[k2] *= gk; im[k2] *= gk; }
     }
     if (energy > 1e-6) this.heatFrames++; // con sonido (lo de antes de esto también suma, pero casi nada)
     this.fft(re, im, true);

@@ -1,17 +1,17 @@
 /**
  * Ventana del mezclador. Captura el audio de la pestaña de ChordBook (con lo que suene en su
- * reproductor de Spotify o YouTube), la deja en silencio y suena aquí, pasado por la rejilla.
+ * reproductor de Spotify o YouTube), la deja en silencio y suena aquí, pasado por las zonas elegidas.
  * Tiene que ser otra ventana: si ChordBook se capturase a sí misma, también capturaría lo que
  * suena filtrado (y se acoplaría) o lo dejaría en silencio con el resto.
  *
- * Habla con la app por el canal 'chordbook-mixer': recibe la canción que suena con su rejilla
- * (song.mix) y le manda la rejilla cuando cambian los cortes o las etiquetas, para que la guarde
- * con la canción. Lo marcado (lo que suena) es de esta ventana y no se guarda.
+ * Habla con la app por el canal 'chordbook-mixer': recibe la canción que suena con sus zonas
+ * (song.mix) y le manda los cambios (zonas, rejilla de ayuda, mapa de calor) para que los guarde
+ * con la canción. Lo elegido (lo que suena) es de esta ventana y no se guarda.
  */
 import {
-  newMix, mixFrom, savedOf, engineParams, rowsOf, colsOf, rowSpan, colSpan, hz, canAddF, canAddP, addF, addP,
-  removeF, removeP, moveF, moveP, toggleCell, invert, clearSel, tagOn, toggleTag, addTag, renameTag, removeTag,
-  regrid, proposeCuts, mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, mixerSupport,
+  newMix, mixFrom, savedOf, engineParams, hz, canAddF, canAddP, addF, addP, removeF, removeP, moveF, moveP, setCuts,
+  snapLines, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
+  proposeCuts, mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, mixerSupport,
 } from './mixer.js';
 
 const $ = (s) => document.querySelector(s);
@@ -32,14 +32,15 @@ const say = (m) => chan?.postMessage(m);
 // ---------- Audio ----------
 let ac = null, node = null, stream = null, source = null, inL, inR, outL, outR;
 
-/** Lo marcado cambió: al motor y a los botones. */
+/** Lo elegido cambió: al motor y a los botones. */
 function push() {
   node?.port.postMessage(engineParams(mix, soft));
-  renderTags();
+  renderZones();
+  $('#mx-inv').setAttribute('aria-pressed', String(!!mix.inv));
   document.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.f === 'realzar') === soft)));
 }
 
-/** La rejilla cambió (cortes o etiquetas): además, a la app para que la guarde con la canción. */
+/** Lo guardado cambió (zonas, rejilla o mapa): además, a la app para que la guarde con la canción. */
 let saveTimer = 0;
 function changed(now = false, keepUndo = false) {
   if (!keepUndo && undo) { undo = null; $('#mx-undo').hidden = true; }
@@ -89,7 +90,7 @@ $('#mx-propose').addEventListener('click', () => {
   const cuts = proposeCuts(currentHeat());
   if (!cuts) return;
   const before = mix;
-  mix = regrid(mix, cuts.fc, cuts.pc);
+  mix = setCuts(mix, cuts.fc, cuts.pc);
   changed(true);
   undo = before;
   heatChanged();
@@ -145,6 +146,7 @@ function useSong(m) {
     mix = kept && JSON.stringify(savedOf(kept)) === incoming ? kept : mixFrom(m.mix);
     lastSaved = incoming;
     hover = drag = edit = null;
+    addTo = hoverZone = -1;
     push();
     heatChanged();
   } else if (incoming !== lastSaved) {
@@ -259,28 +261,29 @@ document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click',
   push();
 }));
 
-// ---------- Etiquetas ----------
-// Pulsar: marca sus casillas (o las desmarca si ya estaban). «+ Etiqueta» guarda lo marcado con un
-// nombre; doble clic para cambiarlo; × para quitarla.
-let edit = null; // { k } cambiando el nombre de una; { k: -1 } poniéndolo a una nueva
-let hoverTag = -1;
-let tagsShape = '';
-function renderTags() {
-  const box = $('#mx-tags');
-  // Si solo cambia lo marcado, se actualiza en su sitio: rehacerlas a cada clic rompería el doble clic.
-  const shape = JSON.stringify([mix.tags.map((t) => t.name), edit]);
-  if (shape === tagsShape) {
-    box.querySelectorAll('.mx-tag').forEach((x) => x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(tagOn(mix, mix.tags[x.dataset.k]))));
-    const add = $('#mx-add'), any = mix.sel.some(Boolean);
-    if (add) { add.disabled = !any; add.title = any ? 'Guardar lo marcado con un nombre' : 'Marca casillas para guardarlas con un nombre'; }
+// ---------- Zonas (chips) ----------
+// Pulsar: se oye (o deja de oírse). Doble clic: cambiar el nombre. +: añadir otro recuadro a la
+// zona (el siguiente que se dibuje). ×: quitarla.
+const COLORS = ['#ff6b4a', '#4ab3ff', '#ffd24a', '#7be07b', '#c78bff', '#ff8fc8', '#4ae0d2', '#ffa64a'];
+const colorOf = (k) => COLORS[k % COLORS.length];
+let edit = null; // { k }: cambiando el nombre de una zona
+let addTo = -1; // zona a la que va el siguiente recuadro (-1: zona nueva)
+let hoverZone = -1;
+let zonesShape = '';
+function renderZones() {
+  const el = $('#mx-tags');
+  // Si solo cambia lo elegido, se actualiza en su sitio: rehacerlas a cada clic rompería el doble clic.
+  const shape = JSON.stringify([mix.zones.map((z) => z.name), edit, addTo]);
+  if (shape === zonesShape) {
+    el.querySelectorAll('.mx-tag').forEach((x) => x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(!!mix.sel[x.dataset.k])));
     return;
   }
-  tagsShape = shape;
-  const input = (k, v) => `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(v)}" placeholder="Nombre" aria-label="${k < 0 ? 'Nombre de la etiqueta' : 'Nuevo nombre'}">`;
-  const any = mix.sel.some(Boolean);
-  box.innerHTML = mix.tags.map((t, k) => (edit?.k === k ? input(k, t.name)
-    : `<span class="mx-tag" data-k="${k}"><button type="button" class="mx-tag-b" aria-pressed="${tagOn(mix, t)}" title="Doble clic para cambiar el nombre">${esc(t.name)}</button><button type="button" class="mx-tag-x" aria-label="Quitar la etiqueta «${esc(t.name)}»" title="Quitar">×</button></span>`)).join('')
-    + (edit?.k === -1 ? input(-1, '') : `<button type="button" class="mx-add" id="mx-add"${any ? '' : ' disabled'} title="${any ? 'Guardar lo marcado con un nombre' : 'Marca casillas para guardarlas con un nombre'}">+ Etiqueta</button>`);
+  zonesShape = shape;
+  el.innerHTML = mix.zones.map((z, k) => (edit?.k === k
+    ? `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(z.name)}" placeholder="Nombre" aria-label="Nombre de la zona" style="--c:${colorOf(k)}">`
+    : `<span class="mx-tag" data-k="${k}" style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}</button>`
+      + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
+      + `<button type="button" class="mx-tag-x" aria-label="Quitar la zona «${esc(z.name)}»" title="Quitar">×</button></span>`)).join('');
   const inp = $('#mx-name');
   if (inp) { inp.focus(); inp.select(); }
 }
@@ -289,28 +292,27 @@ function commitEdit(ok) {
   if (!edit || !inp) return;
   const k = edit.k, v = inp.value;
   edit = null;
-  if (ok && v.trim()) { mix = k < 0 ? addTag(mix, v) : renameTag(mix, k, v); changed(true); } else renderTags();
+  if (ok && v.trim() && v.trim() !== mix.zones[k]?.name) { mix = renameZone(mix, k, v); changed(true); } else renderZones();
 }
 $('#mx-tags').addEventListener('click', (e) => {
-  const x = e.target.closest('.mx-tag-x'), b = e.target.closest('.mx-tag-b');
-  if (e.target.closest('#mx-add')) { edit = { k: -1 }; renderTags(); return; }
   const k = Number(e.target.closest('[data-k]')?.dataset.k);
-  if (x) { mix = removeTag(mix, k); hoverTag = -1; changed(true); }
-  else if (b) { mix = toggleTag(mix, k); push(); }
+  if (e.target.closest('.mx-tag-x')) { mix = removeZone(mix, k); hoverZone = addTo = -1; changed(true); }
+  else if (e.target.closest('.mx-tag-r')) { addTo = addTo === k ? -1 : k; renderZones(); }
+  else if (e.target.closest('.mx-tag-b')) { mix = toggleZone(mix, k); push(); }
 });
 $('#mx-tags').addEventListener('dblclick', (e) => {
   const b = e.target.closest('.mx-tag-b');
   if (!b) return;
-  edit = { k: Number(b.closest('[data-k]').dataset.k) };
-  renderTags();
+  edit = { k: Number(b.closest('[data-k]').dataset.k) }; // los dos clics ya se han anulado
+  renderZones();
 });
 $('#mx-tags').addEventListener('keydown', (e) => {
   if (e.target.id !== 'mx-name') return;
   if (e.key === 'Enter') { e.preventDefault(); commitEdit(true); } else if (e.key === 'Escape') { e.preventDefault(); commitEdit(false); }
 });
 $('#mx-tags').addEventListener('focusout', (e) => { if (e.target.id === 'mx-name') commitEdit(true); });
-$('#mx-tags').addEventListener('pointerover', (e) => { hoverTag = Number(e.target.closest('.mx-tag')?.dataset.k ?? -1); });
-$('#mx-tags').addEventListener('pointerleave', () => { hoverTag = -1; });
+$('#mx-tags').addEventListener('pointerover', (e) => { hoverZone = Number(e.target.closest('.mx-tag')?.dataset.k ?? -1); });
+$('#mx-tags').addEventListener('pointerleave', () => { hoverZone = -1; });
 
 if (chan) {
   chan.onmessage = (e) => {
@@ -324,10 +326,15 @@ window.addEventListener('pagehide', () => { flushHeat(); if (saveTimer) sendMix(
 
 if (!mixerSupport().ok) error('Este navegador no puede capturar el audio de una pestaña: abre ChordBook en Chrome o Edge en el ordenador.');
 
-// ---------- Rejilla ----------
+// ---------- Plano ----------
+// Arrastrar en un hueco: recuadra una zona nueva (o otro recuadro de la zona con + pulsado). Pulsar
+// un recuadro: se oye o no su zona. Arrastrarlo: moverlo; por los bordes: estirarlo; fuera del
+// plano: quitarlo. Los bordes se pegan a la rejilla de ayuda y a los de los otros recuadros.
+// La rejilla, desde los márgenes: arrastrar sus líneas (fuera, se quitan), pulsar para añadir una,
+// doble clic para quitarla.
 const cv = $('#mx-map'), g2 = cv.getContext('2d');
 let W = 0, H = 0;
-const GL = 58, GB = 32, TOP = 6, RIGHT = 6;
+const GL = 58, GB = 32, TOP = 6, RIGHT = 6, EDGE = 6, SNAP = 10;
 new ResizeObserver(() => {
   const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
   W = r.width; H = r.height; cv.width = Math.round(W * d); cv.height = Math.round(H * d); g2.setTransform(d, 0, 0, d, 0, 0);
@@ -337,76 +344,176 @@ const xOf = (p) => x0() + ((p + 1) / 2) * (x1() - x0());
 const pOf = (x) => ((x - x0()) / (x1() - x0())) * 2 - 1;
 const yOf = (f) => y1() - (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * (y1() - y0());
 const fOf = (y) => FMIN * (FMAX / FMIN) ** ((y1() - y) / (y1() - y0()));
+const clampX = (x) => Math.min(x1(), Math.max(x0(), x)), clampY = (y) => Math.min(y1(), Math.max(y0(), y));
+const box = ([p0, p1, f0, f1]) => [xOf(p0), xOf(p1), yOf(f1), yOf(f0)]; // izq, der, arriba, abajo (px)
+const rectOf = (l, r, t, b) => [pOf(l), pOf(r), fOf(b), fOf(t)];
+
+/** Líneas a las que se pegan los bordes (px): la rejilla, los bordes del plano y los otros recuadros. */
+function guides(skip) {
+  const s = snapLines(mix), xs = s.p.map(xOf), ys = s.f.map(yOf);
+  mix.zones.forEach((z, k) => z.rects.forEach((rc, j) => {
+    if (skip && skip.k === k && skip.j === j) return;
+    const [l, r, t, b] = box(rc);
+    xs.push(l, r); ys.push(t, b);
+  }));
+  return { xs, ys };
+}
+const near = (v, list) => { let best = null; for (const c of list) if (Math.abs(c - v) <= SNAP && (best === null || Math.abs(c - v) < Math.abs(best - v))) best = c; return best; };
+const snap = (v, list, free) => (free ? v : near(v, list) ?? v);
 
 function hit(x, y) {
-  for (let i = 0; i < mix.fc.length; i++) if (Math.abs(y - yOf(mix.fc[i])) < 8 && x >= 0 && x <= x1()) return { kind: 'fcut', i };
-  for (let i = 0; i < mix.pc.length; i++) if (Math.abs(x - xOf(mix.pc[i])) < 8 && y >= y0() && y <= H) return { kind: 'pcut', i };
-  if (x >= x0() && x <= x1() && y >= y0() && y <= y1()) {
-    let r = 0; while (r < mix.fc.length && fOf(y) > mix.fc[r]) r++;
-    let c = 0; while (c < mix.pc.length && pOf(x) > mix.pc[c]) c++;
-    return { kind: 'cell', r, c };
+  const inPlot = x >= x0() - EDGE && x <= x1() + EDGE && y >= y0() - EDGE && y <= y1() + EDGE;
+  if (inPlot) {
+    for (let k = mix.zones.length - 1; k >= 0; k--) {
+      for (let j = mix.zones[k].rects.length - 1; j >= 0; j--) {
+        const [l, r, t, b] = box(mix.zones[k].rects[j]);
+        if (x < l - EDGE || x > r + EDGE || y < t - EDGE || y > b + EDGE) continue;
+        const e = { l: Math.abs(x - l) <= EDGE, r: Math.abs(x - r) <= EDGE, t: Math.abs(y - t) <= EDGE, b: Math.abs(y - b) <= EDGE };
+        if (e.l && e.r) e.l = x < (l + r) / 2, e.r = !e.l; // muy estrecho: el borde más cerca
+        if (e.t && e.b) e.t = y < (t + b) / 2, e.b = !e.t;
+        if (e.l || e.r || e.t || e.b) return { kind: 'edge', k, j, e };
+        return { kind: 'rect', k, j };
+      }
+    }
   }
+  // Las líneas de la rejilla se cogen por los márgenes (dentro del plano se dibujan zonas).
+  for (let i = 0; i < mix.fc.length; i++) if (Math.abs(y - yOf(mix.fc[i])) < 7 && x < x0()) return { kind: 'fcut', i };
+  for (let i = 0; i < mix.pc.length; i++) if (Math.abs(x - xOf(mix.pc[i])) < 7 && y > y1()) return { kind: 'pcut', i };
+  if (x >= x0() && x <= x1() && y >= y0() && y <= y1()) return { kind: 'empty' };
   if (x < x0() && y >= y0() && y <= y1()) return { kind: 'addf', f: fOf(y) };
   if (y > y1() && x >= x0() && x <= x1()) return { kind: 'addp', p: pOf(x) };
   return null;
 }
 const at = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const outside = (x, y) => x < x0() - 26 || x > x1() + 26 || y < y0() - 20 || y > y1() + 26;
 
 let hover = null, drag = null;
+const CURSOR = { fcut: 'ns-resize', pcut: 'ew-resize', rect: 'move', empty: 'crosshair' };
+function cursor(h) {
+  if (!h) return 'default';
+  if (h.kind === 'edge') { const { l, r, t, b } = h.e; return (l || r) && (t || b) ? ((l && t) || (r && b) ? 'nwse-resize' : 'nesw-resize') : l || r ? 'ew-resize' : 'ns-resize'; }
+  if (h.kind === 'addf') return canAddF(mix, h.f) ? 'copy' : 'not-allowed';
+  if (h.kind === 'addp') return canAddP(mix, h.p) ? 'copy' : 'not-allowed';
+  return CURSOR[h.kind] || 'default';
+}
+
 cv.addEventListener('pointermove', (e) => {
   const [x, y] = at(e);
-  if (drag) {
-    if (drag.kind === 'fcut') {
-      drag.out = y > y1() + 26 || y < y0() - 4 || x > x1() + 30;
-      mix = moveF(mix, drag.i, fOf(y));
-    } else {
-      drag.out = x < x0() - 26 || x > x1() + 4 || y < y0() - 20;
-      mix = moveP(mix, drag.i, pOf(x));
-    }
-    push();
+  if (!drag) { hover = hit(x, y); cv.style.cursor = cursor(hover); return; }
+  const free = e.altKey; // con Alt, sin pegarse
+  if (drag.kind === 'fcut') { drag.out = y > y1() + 26 || y < y0() - 4 || x > x1() + 30; mix = moveF(mix, drag.i, fOf(y)); push(); return; }
+  if (drag.kind === 'pcut') { drag.out = x < x0() - 26 || x > x1() + 4 || y < y0() - 20; mix = moveP(mix, drag.i, pOf(x)); push(); return; }
+  if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return; // aún es un clic
+  drag.moved = true;
+  const { xs, ys } = guides(drag.kind === 'draw' ? null : drag);
+  if (drag.kind === 'draw') {
+    const ax = snap(clampX(drag.x), xs, free), ay = snap(clampY(drag.y), ys, free);
+    const bx = snap(clampX(x), xs, free), by = snap(clampY(y), ys, free);
+    drag.rect = rectOf(Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by));
     return;
   }
-  hover = hit(x, y);
-  cv.style.cursor = !hover ? 'default' : hover.kind === 'fcut' ? 'ns-resize' : hover.kind === 'pcut' ? 'ew-resize'
-    : hover.kind === 'addf' ? (canAddF(mix, hover.f) ? 'copy' : 'not-allowed')
-      : hover.kind === 'addp' ? (canAddP(mix, hover.p) ? 'copy' : 'not-allowed') : 'pointer';
+  let [l, r, t, b] = drag.box;
+  const dx = x - drag.x, dy = y - drag.y;
+  if (drag.kind === 'rect') {
+    drag.out = outside(x, y);
+    // Se mueve entero; se pega por el borde que quede más cerca de una guía.
+    let nl = l + dx, nt = t + dy;
+    nl = Math.min(x1() - (r - l), Math.max(x0(), nl)); nt = Math.min(y1() - (b - t), Math.max(y0(), nt));
+    if (!free) {
+      const sl = near(nl, xs), sr = near(nl + r - l, xs), st = near(nt, ys), sb = near(nt + b - t, ys);
+      const ox = [sl !== null ? sl - nl : null, sr !== null ? sr - (nl + r - l) : null].filter((v) => v !== null).sort((u, v) => Math.abs(u) - Math.abs(v))[0] ?? 0;
+      const oy = [st !== null ? st - nt : null, sb !== null ? sb - (nt + b - t) : null].filter((v) => v !== null).sort((u, v) => Math.abs(u) - Math.abs(v))[0] ?? 0;
+      nl += ox; nt += oy;
+    }
+    [l, r, t, b] = [nl, nl + r - l, nt, nt + b - t];
+  } else {
+    const { e: ed } = drag;
+    if (ed.l) l = snap(clampX(l + dx), xs, free);
+    if (ed.r) r = snap(clampX(r + dx), xs, free);
+    if (ed.t) t = snap(clampY(t + dy), ys, free);
+    if (ed.b) b = snap(clampY(b + dy), ys, free);
+  }
+  const before = mix;
+  mix = setRect(drag.base, drag.k, drag.j, rectOf(Math.min(l, r), Math.max(l, r), Math.min(t, b), Math.max(t, b)));
+  if (mix === drag.base) mix = before; // demasiado pequeño: se queda como iba
+  push();
 });
 cv.addEventListener('pointerleave', () => { if (!drag) hover = null; });
 cv.addEventListener('pointerdown', (e) => {
-  const h = hit(...at(e));
+  if (e.button !== 0) return;
+  const [x, y] = at(e), h = hit(x, y);
   hover = h;
   if (!h) return;
-  if (h.kind === 'fcut' || h.kind === 'pcut') { drag = { ...h, out: false }; cv.setPointerCapture(e.pointerId); return; }
-  if (h.kind === 'cell') { mix = toggleCell(mix, h.r * colsOf(mix) + h.c); push(); return; }
-  if (h.kind === 'addf') mix = addF(mix, h.f);
-  else if (h.kind === 'addp') mix = addP(mix, h.p);
-  else return;
-  changed(true);
+  if (h.kind === 'fcut' || h.kind === 'pcut') drag = { ...h, out: false };
+  else if (h.kind === 'empty') drag = { kind: 'draw', x, y, moved: false, rect: null };
+  else if (h.kind === 'rect' || h.kind === 'edge') drag = { ...h, x, y, moved: false, out: false, base: mix, box: box(mix.zones[h.k].rects[h.j]) };
+  else {
+    if (h.kind === 'addf') mix = addF(mix, h.f);
+    else if (h.kind === 'addp') mix = addP(mix, h.p);
+    changed(true);
+    return;
+  }
+  cv.setPointerCapture(e.pointerId);
 });
 const removeCut = (kind, i) => { mix = kind === 'fcut' ? removeF(mix, i) : removeP(mix, i); hover = null; changed(true); };
 cv.addEventListener('pointerup', () => {
-  if (drag?.out) removeCut(drag.kind, drag.i);
-  else if (drag) changed(true);
+  const d = drag;
   drag = null;
+  if (!d) return;
+  if (d.kind === 'fcut' || d.kind === 'pcut') { if (d.out) removeCut(d.kind, d.i); else changed(true); return; }
+  if (d.kind === 'draw') {
+    if (!d.rect) return;
+    const n = mix.zones.length;
+    if (addTo >= 0 && mix.zones[addTo]) { mix = addRect(mix, addTo, d.rect); if (!mix.sel[addTo]) mix = toggleZone(mix, addTo); addTo = -1; changed(true); }
+    else { mix = addZone(mix, d.rect); if (mix.zones.length > n) edit = { k: n }; changed(true); }
+    return;
+  }
+  if (!d.moved) { mix = toggleZone(d.base, d.k); push(); return; } // un clic
+  if (d.out) { mix = removeRect(d.base, d.k, d.j); hoverZone = -1; addTo = -1; hover = null; }
+  changed(true);
 });
 cv.addEventListener('dblclick', (e) => {
   const h = hit(...at(e));
   if (h?.kind === 'fcut' || h?.kind === 'pcut') removeCut(h.kind, h.i);
+  else if (h?.kind === 'rect') { edit = { k: h.k }; renderZones(); } // los dos clics ya se han anulado: a cambiarle el nombre
+});
+cv.addEventListener('contextmenu', (e) => {
+  const h = hit(...at(e));
+  if (h?.kind !== 'rect' && h?.kind !== 'edge') return;
+  e.preventDefault();
+  mix = removeRect(mix, h.k, h.j);
+  hover = null; hoverZone = addTo = -1;
+  changed(true);
 });
 
-function cells() {
-  const any = mix.sel.some(Boolean), R = rowsOf(mix), C = colsOf(mix), tag = mix.tags[hoverTag];
-  for (let r = 0; r < R; r++) {
-    for (let c = 0; c < C; c++) {
-      const [f0, f1] = rowSpan(mix, r), [p0, p1] = colSpan(mix, c);
-      const a = xOf(p0), b = xOf(p1), top = yOf(f1), bot = yOf(f0), i = r * C + c;
-      const on = mix.sel[i];
-      g2.fillStyle = on ? 'rgba(255,90,54,.30)' : !any ? 'rgba(255,90,54,.10)' : soft ? 'rgba(255,90,54,.05)' : 'rgba(255,255,255,.015)';
-      g2.fillRect(a + 1, top + 1, b - a - 2, bot - top - 2);
-      if (on) { g2.strokeStyle = '#ff5a36'; g2.lineWidth = 2; g2.strokeRect(a + 2, top + 2, b - a - 4, bot - top - 4); g2.lineWidth = 1; }
-      if (tag?.cells.includes(i)) { g2.strokeStyle = '#eceef3'; g2.setLineDash([4, 4]); g2.strokeRect(a + 5, top + 5, b - a - 10, bot - top - 10); g2.setLineDash([]); }
-      if (hover?.kind === 'cell' && hover.r === r && hover.c === c) { g2.fillStyle = 'rgba(255,255,255,.06)'; g2.fillRect(a + 1, top + 1, b - a - 2, bot - top - 2); }
-    }
+function zones() {
+  const any = mix.sel.some(Boolean);
+  mix.zones.forEach((z, k) => {
+    const c = colorOf(k), on = !!mix.sel[k], hl = hoverZone === k || ((hover?.kind === 'rect' || hover?.kind === 'edge') && hover.k === k);
+    g2.save();
+    z.rects.forEach((rc, j) => {
+      const [l, r, t, b] = box(rc);
+      g2.globalAlpha = on ? (mix.inv ? 0.12 : 0.3) : any ? 0.07 : 0.14;
+      g2.fillStyle = c; g2.fillRect(l, t, r - l, b - t);
+      g2.globalAlpha = on || hl ? 1 : 0.7;
+      g2.strokeStyle = c; g2.lineWidth = on ? 2 : 1.25; g2.setLineDash(on ? [] : [5, 4]);
+      g2.strokeRect(l + 0.5, t + 0.5, r - l - 1, b - t - 1);
+      if (hl) { g2.setLineDash([]); g2.strokeStyle = '#eceef3'; g2.lineWidth = 1; g2.strokeRect(l + 3, t + 3, r - l - 6, b - t - 6); }
+      if (!j && r - l > 30 && b - t > 18) {
+        g2.globalAlpha = 1; g2.fillStyle = on ? '#fff' : c; g2.font = '600 12px system-ui, sans-serif';
+        g2.save(); g2.beginPath(); g2.rect(l, t, r - l, b - t); g2.clip(); g2.fillText(z.name, l + 6, t + 15); g2.restore();
+      }
+    });
+    g2.restore();
+  });
+  if (drag?.kind === 'draw' && drag.rect) {
+    const [l, r, t, b] = box(drag.rect), c = addTo >= 0 ? colorOf(addTo) : colorOf(mix.zones.length);
+    g2.save(); g2.globalAlpha = 0.25; g2.fillStyle = c; g2.fillRect(l, t, r - l, b - t);
+    g2.globalAlpha = 1; g2.strokeStyle = c; g2.lineWidth = 2; g2.setLineDash([6, 4]); g2.strokeRect(l + 0.5, t + 0.5, r - l - 1, b - t - 1); g2.restore();
+  }
+  if (!mix.zones.length && !drag) {
+    g2.fillStyle = 'rgba(236,238,243,.5)'; g2.font = '13px system-ui, sans-serif'; g2.textAlign = 'center';
+    g2.fillText('Arrastra para recuadrar lo que quieras oír', (x0() + x1()) / 2, y0() + 22); g2.textAlign = 'left';
   }
 }
 function axes() {
@@ -416,11 +523,12 @@ function axes() {
   g2.fillText('Izquierda', x0() + 4, H - 10);
   g2.textAlign = 'center'; g2.fillText('Centro', xOf(0), H - 10);
   g2.textAlign = 'right'; g2.fillText('Derecha', x1() - 4, H - 10); g2.textAlign = 'left';
+  // La rejilla de ayuda: líneas finas a trazos.
   const line = (kind, i) => {
     const act = (drag?.kind === kind && drag.i === i) || (hover?.kind === kind && hover.i === i), out = drag?.kind === kind && drag.i === i && drag.out;
-    g2.strokeStyle = out ? '#ff5a36' : act ? '#ffd2c6' : 'rgba(255,177,158,.65)'; g2.lineWidth = act ? 2 : 1.25;
-    g2.setLineDash(out ? [6, 5] : []);
-    g2.fillStyle = out ? '#ff5a36' : '#ffb19e';
+    g2.strokeStyle = out ? '#ff5a36' : act ? '#ffd2c6' : 'rgba(255,177,158,.38)'; g2.lineWidth = act ? 1.5 : 1;
+    g2.setLineDash(out ? [6, 5] : act ? [] : [4, 4]);
+    g2.fillStyle = out ? '#ff5a36' : act ? '#ffd2c6' : '#c9a196';
     return out;
   };
   mix.fc.forEach((f, i) => {
@@ -431,7 +539,7 @@ function axes() {
   mix.pc.forEach((p, i) => {
     const x = xOf(p), out = line('pcut', i);
     g2.beginPath(); g2.moveTo(x, y0()); g2.lineTo(x, y1() + 6); g2.stroke(); g2.setLineDash([]);
-    g2.beginPath(); g2.arc(x, y1() + 6, 4, 0, Math.PI * 2); g2.fill();
+    g2.beginPath(); g2.arc(x, y1() + 6, 3.5, 0, Math.PI * 2); g2.fill();
     if (out) { g2.font = '600 12px system-ui, sans-serif'; g2.textAlign = 'center'; g2.fillText('quitar', x, y1() + 22); g2.textAlign = 'left'; }
   });
   g2.lineWidth = 1;
@@ -442,6 +550,7 @@ function axes() {
   };
   if (!drag && hover?.kind === 'addf' && canAddF(mix, hover.f)) { const y = yOf(hover.f); ghost(x0(), y, x1(), y, `+ ${hz(hover.f)}`, 4, y + 4, 'left'); }
   if (!drag && hover?.kind === 'addp' && canAddP(mix, hover.p)) { const x = xOf(hover.p); ghost(x, y0(), x, y1(), '+ corte', x, y1() + 16, 'center'); }
+  if (drag?.out && (drag.kind === 'rect')) { g2.fillStyle = '#ff5a36'; g2.font = '600 12px system-ui, sans-serif'; g2.fillText('soltar para quitar', x0() + 6, y1() - 8); }
 }
 let bL, bR;
 function dots(aL, aR, color) {
@@ -463,8 +572,8 @@ function draw() {
   requestAnimationFrame(draw);
   if (!W) return;
   g2.clearRect(0, 0, W, H);
-  cells();
   if (heatShown) { g2.imageSmoothingEnabled = true; g2.drawImage(heatShown, x0(), y0(), x1() - x0(), y1() - y0()); }
+  zones();
   if (inL) { dots(inL, inR, 'rgba(180,186,204,.45)'); dots(outL, outR, '#ff6b4a'); }
   axes();
 }
