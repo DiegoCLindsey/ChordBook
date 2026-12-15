@@ -70,28 +70,40 @@ function stop() {
   status();
 }
 
+// Audio tal cual: sin los retoques de micrófono (cancelación de eco, ruido, volumen automático).
+// Con ellos, Chrome lo pasa a mono (adiós a la posición) y la cancelación de eco se come la música
+// que sale por los altavoces (chisporrotea). Tienen que ir en la petición: después ya no se quitan.
+const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 };
+let plain = false; // si este Chrome no arranca así, la siguiente vez se pide sin más
+
 async function start() {
   $('#mx-err').hidden = true;
   let s;
   try {
     s = await navigator.mediaDevices.getDisplayMedia({
       video: { displaySurface: 'browser', frameRate: 1, width: 320, height: 240 },
-      audio: { suppressLocalAudioPlayback: true },
+      audio: plain ? { suppressLocalAudioPlayback: true } : { suppressLocalAudioPlayback: true, ...RAW },
       preferCurrentTab: false, selfBrowserSurface: 'exclude', systemAudio: 'exclude', surfaceSwitching: 'include', monitorTypeSurfaces: 'exclude',
     });
   } catch (e) {
-    if (e?.name !== 'NotAllowedError') error('No se ha podido capturar la pestaña. Vuelve a intentarlo.');
+    if (e?.name === 'NotAllowedError') return; // cancelado
+    if (!plain && ['NotReadableError', 'OverconstrainedError', 'TypeError'].includes(e?.name)) {
+      plain = true;
+      error('Chrome no ha podido dar el audio sin retocar. Vuelve a pulsar «Empezar» para intentarlo de la otra forma (puede sonar en mono).');
+    } else error('No se ha podido capturar la pestaña. Vuelve a intentarlo.');
     return;
   }
-  if (!s.getAudioTracks().length) {
+  const track = s.getAudioTracks()[0];
+  if (!track) {
     for (const t of s.getTracks()) t.stop();
     error('Esa pestaña se ha compartido sin audio: vuelve a pulsar «Empezar» y deja marcado «Compartir también el audio de la pestaña».');
     return;
   }
-  // Sin retoques de micrófono (en la petición, algunos Chrome no arrancan la captura: aquí, si no se puede, da igual).
-  for (const t of s.getAudioTracks()) t.applyConstraints({ echoCancellation: false, noiseSuppression: false, autoGainControl: false }).catch(() => {});
   // El vídeo no hace falta para nada, pero si se para, Chrome podría dar por acabada la captura.
   await listen(s);
+  const st = track.getSettings?.() || {};
+  if (st.channelCount === 1) error('Chrome está dando el audio en mono: lo de izquierda, centro y derecha no se distingue (las franjas de frecuencia sí funcionan).');
+  else if (st.echoCancellation || st.noiseSuppression) error('Chrome está retocando el audio (cancelación de eco o de ruido): puede chisporrotear.');
 }
 
 function error(msg) {
