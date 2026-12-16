@@ -7,6 +7,10 @@
  * probable en el tiempo (Viterbi: quedarse en el mismo acorde sale gratis; cambiar cuesta). Lo no
  * escuchado corta los tramos. La tonalidad, con los perfiles de Krumhansl sobre el croma de todo.
  *
+ * Con el pulso de la canción (Pulse: los golpes de lo que suena, su periodo por autocorrelación y
+ * los tiempos uno a uno por programación dinámica), los acordes pueden ir por intervalos de N
+ * tiempos: un acorde por intervalo como mucho, el que mejor encaja con todo lo que suena en él.
+ *
  * Todo puro, sin DOM: lo usan la ventana del mezclador y las pruebas.
  */
 export const STEP = 0.1; // segundos por casilla
@@ -20,6 +24,7 @@ export const TYPES = [
 const BIAS = { '': 0, m: 0, 7: -0.04, m7: -0.04 }; // sin más pruebas, mejor la tríada
 const BETA = 14; // lo que pesa lo que suena frente a lo que cuesta cambiar
 const SWITCH = 3.2; // lo que cuesta cambiar de acorde (en las mismas unidades)
+const SWITCH_GRID = 0.8; // y por intervalos (cada uno ya junta mucho)
 
 const STATES = TYPES.flatMap(([suffix, notes]) => Array.from({ length: 12 }, (_, root) => {
   const v = new Float64Array(12);
@@ -41,25 +46,11 @@ function frameVec(sum, w, s) {
   return v;
 }
 
-/**
- * Acordes: { segs: [{ t0, t1, root, suffix }], key: { pc, minor } | null }.
- * sum: croma sumado por casilla (S × 12); w: cuántas veces se ha sumado cada casilla.
- */
-export function detectChords(sum, w) {
-  const S = w.length;
-  // Cada casilla con sus vecinas (medio segundo): menos saltos por una nota de paso
-  const raw = Array.from({ length: S }, (_, s) => frameVec(sum, w, s));
-  const vecs = raw.map((v, s) => {
-    if (!v) return null;
-    const out = new Float64Array(12);
-    for (let d = -2; d <= 2; d++) { const u = raw[s + d]; if (u) for (let i = 0; i < 12; i++) out[i] += u[i]; }
-    const n = Math.hypot(...out);
-    for (let i = 0; i < 12; i++) out[i] /= n;
-    return out;
-  });
-  const N = STATES.length;
-  const score = (v, j) => { const st = STATES[j]; let c = st.bias; for (let i = 0; i < 12; i++) c += v[i] * st.v[i]; return c; };
-  // Viterbi (lo no escuchado no cuenta: todos igual)
+const N_ST = STATES.length;
+const stScore = (v, j) => { const st = STATES[j]; let c = st.bias; for (let i = 0; i < 12; i++) c += v[i] * st.v[i]; return c; };
+/** El camino de acordes más probable (índices de STATES) por una serie de cromas (null: sin oír). */
+function viterbi(vecs, sw, beta = BETA) {
+  const S = vecs.length, N = N_ST;
   let prev = new Float64Array(N), cur = new Float64Array(N);
   const back = new Int16Array(S * N);
   for (let s = 0; s < S; s++) {
@@ -68,8 +59,8 @@ export function detectChords(sum, w) {
     const v = vecs[s];
     for (let j = 0; j < N; j++) {
       let from = j, val = prev[j];
-      if (prev[best] - SWITCH > val) { from = best; val = prev[best] - SWITCH; }
-      cur[j] = val + (v ? BETA * score(v, j) : 0);
+      if (prev[best] - sw > val) { from = best; val = prev[best] - sw; }
+      cur[j] = val + (v ? beta * stScore(v, j) : 0);
       back[s * N + j] = from;
     }
     // Que no crezca sin fin
@@ -82,6 +73,27 @@ export function detectChords(sum, w) {
   let j = 0;
   for (let k = 1; k < N; k++) if (prev[k] > prev[j]) j = k;
   for (let s = S - 1; s >= 0; s--) { path[s] = j; j = back[s * N + j]; }
+  return path;
+}
+const unit = (v) => { const n = Math.hypot(...v); if (!(n > 0)) return null; for (let i = 0; i < 12; i++) v[i] /= n; return v; };
+
+/**
+ * Acordes: { segs: [{ t0, t1, root, suffix }], key: { pc, minor } | null }.
+ * sum: croma sumado por casilla (S × 12); w: cuántas veces se ha sumado cada casilla.
+ * grid: { beats: [s…] (los tiempos de la canción), every: tiempos por intervalo }: como mucho un
+ * acorde por intervalo (sin grid, libre: puede cambiar en cualquier casilla).
+ */
+export function detectChords(sum, w, grid = null) {
+  const S = w.length;
+  // Cada casilla con sus vecinas (medio segundo): menos saltos por una nota de paso
+  const raw = Array.from({ length: S }, (_, s) => frameVec(sum, w, s));
+  const vecs = raw.map((v, s) => {
+    if (!v) return null;
+    const out = new Float64Array(12);
+    for (let d = -2; d <= 2; d++) { const u = raw[s + d]; if (u) for (let i = 0; i < 12; i++) out[i] += u[i]; }
+    return unit(out);
+  });
+  const path = viterbi(vecs, SWITCH);
   // Tramos (cortados donde no se ha escuchado)
   const segs = [];
   for (let s = 0; s < S; s++) {
@@ -90,10 +102,61 @@ export function detectChords(sum, w) {
     if (last && last.end === s && last.root === st.root && last.suffix === st.suffix) last.end = s + 1;
     else segs.push({ start: s, end: s + 1, root: st.root, suffix: st.suffix });
   }
-  return {
-    segs: segs.filter((g) => g.end - g.start >= 3).map((g) => ({ t0: g.start * STEP, t1: g.end * STEP, root: g.root, suffix: g.suffix })),
-    key: keyOf(raw),
+  // Sin los tramos muy cortos; dos iguales que quedan a menos de medio segundo, uno solo
+  const free = [];
+  for (const g of segs.filter((x) => x.end - x.start >= 3)) {
+    const last = free.at(-1);
+    if (last && g.start * STEP - last.t1 < 0.5 + 1e-9 && last.root === g.root && last.suffix === g.suffix) last.t1 = g.end * STEP;
+    else free.push({ t0: g.start * STEP, t1: g.end * STEP, root: g.root, suffix: g.suffix });
+  }
+  const key = keyOf(raw);
+  if (!grid || !(grid.every >= 1) || !grid.beats || grid.beats.length < grid.every + 2) return { segs: free, key };
+  return { segs: gridChords(raw, grid), key };
+}
+
+/**
+ * Con el pulso: los intervalos de every tiempos y un acorde en cada uno. Dónde empiezan (qué tiempo
+ * es el primero): donde cada intervalo encaja mejor con un solo acorde (no parte acordes por medio).
+ */
+function gridChords(raw, { beats, every }) {
+  const S = raw.length;
+  const slotsAt = (o) => {
+    const bounds = [];
+    for (let k = o; k < beats.length; k += every) bounds.push(beats[k]);
+    if (bounds.length > 1 && bounds[0] > 0) {
+      // Antes del primer borde, intervalos del mismo largo hacia atrás
+      const L = bounds[1] - bounds[0];
+      for (let t = bounds[0] - L; t > -L; t -= L) bounds.unshift(Math.max(0, t));
+    }
+    const slots = [];
+    for (let k = 0; k + 1 < bounds.length; k++) {
+      const a = bounds[k], b = bounds[k + 1], s0 = Math.max(0, Math.round(a / STEP)), s1 = Math.min(S, Math.round(b / STEP));
+      if (s1 <= s0) continue;
+      const v = new Float64Array(12);
+      let heard = 0;
+      for (let s = s0; s < s1; s++) if (raw[s]) { heard++; for (let i = 0; i < 12; i++) v[i] += raw[s][i]; }
+      slots.push({ t0: a, t1: b, sum: v, ok: heard >= Math.max(1, 0.4 * (s1 - s0)) });
+    }
+    return slots;
   };
+  let slots = null, best = -Infinity;
+  for (let o = 0; o < every; o++) {
+    const sl = slotsAt(o);
+    let fit = 0;
+    for (const x of sl) { let m = 0; for (let j = 0; j < N_ST; j++) { let c = 0; for (let i = 0; i < 12; i++) c += x.sum[i] * STATES[j].v[i]; if (c > m) m = c; } fit += m; }
+    if (fit > best) { best = fit; slots = sl; }
+  }
+  for (const x of slots) x.v = x.ok ? unit(Float64Array.from(x.sum)) : null;
+  const path = viterbi(slots.map((x) => x.v), SWITCH_GRID);
+  const out = [];
+  slots.forEach((x, k) => {
+    if (!x.v) return;
+    // El mismo acorde que el anterior, seguido o con un intervalo a medio oír entre los dos: uno solo
+    const st = STATES[path[k]], last = out.at(-1);
+    if (last && x.t0 - last.t1 < 1.5 * (x.t1 - x.t0) + 1e-6 && last.root === st.root && last.suffix === st.suffix) last.t1 = x.t1;
+    else out.push({ t0: x.t0, t1: x.t1, root: st.root, suffix: st.suffix });
+  });
+  return out.map((g) => ({ ...g, t0: Math.round(g.t0 * 100) / 100, t1: Math.round(g.t1 * 100) / 100 }));
 }
 
 // Perfiles de Krumhansl-Kessler (mayor y menor, desde la tónica)
@@ -143,8 +206,163 @@ export class Chromagram {
     this.w[s] += 1;
   }
   secs() { let n = 0; for (const x of this.w) if (x > 0) n++; return n * STEP; }
-  detect() { return detectChords(this.sum, this.w); }
+  detect(grid = null) { return detectChords(this.sum, this.w, grid); }
 }
 
 /** Tiempo como «1:05». */
 export const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+
+// ---------- Pulso ----------
+export const PSTEP = 0.02; // segundos por casilla de los golpes
+const BPM0 = 60, BPM1 = 180;
+/**
+ * Los golpes de una canción por casillas de PSTEP (las escuchas se suman), y de ahí su pulso.
+ * add(t, v): golpe de fuerza v en el segundo t. beats(): { bpm, beats: [s…] } o null (poco oído).
+ */
+export class Pulse {
+  constructor() { this.sum = new Float32Array(0); this.n = new Float32Array(0); }
+  add(t, v) {
+    const s = Math.round(t / PSTEP);
+    if (s < 0 || s > 180000 || !(v >= 0)) return;
+    if (s >= this.n.length) {
+      const len = Math.max(s + 1, this.n.length * 2, 3000), sum = new Float32Array(len), n = new Float32Array(len);
+      sum.set(this.sum); n.set(this.n); this.sum = sum; this.n = n;
+    }
+    this.sum[s] += v; this.n[s]++;
+  }
+  secs() { let c = 0; for (const x of this.n) if (x) c++; return c * PSTEP; }
+  beats() { return beatTrack(this.sum, this.n); }
+}
+
+/**
+ * El pulso de unos golpes: el periodo, el que mejor se repite (autocorrelación sumando sus múltiplos,
+ * con preferencia por los tempos normales), y los tiempos uno a uno siguiendo los golpes sin
+ * apartarse mucho de ese periodo (programación dinámica). { bpm, beats } o null.
+ */
+export function beatTrack(sum, n, minSecs = 8) {
+  let S = n.length;
+  while (S > 0 && !n[S - 1]) S--;
+  let heard = 0;
+  const raw = new Float32Array(S);
+  for (let s = 0; s < S; s++) if (n[s]) { raw[s] = sum[s] / n[s]; heard++; }
+  if (heard * PSTEP < minSecs) return null;
+  // Lo que sobresale de lo de alrededor (±0,3 s), y en unidades de su desviación
+  const R = Math.round(0.3 / PSTEP), env = new Float32Array(S);
+  {
+    let acc = 0, cnt = 0;
+    for (let s = 0; s < Math.min(S, R); s++) if (n[s]) { acc += raw[s]; cnt++; }
+    for (let s = 0; s < S; s++) {
+      const add = s + R, rem = s - R - 1;
+      if (add < S && n[add]) { acc += raw[add]; cnt++; }
+      if (rem >= 0 && n[rem]) { acc -= raw[rem]; cnt--; }
+      if (n[s] && cnt) env[s] = Math.max(0, raw[s] - acc / cnt);
+    }
+    let m2 = 0;
+    for (let s = 0; s < S; s++) m2 += env[s] * env[s];
+    const sd = Math.sqrt(m2 / heard) || 1;
+    for (let s = 0; s < S; s++) env[s] /= sd;
+  }
+  // Autocorrelación (por pares oídos) hasta 8 periodos del más lento
+  const L0 = 60 / BPM1 / PSTEP, L1 = 60 / BPM0 / PSTEP, LM = Math.ceil(8 * L1) + 2;
+  const acf = new Float64Array(LM + 1);
+  for (let l = 1; l <= LM; l++) {
+    let a = 0, c = 0;
+    for (let s = 0; s + l < S; s++) if (n[s] && n[s + l]) { a += env[s] * env[s + l]; c++; }
+    acf[l] = c > 20 ? a / c : 0;
+  }
+  const at = (x) => { const i = Math.floor(x), u = x - i; return i + 1 <= LM ? acf[i] * (1 - u) + acf[i + 1] * u : 0; };
+  const comb = (tau, K) => { let c = 0; for (let k = 1; k <= K; k++) c += at(k * tau); return c / K; };
+  const prior = (tau) => Math.exp(-0.5 * (Math.log2(60 / (tau * PSTEP) / 110) / 0.9) ** 2);
+  let tau = L0, best = -Infinity;
+  for (let t = L0; t <= L1; t += 0.1) { const c = comb(t, 4) * prior(t); if (c > best) { best = c; tau = t; } }
+  // Afinado con más múltiplos (una canción entera da para mucha precisión)
+  let fine = tau, bf = -Infinity;
+  for (let t = tau * 0.97; t <= tau * 1.03; t += 0.005) { const c = comb(t, 8); if (c > bf) { bf = c; fine = t; } }
+  tau = fine;
+  // Los tiempos: cada uno, un golpe (si lo hay) a cerca de un periodo del anterior
+  const sc = new Float32Array(S), back = new Int32Array(S).fill(-1), lo = Math.round(tau / 2), hi = Math.round(tau * 2), A = 6;
+  const pen = Float32Array.from({ length: hi + 1 }, (_, d) => (d ? A * Math.log(d / tau) ** 2 : 0));
+  for (let s = 0; s < S; s++) {
+    let bv = 0, bp = -1;
+    for (let p = Math.max(0, s - hi); p <= s - lo; p++) {
+      const v = sc[p] - pen[s - p];
+      if (bp < 0 || v > bv) { bv = v; bp = p; }
+    }
+    sc[s] = env[s] + (bp >= 0 ? bv : 0);
+    back[s] = bp;
+  }
+  let end = Math.max(0, S - Math.round(tau));
+  for (let s = end; s < S; s++) if (sc[s] > sc[end]) end = s;
+  const beats = [];
+  for (let s = end; s >= 0; s = back[s]) beats.push(s * PSTEP);
+  beats.reverse();
+  return { bpm: Math.round(600 / (tau * PSTEP)) / 10, beats };
+}
+
+// ---------- Texto (lo que se ve y se corrige) ----------
+const EN = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+const LA = ['Do', 'Do#', 'Re', 'Mib', 'Mi', 'Fa', 'Fa#', 'Sol', 'Lab', 'La', 'Sib', 'Si'];
+const BASE = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11 };
+const mod12 = (n) => ((n % 12) + 12) % 12;
+const r2 = (x) => Math.round(x * 100) / 100;
+/** Nombre de una clase de nota. */
+export const pcText = (pc, latin = false) => (latin ? LA : EN)[mod12(pc)];
+const clockText = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+/**
+ * Acordes ([t, d, raíz, sufijo], en el tono original) en texto, en el tono en que se toca (off):
+ * una línea por acorde, «minuto  acorde  duración» («0:01.5  Am  2»).
+ */
+export function chordsText(ev, { latin = false, off = 0 } = {}) {
+  return ev.map((e) => `${clockText(e[0]).padEnd(7)} ${`${pcText(e[2] + off, latin)}${e[3]}`.padEnd(6)} ${e[1]}`).join('\n');
+}
+/** Lee ese texto: { ev, errors: [número de línea…] } (en el tono original). Vacías y # no cuentan. */
+export function parseChords(text, { off = 0 } = {}) {
+  const ev = [], errors = [];
+  String(text || '').split('\n').forEach((line, i) => {
+    const l = line.trim();
+    if (!l || l.startsWith('#')) return;
+    const m = /^(?:(\d+):)?(\d+(?:[.,]\d+)?)\s+(\S+)\s+(\d+(?:[.,]\d+)?)$/.exec(l);
+    const t = m ? Number(m[1] || 0) * 60 + Number(m[2].replace(',', '.')) : NaN, d = m ? Number(m[4].replace(',', '.')) : NaN;
+    const r = m && /^(do|re|mi|fa|sol|la|si|[a-g])([#b♯♭]?)(.*)$/i.exec(m[3]);
+    if (!m || !(d > 0) || !r || r[3].length > 10) { errors.push(i + 1); return; }
+    const pc = BASE[r[1].toLowerCase()] + (r[2] === '#' || r[2] === '♯' ? 1 : r[2] === 'b' || r[2] === '♭' ? -1 : 0);
+    ev.push([r2(t), r2(d), mod12(pc - off), r[3]]);
+  });
+  return { ev: ev.sort((a, b) => a[0] - b[0]), errors };
+}
+
+// ---------- Oírlos ----------
+const IV = (suffix) => {
+  const sfx = String(suffix || ''), minor = /^m(?!aj)/.test(sfx);
+  const iv = [0, minor ? 3 : 4, 7];
+  if (/maj7|7M|Δ/.test(sfx)) iv.push(11); else if (/7/.test(sfx)) iv.push(10);
+  return iv;
+};
+/**
+ * Toca unos acordes sintetizados en un AudioContext (en el tono off), desde el primero.
+ * Devuelve { stop, dur }; onAt(i) avisa del que empieza a sonar (y -1 al acabar).
+ */
+export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16 } = {}) {
+  const out = ctx.createGain(), hz = (m) => 440 * 2 ** ((m - 69) / 12), timers = [];
+  out.gain.value = gain; out.connect(ctx.destination);
+  const note = (m, at, d, type, g) => {
+    const o = ctx.createOscillator(), e = ctx.createGain();
+    o.type = type; o.frequency.value = hz(m);
+    e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(g, at + 0.015);
+    e.gain.exponentialRampToValueAtTime(g * 0.5, at + Math.min(d, 0.4));
+    e.gain.setValueAtTime(g * 0.5, at + Math.max(0.02, d - 0.06));
+    e.gain.linearRampToValueAtTime(0, at + d);
+    o.connect(e).connect(out); o.start(at); o.stop(at + d + 0.05);
+  };
+  const t0 = ev[0]?.[0] || 0, start = ctx.currentTime + 0.1;
+  let end = 0;
+  ev.forEach((e, i) => {
+    const at = start + e[0] - t0, d = e[1], root = mod12(e[2] + off);
+    for (const x of IV(e[3])) note(57 + mod12(root + x - 9), at, d, 'triangle', 0.25);
+    note(36 + root, at, d, 'sine', 0.5);
+    if (onAt) timers.push(setTimeout(() => onAt(i), (at - ctx.currentTime) * 1000));
+    end = Math.max(end, e[0] - t0 + d);
+  });
+  if (onAt) timers.push(setTimeout(() => onAt(-1), (start - ctx.currentTime + end) * 1000 + 50));
+  return { dur: end, stop: () => { timers.forEach(clearTimeout); out.disconnect(); } };
+}

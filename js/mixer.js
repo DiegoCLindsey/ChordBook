@@ -48,8 +48,6 @@ export const CELL_P = 16, CELL_B = 9, CELL_L = 3, CELLS = CELL_L * CELL_B * CELL
 export const CELL_F = [FMIN, ...Array.from({ length: CELL_B - 1 }, (_, i) => 440 * 2 ** (-45 / 12) * 2 ** (i + 1)), FMAX];
 /** Tramos de motor por cada mensaje (de 512 muestras). */
 export const TICK_HOPS = 8;
-/** Notas graves que el motor apunta cada tramo (MIDI LOW0 … LOW0 + LOW_N − 1: Do1 … Mi4), para sacar el bajo. */
-export const LOW0 = 24, LOW_N = 41;
 export const FSEP = 2 ** (1 / 3); // la rejilla de antes (fc, pc), que se sigue leyendo: dos cortes de frecuencia, a 1/3 de octava como poco
 export const PSEP = 0.12; // y dos de posición, a esto
 export const FLIM = [40, 14000], PLIM = 0.92;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectChords, Chromagram, STEP, keyOf, clock } from '../js/harmony.js';
+import { detectChords, Chromagram, STEP, keyOf, clock, Pulse, chordsText, parseChords } from '../js/harmony.js';
 import { Sep } from '../js/sep.js';
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -59,4 +59,60 @@ test('acordes: del audio, pasando por el motor (con el bajo y sus armónicos)', 
   assert.deepEqual(segs.map(name), ['Am', 'F', 'C', 'G'], segs.map((z) => `${z.t0.toFixed(1)} ${name(z)}`).join(' '));
   segs.slice(1).forEach((z, k) => assert.ok(Math.abs(z.t0 - (k + 1) * 2) <= 0.3, `${name(z)} en ${z.t0}`));
   assert.ok(key && [[0, false], [9, true]].some(([pc, m]) => key.pc === pc && key.minor === m), `Do mayor o La menor: ${JSON.stringify(key)}`);
+});
+
+test('pulso: el tempo y los tiempos, del audio pasando por el motor (el bombo, no los platos)', () => {
+  const SR = 44100, BPM = 100, P = 60 / BPM, secs = 14, n = SR * secs, off0 = 0.37, rand = rng(3);
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR, b = (t - off0) / P, ph = (b - Math.floor(b)) * P, ph2 = ph - P / 2;
+    let v = 0.15 * Math.sin(2 * Math.PI * 220 * t) + 0.1 * Math.sin(2 * Math.PI * 261.6 * t);
+    if (t > off0 && ph < 0.12) v += 0.8 * Math.exp(-ph * 30) * Math.sin(2 * Math.PI * (55 + 80 * Math.exp(-ph * 40)) * ph); // bombo en cada tiempo
+    if (t > off0 && ph2 > 0 && ph2 < 0.04) v += 0.25 * Math.exp(-ph2 * 120) * (rand() * 2 - 1); // platos a contratiempo
+    x[i] = v * 0.5;
+  }
+  const s = new Sep(SR), pu = new Pulse(), o = new Float32Array(128), o2 = new Float32Array(128);
+  for (let i = 0; i + 128 <= n; i += 128) {
+    s.run(x.subarray(i, i + 128), x.subarray(i, i + 128), o, o2);
+    if (s.tickHops >= 8) {
+      const t = s.takeTick(), at = (i + 128 - s.delay) / SR - (8 * 512) / SR / 2;
+      t.flux.forEach((v, j) => pu.add(at + (j - (t.hops - 1) / 2) * 512 / SR, v));
+    }
+  }
+  const r = pu.beats();
+  assert.ok(r && Math.abs(r.bpm - BPM) <= 1, `bpm ${r?.bpm}`);
+  const errs = r.beats.filter((b) => b > 2 && b < secs - 1).map((b) => { const d = ((b - off0) / P) % 1; return (d > 0.5 ? d - 1 : d) * P; });
+  assert.ok(errs.length >= 15 && errs.every((e) => Math.abs(e) < 0.08), `en el bombo: ${errs.map((e) => Math.round(e * 1000)).join(' ')}`);
+  assert.equal(new Pulse().beats(), null, 'sin oír nada, no hay pulso');
+});
+
+test('acordes por intervalos del pulso: sin cambios sueltos, y corregidos dentro de cada intervalo', () => {
+  // 120 bpm: un acorde por compás (2 s), y a mitad de cada compás medio segundo de otro (notas de paso)
+  const rand = rng(9), prog = ['Am', 'F', 'C', 'G', 'Am', 'F'], blip = ['Dm', 'C', 'G', 'Dm', 'Dm', 'C'];
+  const g = new Chromagram();
+  prog.forEach((c, k) => {
+    for (let s = 0; s < 20; s++) {
+      const v = new Float64Array(12).map(() => rand() * 0.15);
+      for (const [pc, w] of CH[s >= 9 && s < 15 ? blip[k] : c]) v[pc] += w;
+      g.add((k * 20 + s) * STEP, v);
+    }
+  });
+  const free = g.detect().segs.map(name);
+  assert.ok(free.length > prog.length, `libre, salta: ${free.join(' ')}`);
+  const beats = Array.from({ length: 26 }, (_, i) => i * 0.5);
+  for (const every of [4, 8]) {
+    const { segs } = g.detect({ beats, every });
+    if (every === 4) {
+      assert.deepEqual(segs.map(name), prog, `cada compás: ${segs.map((z) => `${z.t0} ${name(z)}`).join(' ')}`);
+      segs.forEach((z, k) => assert.ok(Math.abs(z.t0 - k * 2) < 0.01 && Math.abs(z.t1 - (k + 1) * 2) < 0.01, `${name(z)} de ${z.t0} a ${z.t1}`));
+    } else assert.ok(segs.length <= 3 && segs.every((z) => Math.abs(z.t0 % 4) < 0.01 || z.t0 === 0), `cada dos compases: ${segs.map((z) => `${z.t0} ${name(z)}`).join(' ')}`);
+  }
+});
+
+test('acordes en texto: transpuestos, corregibles y de vuelta al tono original', () => {
+  const ev = [[0, 2, 9, 'm'], [61.5, 2, 5, '7']];
+  const txt = chordsText(ev, { latin: true, off: 2 });
+  assert.equal(txt, '0:00.0  Sim    2\n1:01.5  Sol7   2');
+  assert.deepEqual(parseChords(txt, { off: 2 }), { ev, errors: [] });
+  assert.deepEqual(parseChords('# hola\n0:01,5 Am 0,5\n\nmal\n2 G 0'), { ev: [[1.5, 0.5, 9, 'm']], errors: [4, 5] });
 });

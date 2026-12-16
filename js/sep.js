@@ -26,7 +26,7 @@
  *
  * Lo usan el AudioWorklet (sep-worklet.js) y las pruebas.
  */
-import { HEAT_F, HEAT_P, HEAT_L, FMIN, FMAX, LAYER_PARTS, CELL_P, CELL_B, CELL_F, CELLS, LOW0, LOW_N } from './mixer.js';
+import { HEAT_F, HEAT_P, HEAT_L, FMIN, FMAX, LAYER_PARTS, CELL_P, CELL_B, CELL_F, CELLS } from './mixer.js';
 
 export const PB = 64; // posiciones de la máscara, de -1 a 1 (los extremos incluidos)
 const LIM = 0.95; // techo del limitador (con zonas subidas)
@@ -63,7 +63,11 @@ export class Sep {
     // Nivel de referencia (0 dB): un seno de amplitud 1 en los dos canales
     { let sw = 0; for (let i = 0; i < N; i++) sw += this.win[i]; this.ref = 10 * Math.log10(2 * (sw / 2) ** 2); }
     this.prevPh = new Float32Array(K);
-    this.cells = new Float32Array(CELLS); this.chroma = new Float32Array(12); this.low = new Float32Array(LOW_N); this.tickHops = 0;
+    this.cells = new Float32Array(CELLS); this.chroma = new Float32Array(12); this.tickHops = 0;
+    // Golpes de toda la canción (antes de las zonas), por salto: lo que sube cada frecuencia (para el pulso)
+    this.flux = new Float32Array(64); this.prevL = new Float32Array(K); this.kf1 = Math.min(K - 1, Math.floor(8000 * N / sr)); this.amp = 1 / (N / 4);
+    // Cada octava pesa lo mismo (si no, los platos, con muchas más frecuencias, mandarían sobre el bombo)
+    this.fw = Float32Array.from({ length: K }, (_, k) => (k ? 1 / k : 0));
     this.gs = new Float32Array(K).fill(1); // ganancia de cada frecuencia, suavizada en el tiempo
     this.rev = new Uint32Array(N);
     for (let i = 0, j = 0; i < N; i++) { this.rev[i] = j; let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; }
@@ -88,8 +92,8 @@ export class Sep {
   heatReset() { this.heat.fill(0); this.heatFrames = 0; }
   /** Lo del último tramo (celdas y croma) y a empezar otro. */
   takeTick() {
-    const t = { cells: this.cells.slice(), chroma: this.chroma.slice(), low: this.low.slice(), hops: this.tickHops };
-    this.cells.fill(0); this.chroma.fill(0); this.low.fill(0); this.tickHops = 0;
+    const t = { cells: this.cells.slice(), chroma: this.chroma.slice(), flux: this.flux.slice(0, this.tickHops), hops: this.tickHops };
+    this.cells.fill(0); this.chroma.fill(0); this.tickHops = 0;
     return t;
   }
 
@@ -220,7 +224,7 @@ export class Sep {
       if (d < 1e-4) { for (let m = 0; m < 4; m++) masks[m].set(targets[m]); this.settling = false; }
     }
     const [m0, m1, m2, m3] = masks, heat = this.heat, FP = HEAT_F * HEAT_P, cells = this.cells, chroma = this.chroma;
-    let energy = 0;
+    let energy = 0, flux = 0;
     for (let k = 0; k <= N / 2; k++) {
       const k2 = (N - k) & M;
       const lr = (re[k] + re[k2]) / 2, li = (im[k] - im[k2]) / 2;
@@ -238,6 +242,12 @@ export class Sep {
         for (let j = lo; j <= hi; j++) tmp[j - lo] = mags[crow + j];
         const pc = this.median(hi - lo + 1);
         q = pc * pc / (pc * pc + h * h + 1e-30);
+      }
+      if (k >= 2 && k <= this.kf1) {
+        // Golpe: lo que sube (en escala comprimida) cada frecuencia de un salto al siguiente
+        const L = Math.log1p(1000 * Math.sqrt(tot) * this.amp);
+        if (L > this.prevL[k]) flux += (L - this.prevL[k]) * this.fw[k];
+        this.prevL[k] = L;
       }
       const hn = this.hn[k];
       if (hn && tot > 1e-18) {
@@ -271,10 +281,9 @@ export class Sep {
         this.prevPh[k] = ph;
         dp -= 2 * Math.PI * Math.round(dp / (2 * Math.PI));
         const f = (k + dp * N / (2 * Math.PI * H)) * this.sr / N, e = gk * gk * tot;
-        if (f > 25 && e > 1e-14) {
+        if (f > 45 && e > 1e-14) {
           const m = 12 * Math.log2(f / 440) + 69, n = Math.round(m), w = 1 - Math.min(1, Math.abs(m - n) * 2); // lejos de una nota, cuenta menos
-          if (f > 45) chroma[((n % 12) + 12) % 12] += e * w;
-          if (n >= LOW0 && n < LOW0 + LOW_N) this.low[n - LOW0] += e * w; // los graves, con su octava (para el bajo)
+          chroma[((n % 12) + 12) % 12] += e * w;
         }
       }
       // La misma ganancia real en k y en N-k: L y R siguen siendo reales al volver.
@@ -282,6 +291,7 @@ export class Sep {
       if (k > 0 && k < N / 2) { re[k2] *= gk; im[k2] *= gk; }
     }
     if (energy > 1e-6) this.heatFrames++; // con sonido (lo de antes de esto también suma, pero casi nada)
+    if (this.tickHops < this.flux.length) this.flux[this.tickHops] = flux;
     this.tickHops++;
     this.fft(re, im, true);
     const s = 0.5 / N; // Hann con salto N/4 suma 2
