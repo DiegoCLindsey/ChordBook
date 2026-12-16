@@ -240,7 +240,7 @@ test('mapa de calor: se guarda en poco, se lee igual y se va juntando por segund
   const a = packHeat(fakeHeat([[0, 100, 1000, 1]]), 30);
   assert.equal(a.v, HEAT_V);
   assert.equal(a.secs, 30);
-  assert.ok(a.data.length < 2000);
+  assert.ok(a.data.length < 4200); // unos 4 KB (va solo en el navegador)
   assert.deepEqual(parseHeat(JSON.parse(JSON.stringify(a))), a);
   assert.equal(parseHeat({ ...a, v: HEAT_V + 1 }), null, 'otra versión del cálculo: se rehace');
   assert.equal(parseHeat({ ...a, data: 'AAAA' }), null);
@@ -254,6 +254,22 @@ test('mapa de calor: se guarda en poco, se lee igual y se va juntando por segund
   assert.ok(Math.abs(right - 0.25) < 0.03, `la parte nueva pesa ${right}`);
   assert.equal(mergeHeat(a, null, 0), a);
   assert.equal(mergeHeat(null, null, 0), null);
+});
+
+test('mapa de calor de la versión 1 (40 × 32): se pasa a la rejilla de ahora, en su sitio', () => {
+  // Uno de antes con todo en la casilla de 1 kHz, a la derecha (fila 22 de 40, columna 28 de 32)
+  const q = new Uint8Array(40 * 32);
+  q[22 * 32 + 28] = 255;
+  const old = { v: 1, secs: 20, data: Buffer.from(q).toString('base64') };
+  const h = parseHeat(old);
+  assert.equal(h.v, HEAT_V);
+  assert.equal(h.secs, 20);
+  const vals = heatValues(h);
+  let best = 0;
+  vals.forEach((v, i) => { if (v > vals[best]) best = i; });
+  const f = Math.floor(best / HEAT_P), p = best % HEAT_P;
+  assert.ok(Math.abs((f + 0.5) / HEAT_F - 22.5 / 40) < 0.03 && Math.abs((p + 0.5) / HEAT_P - 28.5 / 32) < 0.03, `en su sitio: fila ${f}, columna ${p}`);
+  assert.equal(parseHeat({ v: 1, secs: 20, data: 'AAAA' }), null);
 });
 
 test('proponer cortes: una columna por grupo a lo ancho y franjas donde cambia el reparto', () => {
@@ -280,4 +296,14 @@ test('el motor apunta en el mapa dónde suena cada cosa', () => {
   render(sep, tone(1000, n), tone(1000, n)); // en el centro
   const mid = sep.heat.reduce((t, v, i) => t + (Math.abs(i % HEAT_P - HEAT_P / 2) <= 1 ? v : 0), 0);
   assert.ok(mid / sep.heat.reduce((t, v) => t + v, 0) > 0.95, 'en el centro');
+});
+
+test('en los graves, más finos que la FFT, no quedan filas vacías en el mapa', () => {
+  const n = 128 * 300, sep = new Sep(SR);
+  let x = 1;
+  const noise = Float32Array.from({ length: n }, () => { x = (x * 16807) % 2147483647; return (x / 2147483647 - 0.5) * 0.2; });
+  render(sep, noise, noise);
+  const rows = Array.from({ length: HEAT_F }, (_, f) => sep.heat.slice(f * HEAT_P, (f + 1) * HEAT_P).reduce((t, v) => t + v, 0));
+  const empty = rows.flatMap((v, f) => (v > 0 ? [] : [f]));
+  assert.deepEqual(empty, [], 'todas las filas con algo');
 });

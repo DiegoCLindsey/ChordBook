@@ -40,10 +40,17 @@ export class Sep {
     for (let i = 0; i < N / 2; i++) { this.cos[i] = Math.cos(2 * Math.PI * i / N); this.sin[i] = Math.sin(2 * Math.PI * i / N); }
     this.heat = new Float64Array(HEAT_F * HEAT_P);
     this.heatFrames = 0;
-    this.hrow = new Int16Array(K); // fila del mapa de cada frecuencia (-1: fuera)
-    for (let k = 0; k < K; k++) {
-      const f = k * sr / N;
-      this.hrow[k] = f < FMIN || f >= FMAX ? -1 : Math.min(HEAT_F - 1, Math.floor(Math.log(f / FMIN) / Math.log(FMAX / FMIN) * HEAT_F));
+    // Filas del mapa de cada frecuencia (de hrow a hrow + hn - 1; hn 0: fuera). En los graves una
+    // frecuencia de la FFT abarca varias filas: se reparte entre ellas (si no, quedarían filas vacías).
+    this.hrow = new Int16Array(K);
+    this.hn = new Uint8Array(K);
+    const rowOf = (f) => Math.log(f / FMIN) / Math.log(FMAX / FMIN) * HEAT_F;
+    for (let k = 1; k < K; k++) {
+      const df = sr / N, lo = Math.max(FMIN, (k - 0.5) * df), hi = Math.min(FMAX, (k + 0.5) * df);
+      if (hi <= lo) continue;
+      const r0 = Math.max(0, Math.floor(rowOf(lo))), r1 = Math.min(HEAT_F - 1, Math.max(r0, Math.ceil(rowOf(hi)) - 1));
+      this.hrow[k] = r0;
+      this.hn[k] = r1 - r0 + 1;
     }
   }
 
@@ -146,12 +153,15 @@ export class Sep {
       }
       // Lo coherente va a su sitio; lo abierto, a los extremos.
       const mL = (1 - coh) * (1 - p) / 2, mR = (1 - coh) * (1 + p) / 2;
-      const hr = this.hrow[k];
-      if (hr >= 0 && tot > 1e-18) {
-        const row = hr * HEAT_P;
-        heat[row + Math.min(HEAT_P - 1, Math.floor((p + 1) / 2 * HEAT_P))] += coh * tot;
-        heat[row] += mL * tot;
-        heat[row + HEAT_P - 1] += mR * tot;
+      const hn = this.hn[k];
+      if (hn && tot > 1e-18) {
+        const col = Math.min(HEAT_P - 1, Math.floor((p + 1) / 2 * HEAT_P)), e = tot / hn;
+        for (let r = this.hrow[k], end = r + hn; r < end; r++) {
+          const row = r * HEAT_P;
+          heat[row + col] += coh * e;
+          heat[row] += mL * e;
+          heat[row + HEAT_P - 1] += mR * e;
+        }
         energy += tot;
       }
       const o = k * PB, x = (p + 1) / 2 * (PB - 1), b = Math.min(PB - 2, Math.floor(x)), t = x - b;

@@ -194,7 +194,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     canción y de qué lista, si suena o está en pausa, y por dónde iba con la hora de ese
     momento). Las demás de la misma cuenta lo ven: dentro de su reproductor, una franja
     arriba («Dos · Sonando en el móvil»); si no lo tienen abierto, una barra suelta encima de
-    las pestañas. Desde ahí se para, se sigue, se pasa a la anterior o la siguiente y
+    las pestañas. **Los mismos botones** del reproductor manejan el otro (como Spotify Connect):
+    si aquí no suena nada y allí sí (o allí se tocó después), la cabecera enseña su canción
+    («2/3 · Sonando en el ordenador», el progreso se calcula) y el play, anterior y siguiente
+    son para él; la franja solo dice «Los botones manejan el ordenador» y lleva «Escuchar
+    aquí». Al sonar algo aquí, los botones vuelven a ser de aquí. La barra suelta (sin
+    reproductor aquí) lleva sus propios botones. Desde ahí se para, se sigue, se pasa a la anterior o la siguiente y
     **«Escuchar aquí»**: allí se para (y avisa «Sigue sonando en el ordenador») y aquí se abre
     el reproductor con la misma lista y canción y sigue por donde iba. Funciona igual en los
     dos sentidos. Las órdenes van a `…/live/cmds/{id}` (la última para cada pestaña) y solo se
@@ -203,6 +208,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     los demás lo calculan con la hora; aparte, cada 2 min, que la pestaña sigue ahí (sin
     señales en 5 min, o al cerrarla, desaparece). Si aquí suena algo, solo salen los otros que
     también suenan. Cada pestaña es un dispositivo (su id va en `sessionStorage`).
+    **Seguir en…** (el icono de ondas en el pie del reproductor, con su desplegable): manda lo
+    que suena aquí a otro de tus dispositivos que esté conectado (aunque allí no suene nada:
+    cada pestaña conectada dice que está ahí, con el mismo latido de 2 min). Allí se abre el
+    reproductor con la misma lista, canción y punto, y suena; aquí sigue sonando hasta que
+    allí suene de verdad y entonces se para. Si en 12 s no ha sonado (el navegador de allí
+    puede pedir un toque), avisa y aquí no se corta.
     **Nombre**: en Ajustes → «Nombre de este dispositivo» (vale para todas sus pestañas;
     «Sonando en Pixel de Diego»). Sin nombre, el modelo si el navegador lo dice (Chrome en
     Android) y, si no, «el móvil», «la tableta» o «el ordenador»: lo que se toca con el dedo y
@@ -245,7 +256,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     el ▶ sigue desde ahí («sigue en 1:05»). En una hoja (visor o modo continuo) solo sigue si
     se está leyendo esa misma canción: abrir el reproductor nunca mueve la hoja a otra. No
     arranca sola: el navegador pide un toque.
-  - **Mezclador** (botón en el reproductor; Chrome o Edge en el ordenador): oír solo la voz,
+  - **Mezclador** (el icono de deslizadores en el pie del reproductor; Chrome o Edge en el ordenador): oír solo la voz,
     solo el bajo, quitar la voz, un lado… sin IA. Abre una ventana aparte (`mixer.html`) con
     un plano: en horizontal, de dónde viene el sonido (izquierda, centro, derecha); en
     vertical, la frecuencia (de 30 Hz a 16 kHz). **Zonas**: se recuadran arrastrando en un
@@ -280,9 +291,13 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     justo 1: sin agujero. **Mapa de calor**: mientras se escucha, el plano se va tiñendo por
     donde pasa el sonido (como una foto de larga exposición): salen las «manchas» de cada
     instrumento, que es lo que se recuadra. Lo calcula el motor con el mismo reparto que la
-    separación, en una rejilla fina de 40 franjas por 32 posiciones, y se guarda con la
-    canción (unos 2 KB: versión del cálculo, segundos escuchados y valores en base64),
-    juntándose con lo de otras escuchas según los segundos de cada una; se guarda al cambiar
+    separación, en una rejilla fina de 64 franjas por 48 posiciones (en los graves, donde una
+    frecuencia de la FFT abarca varias franjas, se reparte entre ellas para que no queden
+    vacías), y se guarda **solo en este navegador**, por enlace de audio (`chordbook.heat.…`,
+    unos 4 KB: versión del cálculo, segundos escuchados y valores en base64): solo se hace en
+    el ordenador y no va con la canción a la nube. Los de antes (dentro de la canción, 40 × 32)
+    pasan al navegador al abrir la app, a la rejilla nueva, y la canción se sube sin ellos.
+    Se va juntando con lo de otras escuchas según los segundos de cada una; se guarda al cambiar
     de canción, al parar, al cerrar la ventana y, escuchando, como mucho una vez por minuto.
     «Rehacer mapa» lo borra para hacerlo de nuevo, y si cambia el cálculo (otra versión), el
     guardado no vale y se rehace solo. **Proponer cortes** coloca la rejilla de ayuda según el

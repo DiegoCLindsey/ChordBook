@@ -20,14 +20,18 @@
  * mezclador, en una rejilla fina de HEAT_F franjas por HEAT_P posiciones. Se guarda como
  * { v, secs, data }: la versión del cálculo (si cambia, se rehace solo), los segundos escuchados
  * y los valores en base64 (un byte cada uno, raíz cuadrada de lo relativo al máximo).
+ * Se guarda solo en el navegador (lo guarda la app aparte, por enlace de audio; no va con la
+ * canción a la nube): solo se hace en el ordenador y no hace falta en ningún otro sitio.
  */
-export const HEAT_F = 40, HEAT_P = 32, HEAT_V = 1;
+export const HEAT_F = 64, HEAT_P = 48, HEAT_V = 2;
+/** La rejilla de la versión 1 (40 × 32): se pasa a la de ahora al leerla. */
+const HEAT1_F = 40, HEAT1_P = 32;
 /**
  * Versión de lo que se cuentan la app y la ventana (y del formato de song.mix). Si no coinciden,
  * la ventana más vieja se recarga (o avisa, si la vieja es la app) y no se guarda nada entre medias:
  * una versión no entiende lo de la otra y lo borraría.
  */
-export const MIX_V = 3;
+export const MIX_V = 4;
 export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 16, NAMELEN = 40;
 export const GMIN = -18, GMAX = 12; // volumen de cada zona, en dB
 export const FSEP = 2 ** (1 / 3); // dos cortes de frecuencia, a 1/3 de octava como poco
@@ -91,11 +95,32 @@ function tagsToZones(x) {
 const b64 = (bytes) => { let t = ''; for (const b of bytes) t += String.fromCharCode(b); return btoa(t); };
 const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
 
-/** El mapa guardado, si es de esta versión y está bien; si no, null (se rehace al escuchar). */
+/**
+ * El mapa guardado, si es de esta versión y está bien; si no, null (se rehace al escuchar). Los de
+ * la versión 1 (rejilla más gruesa) se pasan a la de ahora.
+ */
 export function parseHeat(h) {
-  if (!h || h.v !== HEAT_V || !(Number(h.secs) > 0) || typeof h.data !== 'string') return null;
-  try { if (unb64(h.data).length !== HEAT_F * HEAT_P) return null; } catch { return null; }
-  return { v: HEAT_V, secs: Math.round(Number(h.secs)), data: h.data };
+  if (!h || (h.v !== HEAT_V && h.v !== 1) || !(Number(h.secs) > 0) || typeof h.data !== 'string') return null;
+  let q;
+  try { q = unb64(h.data); } catch { return null; }
+  const secs = Math.round(Number(h.secs));
+  if (h.v === 1) return q.length === HEAT1_F * HEAT1_P ? packHeat(resample(Float64Array.from(q, (b) => (b / 255) ** 2), HEAT1_F, HEAT1_P), secs) : null;
+  if (q.length !== HEAT_F * HEAT_P) return null;
+  return { v: HEAT_V, secs, data: h.data };
+}
+/** Valores de una rejilla F × P en la de ahora (interpolando entre los centros de las casillas). */
+function resample(v, F, P) {
+  const out = new Float64Array(HEAT_F * HEAT_P);
+  const at = (i, n, m) => Math.min(m - 1, Math.max(0, ((i + 0.5) * m) / n - 0.5));
+  for (let f = 0; f < HEAT_F; f++) {
+    const y = at(f, HEAT_F, F), y0 = Math.floor(y), y1 = Math.min(F - 1, y0 + 1), ty = y - y0;
+    for (let p = 0; p < HEAT_P; p++) {
+      const x = at(p, HEAT_P, P), x0 = Math.floor(x), x1 = Math.min(P - 1, x0 + 1), tx = x - x0;
+      const a = v[y0 * P + x0] * (1 - tx) + v[y0 * P + x1] * tx, b = v[y1 * P + x0] * (1 - tx) + v[y1 * P + x1] * tx;
+      out[f * HEAT_P + p] = a * (1 - ty) + b * ty;
+    }
+  }
+  return out;
 }
 /** Valores del mapa (suman 1), o null. */
 export function heatValues(h) {

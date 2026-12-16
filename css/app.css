@@ -1868,4 +1868,25 @@ html.song-tinted.lens.lens.lens .tabbar { background: color-mix(in srgb, rgb(var
 body:has(.tabbar) .rc-float { left: 0; right: 0; margin-inline: auto; bottom: calc(5.2rem + env(safe-area-inset-bottom)); }
 body:has(.controls) .rc-float { bottom: calc(66px + 0.5rem + env(safe-area-inset-bottom)); }
 .rc-short { display: none; }
-@media (max-width: 420px) { .rc-long { display: none; } .rc-short { display: inline; } }
+@media (max-width: 420px) { .rc-row:not(.slim) .rc-long { display: none; } .rc-row:not(.slim) .rc-short { display: inline; } }
+/* «Seguir en…»: un icono más en el pie del reproductor, con su lista hacia arriba. */
+.sp-send[hidden] { display: none; }
+.sp-send summary { cursor: pointer; }
+.sp-send[open] summary { border-color: var(--accent); color: var(--accent); }
+.sp-send .menu-pop { top: auto; bottom: calc(100% + 6px); right: 0; min-width: 200px; }
+.sp-send-h { margin: 0.3rem 0.8rem 0.2rem; font-size: 0.72rem; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.sp-send-pop button { display: flex; align-items: center; gap: 0.55rem; padding: 0.65rem 0.8rem; color: var(--text); font: inherit; }
+.sp-send-pop button svg { width: 17px; height: 17px; color: var(--muted); }
+body.aid-on .sp-send .menu-pop { top: calc(100% + 6px); bottom: auto; }
+/* El pie del reproductor: sus botones en una fila (si no cabe, «Seguir con la siguiente» se acorta). */
+.sp-tools { position: relative; display: flex; align-items: center; gap: 0.35rem; flex: 1 1 100%; min-width: 0; }
+.sp-tools > * { flex: none; }
+.sp-tools [data-sp=auto] { flex: 0 1 auto; min-width: 0; }
+.sp-tools [data-sp=auto] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-tools .sp-send { position: static; }
+.sp-tools .chip-btn:has(> svg:only-child), .sp-tools .sp-send summary { padding-inline: 0.55rem; }
+/* Manejando otro dispositivo: la cabecera es la suya; lo de aquí (el reproductor), apagado. */
+.rc-row.slim .rc-t small { font-size: 0.76rem; }
+.study.remote .sp-frame, .study.remote .sp-none { opacity: 0.4; }
+.study.remote .sp-play { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.study.remote #sp-s { color: var(--accent); }
