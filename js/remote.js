@@ -12,7 +12,9 @@ export const BEAT = 2 * 60000;
 export const GONE = 5 * 60000;
 /** Una orden vale poco rato: si llega tarde (la pestaña estaba dormida), ya no se hace. */
 export const CMD_TTL = 30000;
-export const OPS = ['pause', 'play', 'next', 'prev'];
+export const OPS = ['pause', 'play', 'next', 'prev', 'take'];
+/** Si a los MS de mandar algo a otro dispositivo aún no suena allí, se avisa (y aquí sigue). */
+export const TAKE_WAIT = 12000;
 
 /** Qué es este dispositivo: { kind: 'phone'|'tablet'|'desktop', name } («Móvil · Chrome», …). */
 export function deviceInfo({ ua = '', mobile = false, touch = 0, platform = '', coarse = false, fine = true, screenMin = 0 } = {}) {
@@ -60,6 +62,12 @@ export function otherDevices(list, myId, now = Date.now()) {
   return (list || [])
     .filter((d) => d && d.id !== myId && isAlive(d, now) && typeof d.song === 'string' && (d.st === 'playing' || d.st === 'paused'))
     .sort((a, b) => (b.st === 'playing') - (a.st === 'playing') || (Number(b.at) || 0) - (Number(a.at) || 0));
+}
+
+/** A qué otros dispositivos se puede mandar lo que suena aquí («Seguir en…»): los que están ahí, por nombre. */
+export function sendTargets(list, myId, now = Date.now()) {
+  return (list || []).filter((d) => d && d.id !== myId && isAlive(d, now))
+    .sort((a, b) => deviceLabel(a).localeCompare(deviceLabel(b)) || String(a.id).localeCompare(String(b.id)));
 }
 
 /** ¿Hay que hacer esta orden? Para mí, conocida, no hecha ya y reciente. */

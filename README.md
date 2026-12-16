@@ -203,6 +203,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     los demás lo calculan con la hora; aparte, cada 2 min, que la pestaña sigue ahí (sin
     señales en 5 min, o al cerrarla, desaparece). Si aquí suena algo, solo salen los otros que
     también suenan. Cada pestaña es un dispositivo (su id va en `sessionStorage`).
+    **Seguir en…** (el icono de ondas en el pie del reproductor, con su desplegable): manda lo
+    que suena aquí a otro de tus dispositivos que esté conectado (aunque allí no suene nada:
+    cada pestaña conectada dice que está ahí, con el mismo latido de 2 min). Allí se abre el
+    reproductor con la misma lista, canción y punto, y suena; aquí sigue sonando hasta que
+    allí suene de verdad y entonces se para. Si en 12 s no ha sonado (el navegador de allí
+    puede pedir un toque), avisa y aquí no se corta.
     **Nombre**: en Ajustes → «Nombre de este dispositivo» (vale para todas sus pestañas;
     «Sonando en Pixel de Diego»). Sin nombre, el modelo si el navegador lo dice (Chrome en
     Android) y, si no, «el móvil», «la tableta» o «el ordenador»: lo que se toca con el dedo y
@@ -245,7 +251,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     el ▶ sigue desde ahí («sigue en 1:05»). En una hoja (visor o modo continuo) solo sigue si
     se está leyendo esa misma canción: abrir el reproductor nunca mueve la hoja a otra. No
     arranca sola: el navegador pide un toque.
-  - **Mezclador** (botón en el reproductor; Chrome o Edge en el ordenador): oír solo la voz,
+  - **Mezclador** (el icono de deslizadores en el pie del reproductor; Chrome o Edge en el ordenador): oír solo la voz,
     solo el bajo, quitar la voz, un lado… sin IA. Abre una ventana aparte (`mixer.html`) con
     un plano: en horizontal, de dónde viene el sonido (izquierda, centro, derecha); en
     vertical, la frecuencia (de 30 Hz a 16 kHz). **Zonas**: se recuadran arrastrando en un

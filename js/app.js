@@ -17,7 +17,7 @@ import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortO
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, MIX_V } from './mixer.js';
-import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, otherDevices, cmdDue, liveChanged, BEAT } from './remote.js';
+import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, otherDevices, sendTargets, cmdDue, liveChanged, BEAT, TAKE_WAIT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -359,7 +359,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('click', (e) => {
   // composedPath: el botón tocado puede cambiar de contenido (día/noche) y dejar de estar en el panel.
   const path = e.composedPath();
-  document.querySelectorAll('details.aa-menu[open]').forEach((d) => { if (!path.includes(d)) d.open = false; });
+  document.querySelectorAll('details.aa-menu[open], details.sp-send[open]').forEach((d) => { if (!path.includes(d)) d.open = false; });
 });
 const notationBtn = () =>
   `<button class="pill" data-act="notation" title="Cambiar notación (C D E / Do Re Mi)">${notationLabel()}</button>`;
@@ -427,7 +427,7 @@ function mixerButton() {
   if (mobile) return ''; // en móviles y tabletas no hay captura de pestañas: ni se ofrece
   const why = 'El mezclador funciona en Chrome o Edge: ábreme ahí';
   return `<button class="chip-btn${ok ? '' : ' off'}" data-sp="mixer" id="sp-mixer" aria-pressed="false"${ok ? '' : ' aria-disabled="true"'}
-    title="${ok ? 'Mezclador: oír solo la voz, el bajo, un lado… (en otra ventana)' : why}">${ICON.sliders}<span>Mezclador</span></button>`;
+    aria-label="Mezclador" title="${ok ? 'Mezclador: oír solo la voz, el bajo, un lado… (en otra ventana)' : why}">${ICON.sliders}</button>`;
 }
 
 function mixerChannel() {
@@ -517,10 +517,16 @@ function studyPanel() {
         <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}</div>
         <div class="sp-none" id="sp-none" hidden><p class="muted small">Esta canción no tiene enlace de audio.</p><button class="chip-btn" data-sp="link">Añadir enlace</button></div>
         <div class="sp-foot">
-          <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente de la lista">Seguir con la siguiente</button>
+          <div class="sp-tools">
+          <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente de la lista"><span>Seguir con la siguiente</span></button>
           <button class="chip-btn" data-sp="marks" id="sp-marks" aria-pressed="false" title="Marcar dónde empieza cada sección en el audio"><span>Secciones</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
           ${mixerButton()}
+          <details class="menu sp-send" id="sp-send" hidden>
+            <summary class="chip-btn" aria-label="Seguir en otro dispositivo" title="Seguir en otro de tus dispositivos">${ICON.radio}</summary>
+            <div class="menu-pop sp-send-pop" role="menu"></div>
+          </details>
+          </div>
           <label class="sp-vol" id="sp-vol" title="Volumen de la canción" hidden>${ICON.volume}<input type="range" min="0" max="100" step="1" value="${studyVolume()}" aria-label="Volumen de la canción"></label>
           <a class="sp-login sp-open small" id="sp-open" data-sp="open" target="_blank" rel="noopener" hidden>Abrir en Spotify</a>
           <a class="sp-login small" id="sp-login" href="${SPOTIFY_LOGIN}" target="_blank" rel="noopener" title="Sin sesión de Spotify en este navegador solo suenan unos 30 s">¿Solo 30 s? Inicia sesión</a>
@@ -1288,6 +1294,7 @@ async function studyClick(e) {
       break;
     case 'aid': study.aid?.(); break;
     case 'mixer': openMixer(); break;
+    case 'send': b.closest('details').open = false; remoteSendHere(b.dataset.dev); break;
     case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;
     case 'next': studyStep(1); break;
@@ -1377,12 +1384,13 @@ navigator.userAgentData?.getHighEntropyValues?.(['model']).then((v) => {
   device.model = cleanLabel(v?.model);
   if (device.model) remotePublish();
 }).catch(() => {});
-const remote = { devices: [], stop: null, last: undefined, sentAt: 0, seen: null, html: null };
+const remote = { devices: [], stop: null, last: undefined, sentAt: 0, seen: null, sending: null };
 const remoteLive = () => cloud.provider?.id === 'firebase' && providers.firebase.configured && providers.firebase.isConnected();
-/** Lo que se publica de aquí: null si el reproductor no tiene nada. */
+/** Lo que se publica de aquí (con el reproductor vacío, solo que está). */
 function remoteState() {
   const song = study.view && study.songId && study.loaded ? findSong(study.songId) || studySong() : null;
-  if (!song) return null;
+  // Sin nada: solo que está ahí (para poder mandarle lo que suena en otro, «Seguir en…»).
+  if (!song) return { st: 'idle', name: device.name, kind: device.kind, label: myLabel() };
   return {
     st: study.playing ? 'playing' : 'paused', song: song.id, title: song.title || '', artist: song.artist || '',
     audio: study.loaded, src: study.view.src || null, pos: Math.round(studyNow() * 10) / 10, dur: Math.round(study.dur / 1000),
@@ -1395,10 +1403,6 @@ function remotePublish(force = false) {
   const fb = providers.firebase;
   const s = remoteState();
   const now = Date.now();
-  if (!s) {
-    if (remote.last !== null) { remote.last = null; fb.live.remove(device.id).catch(() => {}); }
-    return;
-  }
   if (!force && !liveChanged(remote.last, s, now) && now - remote.sentAt < BEAT) return;
   remote.last = { ...s, at: now };
   remote.sentAt = now;
@@ -1438,6 +1442,10 @@ function remoteCmd(cmd) {
   if (cmd.op === 'pause') {
     studyPause(`desde ${cmd.name}`);
     if (cmd.handoff) toast(`Sigue sonando en ${deviceLabel(cmd)}`);
+  } else if (cmd.op === 'take') {
+    // Otro dispositivo me manda lo suyo: sigue aquí por donde iba.
+    toast(`Sigue aquí, desde ${deviceLabel(cmd)}`);
+    remoteHere({ id: cmd.from, song: cmd.song, src: cmd.src || null, pos: cmd.pos, at: cmd.at, st: 'playing', dur: cmd.dur }, false);
   } else if (cmd.op === 'play') {
     // Sigue por donde estaba (como su botón: play() de Spotify podría empezarla de nuevo).
     if (study.view && study.ctrl && study.loaded && !study.playing) study.ctrl.toggle();
@@ -1454,11 +1462,11 @@ function remoteSend(dev, op, extra = {}) {
   remoteDraw();
 }
 /** «Escuchar aquí»: allí se para y aquí sigue la misma canción (con su lista) por donde iba. */
-function remoteHere(dev) {
+function remoteHere(dev, ask = true) {
   const song = findSong(dev.song);
   if (!song || !audioOf(song)) return toast('Esa canción no está (aún) en este dispositivo.');
   const pos = estPos(dev);
-  remoteSend(dev, 'pause', { handoff: true });
+  if (ask) remoteSend(dev, 'pause', { handoff: true });
   plog('escuchar aquí', dev.name, song.id, Math.round(pos));
   if (!listenOn()) { state.settings.listen = true; persistLocal(); syncPanelBtns(); }
   const panel = studyPanel();
@@ -1496,10 +1504,57 @@ function remoteHere(dev) {
   studySync(study.view, true);
 }
 /**
+ * «Seguir en…»: lo que suena aquí pasa a otro dispositivo (misma lista, canción y punto). Aquí
+ * sigue sonando hasta que allí suene; si en un rato no lo hace (el navegador puede pedir un
+ * toque), se avisa y aquí no se corta.
+ */
+function remoteSendHere(id) {
+  const dev = remote.devices.find((d) => d.id === id);
+  const st = remoteState();
+  if (!dev || !st?.song) return;
+  const label = deviceLabel(dev);
+  plog('seguir en', label, st.song, st.pos);
+  providers.firebase.live.send({
+    id: uid(), to: dev.id, op: 'take', from: device.id, name: device.name, kind: device.kind, label: myLabel(), at: Date.now(),
+    song: st.song, src: st.src, pos: st.pos, dur: st.dur,
+  }).then(() => {
+    toast(`Pasando a ${label}…`);
+    const at = Date.now();
+    remote.sending = { to: dev.id, song: st.song, at, label };
+    setTimeout(() => {
+      if (remote.sending?.at !== at) return;
+      remote.sending = null;
+      toast(`No ha empezado a sonar en ${label}: dale al play allí (aquí sigue)`);
+    }, TAKE_WAIT);
+  }).catch(() => toast('No se ha podido mandar al otro dispositivo'));
+}
+/** Lo mandado ya suena allí: aquí se para. */
+function remoteSent() {
+  const s = remote.sending;
+  const dev = s && remote.devices.find((d) => d.id === s.to);
+  if (!dev || dev.st !== 'playing' || dev.song !== s.song || (Number(dev.at) || 0) < s.at - 5000) return;
+  remote.sending = null;
+  studyPause(`sigue en ${s.label}`);
+  toast(`Sigue sonando en ${s.label}`);
+}
+/** El desplegable «Seguir en…» del reproductor: los otros dispositivos que están ahí. */
+function remoteSendMenu() {
+  const box = document.getElementById('sp-send');
+  if (!box) return;
+  const list = remoteLive() && study.loaded && study.songId ? sendTargets(remote.devices, device.id) : [];
+  box.hidden = !list.length;
+  if (!list.length) { box.open = false; return; }
+  const html = `<p class="sp-send-h">Seguir en…</p>${list.map((d) => `<button role="menuitem" data-sp="send" data-dev="${esc(d.id)}" title="${esc(d.name || '')}">${ICON.headphones}<span>${esc(deviceLabel(d))}</span></button>`).join('')}`;
+  const pop = box.querySelector('.sp-send-pop');
+  if (pop.dataset.html !== html) { pop.innerHTML = html; pop.dataset.html = html; }
+}
+/**
  * Mis otros dispositivos con algo en el reproductor: una fila en el reproductor de aquí o, si no
  * está abierto, suelta (abajo). Si aquí suena algo, solo los que también suenan.
  */
 function remoteDraw() {
+  remoteSent();
+  remoteSendMenu();
   let list = remoteLive() ? otherDevices(remote.devices, device.id) : [];
   if (study.playing) list = list.filter((d) => d.st === 'playing');
   const html = list.slice(0, 3).map((d) => {

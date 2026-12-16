@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, isAlive, otherDevices, cmdDue, liveChanged, GONE, CMD_TTL } from '../js/remote.js';
+import { sendTargets, deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, isAlive, otherDevices, cmdDue, liveChanged, GONE, CMD_TTL } from '../js/remote.js';
 
 test('qué dispositivo es: móvil, tableta u ordenador, con navegador y sistema', () => {
   assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', mobile: true }), { kind: 'phone', name: 'Móvil · Chrome en Android' });
@@ -66,4 +66,17 @@ test('cuándo publicar: cambios de estado o de canción, o un salto en la posici
   assert.equal(liveChanged(prev, { ...prev, pos: 15, st: 'paused' }, now), true);
   assert.equal(liveChanged(prev, { ...prev, pos: 15, song: 'b' }, now), true);
   assert.equal(liveChanged(prev, { ...prev, pos: 15, label: 'Pixel' }, now), true);
+});
+
+test('«Seguir en…»: los otros que están ahí (también sin nada sonando), por nombre', () => {
+  const now = 10_000_000;
+  const list = [
+    { id: 'yo', st: 'playing', kind: 'desktop', at: now },
+    { id: 'm', st: 'idle', kind: 'phone', label: 'Pixel', at: now - 1000 },
+    { id: 't', st: 'paused', kind: 'tablet', song: 'a', at: now },
+    { id: 'v', st: 'idle', kind: 'phone', at: now - GONE - 1 },
+    { id: 'g', st: 'gone', kind: 'phone', at: now },
+  ];
+  assert.deepEqual(sendTargets(list, 'yo', now).map((d) => d.id), ['t', 'm']); // «la tableta» < «Pixel»
+  assert.equal(cmdDue({ id: 'k', to: 'yo', op: 'take', at: now }, 'yo', null, now), true);
 });
