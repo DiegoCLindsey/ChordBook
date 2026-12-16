@@ -307,7 +307,13 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     («Volver a lo sacado» lo deshace). **▶ Tocar** lo toca sintetizado; **Guardar en la
     canción** lo guarda con un nombre como una **pista** de la canción (`tracks`, se sincroniza):
     en la canción, el botón de pistas las deja oír, ver (con la tablatura) y corregir en
-    cualquier dispositivo, en el tono en que se ve. Los acordes salen del croma (la nota de cada
+    cualquier dispositivo, en el tono en que se ve. **Partitura** (también desplegable en el
+    panel): el bajo en pentagrama (clave de fa, escrito una octava arriba como se escribe el
+    bajo) con su tablatura debajo, y los acordes en un cuadro de compases, en 4/4 sobre el
+    **pulso** de la pista: se calcula de los comienzos de las notas (el tempo de 60 a 180 que
+    mejor les encaja, y el primer tiempo) o se pone a mano (pulso y segundo del primer tiempo,
+    se guarda con la pista). Se exporta a **MusicXML** (MuseScore, Guitar Pro, Sibelius…) y a
+    **MIDI** (`js/score.js`). Los acordes salen del croma (la nota de cada
     frecuencia por cómo gira su fase de un tramo al siguiente), comparado con plantillas de
     mayor, menor, séptima y menor séptima y elegido el camino más probable (Viterbi), con la
     tonalidad por los perfiles de Krumhansl (`js/harmony.js`); **Usar como tono original** la

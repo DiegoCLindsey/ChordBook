@@ -18,6 +18,7 @@ import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, clock } from './harmony.js';
 import { noteName, spellingFor } from './music.js';
 import { trackText, parseTrack, bassTab, LowGram, playTrack, noteText, pcText } from './tracks.js';
+import { guessTempo, scoreSvg } from './score.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -248,6 +249,7 @@ function drawChords(force = false) {
     const ev = currentEv();
     $('#mx-ch-tab').hidden = !bass || !ev.length;
     if (bass) $('#mx-ch-tab').textContent = ev.length ? bassTab(ev, { off, latin }) : '';
+    drawScore(ev, off);
     $('#mx-ch-play').disabled = $('#mx-ch-copy').disabled = !ev.length;
     $('#mx-ch-save').disabled = !ev.length || !songId || local();
     $('#mx-ch-save').title = local() ? 'Sin saber por dónde va la canción, los tiempos no son los suyos: recarga ChordBook' : 'Guardar con la canción (se oye en cualquier dispositivo)';
@@ -1134,3 +1136,18 @@ setMap(mapView);
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
 window.__mixer = { listen, setView, setMap, get chords() { return chordsShown; }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+
+// La partitura de lo que sale, solo con el desplegable abierto y si ha cambiado
+let scoreSig = '';
+function drawScore(ev, off) {
+  const box = $('#mx-ch-score');
+  box.hidden = !ev.length;
+  if (!box.open || !ev.length) { if (!box.open) scoreSig = ''; return; }
+  const sig = `${chMode}|${off}|${latin}|${JSON.stringify(ev)}`;
+  if (sig === scoreSig) return;
+  scoreSig = sig;
+  const tp = guessTempo(ev);
+  $('#mx-ch-score-tempo').textContent = `Pulso calculado: ${Math.round(tp.bpm)} por minuto. Al guardar la pista, en ChordBook se puede corregir y exportar (MusicXML, MIDI).`;
+  $('#mx-ch-svg').innerHTML = scoreSvg({ kind: chMode, ev }, { off, latin, perLine: 2, ...tp });
+}
+$('#mx-ch-score').addEventListener('toggle', () => drawChords(true));

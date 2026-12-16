@@ -120,3 +120,24 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #
 .mx-ch-f input { flex: 1 1 120px; min-height: 32px; font: 13px system-ui, sans-serif; background: #12141b; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
 .mx-seg[hidden] { display: none; }
 .mx-gain-h small { font-weight: 400; color: var(--muted); }
+.mx-ch-score[hidden] { display: none; }
+.mx-ch-score summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.mx-ch-score p { margin: 4px 0 6px; font-size: 12px; opacity: .75; }
+.mx-ch-svg { overflow-x: auto; background: #12141b; border: 1px solid var(--line); border-radius: 10px; padding: 6px; color: #e8e8ee; }
+.mx-ch-svg svg.score { display: block; width: 100%; min-width: 420px; height: auto; }
+.score text { fill: currentColor; stroke: none; font-family: system-ui, sans-serif; }
+.score .sc-t { font-size: 12px; font-weight: 600; }
+.score .sc-n { font-size: 10px; opacity: .6; }
+.score .sc-clef { font-size: 30px; font-family: 'Noto Music', 'Segoe UI Symbol', serif; }
+.score .sc-tabk { font-size: 9px; font-weight: 700; opacity: .7; }
+.score .sc-l { stroke: currentColor; opacity: .75; }
+.score .sc-tl { stroke: currentColor; opacity: .4; }
+.score .sc-box { fill: none; stroke: currentColor; opacity: .5; }
+.score .sc-sl { font-size: 20px; opacity: .45; }
+.score .sc-ch { font-size: 14px; font-weight: 700; }
+.score .sc-acc { font-size: 14px; }
+.score .sc-hd { fill: currentColor; stroke: none; }
+.score .sc-ho { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.score .sc-st { stroke: currentColor; stroke-width: 1.2; }
+.score .sc-fl { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.score .sc-fr { font-size: 11px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #12141b; stroke-width: 3px; }
