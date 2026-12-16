@@ -277,9 +277,29 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     hacia delante). Encima del mapa se elige qué capa se ve (**Directo**, de entrada;
     **Ambiente**; **Golpes**; **Todo**; se recuerda en el navegador), y las zonas que se marcan
     cogen esa misma capa: con el mapa de golpes se marca la batería aunque esté por todas
-    partes, y con el de ambiente, los ecos. En el botón de dB de cada zona se cambia lo que
-    coge (lo directo, el ambiente, los golpes, todo menos golpes o todo); si no es lo directo,
-    lo dice su botón. **Zonas**: se recuadran arrastrando en un
+    partes, y con el de ambiente, los ecos. Cada zona lleva en su botón lo que coge
+    (directo, ambiente, golpes, sin golpes o todo); al pulsarlo sale un menú para cambiarlo,
+    también en las zonas ya hechas. **Proponer zonas** (tras unos 20 s escuchando la canción en la ventana):
+    busca los grupos de sonido que suben y bajan a la vez y hace una zona con cada uno («Grupo 1»,
+    «Golpes 1», «Ambiente 1»…, sin elegir, para ir probándolas). El motor manda cada tramo (unos
+    85 ms) la energía de celdas gruesas (directo sostenido, ambiente sostenido y golpes × 9
+    octavas × 16 columnas) y la ventana hace con lo escuchado una factorización no negativa
+    (NMF, `js/groups.js`): cada componente es una huella que se enciende a la vez en el tiempo,
+    así que un instrumento sale entero aunque cambie de nota o esté repartido (dos guitarras a
+    los lados, la batería por todas partes). Su capa es lo que más pesa en ella y sus recuadros,
+    las celdas en las que es lo principal (cada mancha que llena al menos la mitad de lo que
+    ocupa, un recuadro). Son puntos de partida, no instrumentos perfectos: se renombran, se
+    retocan o se quitan; al volver a proponer, las propuestas sin renombrar se cambian por las
+    nuevas. **Acordes**: abre un panel con los acordes de lo que suena, de lo elegido (o de
+    toda la canción, sin nada elegido): la tonalidad, el que suena ahora en grande (y el
+    siguiente, si ya se conoce) y la lista con su minuto; pulsar uno lleva la canción ahí y
+    «Copiar» los copia en texto. Salen del croma de lo que sale del motor (la nota de cada
+    frecuencia, por cómo gira su fase de un tramo al siguiente: exacta también en los graves),
+    puesto en su segundo de la canción (la app le dice a la ventana por dónde va) y comparado
+    con las plantillas de mayor, menor, séptima y menor séptima; para que no salte por una
+    nota de paso, se elige el camino más probable en el tiempo (Viterbi) y la tonalidad, con
+    los perfiles de Krumhansl (`js/harmony.js`). Cada selección tiene los suyos y se suman las
+    escuchas (en esta ventana). **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
     callar; las elegidas se suman (sin ninguna, suena todo). Un recuadro se mueve

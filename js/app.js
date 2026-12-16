@@ -421,7 +421,7 @@ function toggleAid(chordsMode) {
 // ---------- Mezclador: la canción filtrada por posición y frecuencia (mixer.html) ----------
 // Va en otra ventana que captura esta pestaña: solo en Chrome o Edge de ordenador.
 
-const mixer = { win: null, chan: null, song: '' };
+const mixer = { win: null, chan: null, song: '', pos: null };
 
 function mixerButton() {
   const { ok, mobile } = mixerSupport();
@@ -437,7 +437,13 @@ function mixerChannel() {
   mixer.chan.onmessage = (e) => {
     const m = e.data || {};
     // Contesta la pestaña con el reproductor abierto (las demás también escuchan, pero callan).
-    if (m.type === 'hello') { if (studySong()) { mixer.song = ''; mixerSong(studySong()); } }
+    if (m.type === 'hello') { if (studySong()) { mixer.song = ''; mixerSong(studySong()); } mixer.pos = null; mixerPos(); }
+    // Pulsar un acorde en la ventana: la canción va a ese punto.
+    else if (m.type === 'seek' && Number.isFinite(m.pos) && study.ctrl && studySong()?.id === m.id) {
+      study.ctrl.seek(m.pos);
+      study.pos = m.pos * 1000;
+      study.at = performance.now();
+    }
     else if (m.type === 'on') document.getElementById('sp-mixer')?.setAttribute('aria-pressed', String(!!m.on));
     // Solo de una ventana de esta versión: una de otra no entiende lo guardado y lo estropearía.
     // Y solo guarda la que le ha contado qué suena.
@@ -511,6 +517,22 @@ function mixerSong(song) {
   if (key === mixer.song) return;
   mixer.song = key;
   mixer.chan.postMessage({ type: 'song', v: MIX_V, id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix, latin });
+}
+
+/**
+ * Por dónde va la canción, a la ventana del mezclador (para poner en su sitio lo que oye: los
+ * acordes). Solo cuando cambia de verdad (sonar o parar, otra canción, un salto): entre medias, la
+ * ventana lo calcula con el reloj.
+ */
+function mixerPos() {
+  if (!mixer.chan) return;
+  const song = study.view && study.loaded ? studySong() : null;
+  const s = { id: song?.id || null, pos: song ? Math.round(studyNow() * 100) / 100 : 0, playing: !!(song && study.playing) };
+  const now = Date.now(), l = mixer.pos;
+  const exp = l ? l.pos + (l.playing ? (now - l.at) / 1000 : 0) : 0;
+  if (l && l.id === s.id && l.playing === s.playing && Math.abs(exp - s.pos) < 0.4) return;
+  mixer.pos = { ...s, at: now };
+  mixer.chan.postMessage({ type: 'pos', ...mixer.pos });
 }
 
 function openMixer() {
@@ -1462,6 +1484,7 @@ function remoteState() {
 }
 /** Publica el estado si ha cambiado de verdad (o toca decir que sigue ahí). No cuesta nada llamarla a menudo. */
 function remotePublish(force = false) {
+  mixerPos(); // de paso (se llama al cambiar algo y cada 2 s)
   if (!remoteLive()) return;
   const fb = providers.firebase;
   const s = remoteState();
