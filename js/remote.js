@@ -15,10 +15,16 @@ export const CMD_TTL = 30000;
 export const OPS = ['pause', 'play', 'next', 'prev'];
 
 /** Qué es este dispositivo: { kind: 'phone'|'tablet'|'desktop', name } («Móvil · Chrome», …). */
-export function deviceInfo({ ua = '', mobile = false, touch = 0, platform = '' } = {}) {
+export function deviceInfo({ ua = '', mobile = false, touch = 0, platform = '', coarse = false, fine = true, screenMin = 0 } = {}) {
   const ipad = /iPad/.test(ua) || (/Mac/.test(platform) && touch > 1);
   const tablet = ipad || (/Android/.test(ua) && !/Mobile/.test(ua));
-  const kind = tablet ? 'tablet' : mobile || /iPhone|iPod|Android.*Mobile|Mobile/.test(ua) ? 'phone' : 'desktop';
+  // Lo que se toca con el dedo y no tiene ratón es un móvil o una tableta aunque diga lo contrario
+  // (Chrome con «Sitio de ordenador» se hace pasar por uno): por el tamaño de la pantalla.
+  const touchOnly = coarse && !fine && touch > 0;
+  const kind = mobile || /iPhone|iPod|Android.*Mobile/.test(ua) ? 'phone'
+    : tablet ? 'tablet'
+    : touchOnly ? (screenMin && screenMin < 600 ? 'phone' : 'tablet')
+    : /Mobile/.test(ua) ? 'phone' : 'desktop';
   const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
     : /SamsungBrowser/.test(ua) ? 'Samsung' : /Chrome\/|CriOS/.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
   const os = ipad ? 'iPad' : /iPhone|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
@@ -29,6 +35,10 @@ export function deviceInfo({ ua = '', mobile = false, touch = 0, platform = '' }
 }
 /** Para las frases: «Sonando en el móvil», «Sigue sonando en el ordenador». */
 export const deviceWhere = (kind) => (kind === 'phone' ? 'el móvil' : kind === 'tablet' ? 'la tableta' : 'el ordenador');
+/** El nombre que se ha puesto al dispositivo (limpio, corto); '' si no vale. */
+export const cleanLabel = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+/** Cómo se le llama en las frases: su nombre (el puesto o el modelo) o, sin él, «el móvil»… */
+export const deviceLabel = (dev) => cleanLabel(dev?.label) || deviceWhere(dev?.kind);
 
 /** Por dónde irá ahora (s) lo que publicó un dispositivo (si suena, cuenta el tiempo desde entonces). */
 export function estPos(dev, now = Date.now()) {
@@ -62,6 +72,6 @@ export function cmdDue(cmd, myId, seen, now = Date.now()) {
 /** Lo que cambia de verdad en el estado publicado (la posición, solo si se sale de lo previsto). */
 export function liveChanged(prev, next, now = Date.now()) {
   if (!prev) return true;
-  for (const k of ['st', 'song', 'audio', 'src', 'title', 'name']) if ((prev[k] ?? null) !== (next[k] ?? null)) return true;
+  for (const k of ['st', 'song', 'audio', 'src', 'title', 'name', 'label', 'kind']) if ((prev[k] ?? null) !== (next[k] ?? null)) return true;
   return Math.abs(estPos(prev, now) - (Number(next.pos) || 0)) > 3;
 }

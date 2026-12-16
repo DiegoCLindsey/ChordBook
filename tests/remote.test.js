@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceInfo, deviceWhere, estPos, isAlive, otherDevices, cmdDue, liveChanged, GONE, CMD_TTL } from '../js/remote.js';
+import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, isAlive, otherDevices, cmdDue, liveChanged, GONE, CMD_TTL } from '../js/remote.js';
 
 test('qué dispositivo es: móvil, tableta u ordenador, con navegador y sistema', () => {
   assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', mobile: true }), { kind: 'phone', name: 'Móvil · Chrome en Android' });
@@ -8,7 +8,20 @@ test('qué dispositivo es: móvil, tableta u ordenador, con navegador y sistema'
   assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605 Version/17 Safari/605.1', platform: 'MacIntel', touch: 5 }), { kind: 'tablet', name: 'Tableta · Safari en iPad' });
   assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605 Version/17 Mobile/15E Safari/604.1' }), { kind: 'phone', name: 'Móvil · Safari en iPhone' });
   assert.equal(deviceInfo({}).name, 'Ordenador');
+  // Chrome del móvil con «Sitio de ordenador»: dice Linux, pero se toca con el dedo y no hay ratón
+  const desk = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130 Safari/537.36';
+  assert.equal(deviceInfo({ ua: desk, touch: 5, coarse: true, fine: false, screenMin: 412 }).kind, 'phone');
+  assert.equal(deviceInfo({ ua: desk, touch: 5, coarse: true, fine: false, screenMin: 800 }).kind, 'tablet');
+  assert.equal(deviceInfo({ ua: desk, touch: 10, coarse: true, fine: true, screenMin: 1080 }).kind, 'desktop'); // portátil táctil
+  assert.equal(deviceInfo({ ua: desk }).kind, 'desktop');
   assert.deepEqual(['phone', 'tablet', 'desktop', undefined].map(deviceWhere), ['el móvil', 'la tableta', 'el ordenador', 'el ordenador']);
+});
+
+test('nombre del dispositivo: el puesto (o el modelo) y, si no, «el móvil»', () => {
+  assert.equal(deviceLabel({ kind: 'phone', label: '  Pixel   de Diego ' }), 'Pixel de Diego');
+  assert.equal(deviceLabel({ kind: 'phone', label: '' }), 'el móvil');
+  assert.equal(deviceLabel({ kind: 'desktop' }), 'el ordenador');
+  assert.equal(cleanLabel('x'.repeat(60)).length, 40);
 });
 
 test('posición estimada: si suena, cuenta el tiempo; sin pasarse del final', () => {
@@ -52,4 +65,5 @@ test('cuándo publicar: cambios de estado o de canción, o un salto en la posici
   assert.equal(liveChanged(prev, { ...prev, pos: 60 }, now), true);
   assert.equal(liveChanged(prev, { ...prev, pos: 15, st: 'paused' }, now), true);
   assert.equal(liveChanged(prev, { ...prev, pos: 15, song: 'b' }, now), true);
+  assert.equal(liveChanged(prev, { ...prev, pos: 15, label: 'Pixel' }, now), true);
 });
