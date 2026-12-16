@@ -288,9 +288,14 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     octavas × 16 columnas) y la ventana hace con lo escuchado una factorización no negativa
     (NMF, `js/groups.js`): cada componente es una huella que se enciende a la vez en el tiempo,
     así que un instrumento sale entero aunque cambie de nota o esté repartido (dos guitarras a
-    los lados, la batería por todas partes). Su capa es lo que más pesa en ella y sus recuadros,
-    las celdas en las que es lo principal (cada mancha que llena al menos la mitad de lo que
-    ocupa, un recuadro). Son puntos de partida, no instrumentos perfectos: se renombran, se
+    los lados, la batería por todas partes). Se busca en cada capa por separado (lo directo, el
+    ambiente y los golpes): cada propuesta es de una capa, con recuadros de lo que suena en ella,
+    así que la voz y su eco salen aparte y el bombo y los platos, si van a su aire, también.
+    Cuántos grupos hay en cada capa se decide por lo que mejora el encaje al añadir uno (si
+    apenas mejora, sería un trozo de otro); los que suben y bajan igual se juntan y lo que no se
+    mueve en el tiempo (el fondo) no se propone. Sus recuadros son las celdas en las que es lo
+    principal (cada mancha que llena al menos la mitad de lo que ocupa, un recuadro; los restos
+    sueltos, fuera). Son puntos de partida, no instrumentos perfectos: se renombran, se
     retocan o se quitan; al volver a proponer, las propuestas sin renombrar se cambian por las
     nuevas. **Acordes**: abre un panel con los acordes de lo que suena, de lo elegido (o de
     toda la canción, sin nada elegido): la tonalidad, el que suena ahora en grande (y el
