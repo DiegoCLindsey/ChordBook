@@ -96,16 +96,19 @@ export class Sep {
    * que se oye, inv: oír todo menos eso, floor: cuánto suena lo demás (0…1) }. Sin zonas suena todo.
    * Dentro de una zona, los bordes suaves de dos recuadros que se tocan suman 1: sin agujero entre
    * ellos. Donde se pisan dos zonas, cuenta la media de sus volúmenes. Cada zona cuenta en las
-   * máscaras de las partes de su capa; en las otras, es como si no estuviera.
+   * máscaras de las partes de su capa; en las otras, es como si no estuviera. Las zonas con
+   * neg restan: lo suyo (en su capa) se quita de lo que suena; si solo hay de esas, de todo.
    */
   set(d) {
     const { K, N, sr, targets } = this, zones = (d.zones || []).filter((z) => z.rects?.length), floor = Math.min(1, Math.max(0, d.floor || 0));
     // Con alguna zona subida, limitador a la salida (sin subidas no toca nada: sale tal cual).
-    this.boost = !d.inv && zones.some((z) => Number(z.g) > 1.001);
+    this.boost = !d.inv && zones.some((z) => !z.neg && Number(z.g) > 1.001);
     if (!zones.length) { for (const t of targets) t.fill(1); this.settling = true; return; }
+    const pos = zones.some((z) => !z.neg);
     const n = K * PB, cov = this.cov ||= new Float32Array(n);
     const sums = this.sums ||= targets.map(() => new Float32Array(n)), gsums = this.gsums ||= targets.map(() => new Float32Array(n));
-    for (let m = 0; m < 4; m++) { sums[m].fill(0); gsums[m].fill(0); }
+    const negs = this.negs ||= targets.map(() => new Float32Array(n));
+    for (let m = 0; m < 4; m++) { sums[m].fill(0); gsums[m].fill(0); negs[m].fill(0); }
     const sp = new Float32Array(PB);
     for (const z of zones) {
       const g = d.inv ? 1 : Math.max(0, Number(z.g) || 0), parts = LAYER_PARTS[z.layer] || LAYER_PARTS.dir;
@@ -124,15 +127,18 @@ export class Sep {
       }
       for (let m = 0; m < 4; m++) {
         if (!parts[m]) continue;
+        if (z.neg) { const ng = negs[m]; for (let i = 0; i < n; i++) ng[i] = Math.min(1, ng[i] + cov[i]); continue; }
         const sum = sums[m], gsum = gsums[m];
         for (let i = 0; i < n; i++) { sum[i] += cov[i]; gsum[i] += cov[i] * g; }
       }
     }
     for (let m = 0; m < 4; m++) {
-      const target = targets[m], sum = sums[m], gsum = gsums[m];
+      const target = targets[m], sum = sums[m], gsum = gsums[m], ng = negs[m];
       for (let i = 0; i < n; i++) {
-        const s = Math.min(1, sum[i]), g = sum[i] > 0 ? gsum[i] / sum[i] : 1;
-        target[i] = d.inv ? floor + (1 - floor) * (1 - s) : s * g + (1 - s) * floor;
+        const s = pos ? Math.min(1, sum[i]) : 1, g = sum[i] > 0 ? gsum[i] / sum[i] : 1;
+        // Lo que se oye (con «invertir», lo de fuera), menos lo que resta.
+        const keep = (d.inv && pos ? 1 - s : s) * (1 - ng[i]);
+        target[i] = d.inv && pos ? floor + (1 - floor) * keep : keep * g + (1 - keep) * floor;
       }
     }
     this.settling = true;

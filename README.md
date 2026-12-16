@@ -279,7 +279,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     cogen esa misma capa: con el mapa de golpes se marca la batería aunque esté por todas
     partes, y con el de ambiente, los ecos. Cada zona lleva en su botón lo que coge
     (directo, ambiente, golpes, sin golpes o todo); al pulsarlo sale un menú para cambiarlo,
-    también en las zonas ya hechas. **Proponer zonas** (tras unos 20 s escuchando la canción en la ventana):
+    también en las zonas ya hechas. En el mapa solo se ven (y se tocan) las zonas de la capa que
+    se está viendo, más las que la cogen entera (todo; sin golpes, en lo directo y el ambiente); las
+    demás siguen sonando, con su chip apagado, y al pasar el ratón por él se ve su contorno. **Proponer zonas** (tras unos 20 s escuchando la canción en la ventana):
     busca los grupos de sonido que suben y bajan a la vez y hace una zona con cada uno («Grupo 1»,
     «Golpes 1», «Ambiente 1»…, sin elegir, para ir probándolas). El motor manda cada tramo (unos
     85 ms) la energía de celdas gruesas (directo sostenido, ambiente sostenido y golpes × 9
@@ -299,10 +301,16 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     con las plantillas de mayor, menor, séptima y menor séptima; para que no salte por una
     nota de paso, se elige el camino más probable en el tiempo (Viterbi) y la tonalidad, con
     los perfiles de Krumhansl (`js/harmony.js`). Cada selección tiene los suyos y se suman las
-    escuchas (en esta ventana). **Zonas**: se recuadran arrastrando en un
+    escuchas (en esta ventana). Si la app no dice por dónde va (una pestaña de antes de
+    actualizar), salen igual, con el tiempo que lleva sonando en la ventana (y un aviso); el
+    panel dice también qué falta si aún no hay ninguno. **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
-    callar; las elegidas se suman (sin ninguna, suena todo). Un recuadro se mueve
+    callar; las elegidas se suman (sin ninguna, suena todo). Con el **−** de su botón, en cambio,
+    **resta**: lo suyo, en su capa, se quita de lo que suena (una zona de todo y otra de golpes
+    encima que resta: eso sin la batería); si solo hay zonas que restan, se quitan de todo. Cada
+    zona, pues: suena (1), no cuenta (0) o resta (−1); la que resta va rayada en el mapa y
+    tachada abajo, y pulsarla la deja en 0. Un recuadro se mueve
     arrastrándolo, se estira por sus bordes y esquinas y se quita sacándolo del plano (o con el
     botón derecho); todo va de casilla en casilla (una como poco). En el radar, lo que se
     marca dando la vuelta por detrás se parte en dos recuadros de la misma zona. **Rumbos**:

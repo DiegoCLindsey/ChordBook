@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   newMix, mixFrom, savedOf, parseSaved, engineParams, normRect, zoneAt, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
   mixerSupport, SOFT, FMIN, FMAX, MAXZONES, MAXRECTS, setGain, mergeZones, chosen, gainOf, GMIN, GMAX,
-  GRID_P, gridF, LINES_F, C1, noteOf, cellsRect, wrapRect, snapP, presetRects, presetName,
+  GRID_P, gridF, LINES_F, C1, noteOf, cellsRect, wrapRect, snapP, presetRects, presetName, subtractZone, stateOf,
 } from '../js/mixer.js';
 import { Sep } from '../js/sep.js';
 
@@ -253,7 +253,7 @@ test('motor: cada cosa suena en su zona (posición y frecuencia)', () => {
 });
 
 // ---------- Mapa de calor ----------
-import { HEAT_F, HEAT_P, HEAT_V, HEAT_L, packHeat, mergeHeat, heatValues, heatLayer, parseHeat, setLayer, LAYERS } from '../js/mixer.js';
+import { HEAT_F, HEAT_P, HEAT_V, HEAT_L, packHeat, mergeHeat, heatValues, heatLayer, parseHeat, setLayer, LAYERS, inMap } from '../js/mixer.js';
 const FP = HEAT_F * HEAT_P;
 
 const rowOf = (hz) => Math.floor(Math.log(hz / 30) / Math.log(16000 / 30) * HEAT_F);
@@ -438,4 +438,45 @@ test('tramos: el croma da la nota exacta (también en los graves) y las celdas, 
   cells.forEach((v, i) => { if (v > cells[best]) best = i; });
   assert.equal(best, 4 * CELL_P + 0, `celda ${best}`);
   assert.equal(CELLS, 3 * CELL_B * CELL_P);
+});
+
+test('restar: una zona puede sonar, no contar o restar (-1); la que resta quita lo suyo de lo demás', () => {
+  let m = addZone(addZone(newMix(), VOZ), BAJO);
+  assert.deepEqual([stateOf(m, 0), stateOf(m, 1)], [1, 1]);
+  m = subtractZone(m, 1);
+  assert.equal(stateOf(m, 1), -1);
+  assert.deepEqual(chosen(m), [0]);
+  assert.deepEqual(engineParams(m).zones, [{ rects: [VOZ], g: 1, layer: 'dir' }, { rects: [BAJO], g: 1, layer: 'dir', neg: true }]);
+  assert.equal(stateOf(toggleZone(m, 1), 1), 0, 'pulsarla: deja de restar');
+  assert.equal(stateOf(subtractZone(m, 1), 1), 0, 'y otra vez restar: tampoco');
+  assert.equal(engineParams(invert(toggleZone(m, 0))).inv, false, 'invertir solo lo que resta: nada');
+  assert.deepEqual(clearSel(m).sel, [false, false]);
+  // En el motor: todo menos los golpes de ahí (una zona de todo y otra de golpes que resta)
+  const n = 128 * 500, from = 16000;
+  const k = clicks(n), c = tone(440, n, 0.2), x = k.map((v, i) => v + c[i]);
+  const d = new Sep(SR).delay;
+  const parts = (o) => {
+    const t = o.subarray(d), cc = c.subarray(0, n - d), kk = k.subarray(0, n - d);
+    let tc = 0, cn = 0, tk = 0, kn = 0;
+    for (let i = from; i < t.length; i++) { tc += t[i] * cc[i]; cn += cc[i] * cc[i]; tk += t[i] * kk[i]; kn += kk[i] * kk[i]; }
+    return [tc / cn, tk / kn];
+  };
+  const run = (zones, inv = false) => { const s = new Sep(SR); s.set({ zones, inv }); return parts(render(s, x, x)[0]); };
+  const [ac, ak] = run([{ rects: [ALL], g: 1, layer: 'all' }, { rects: [ALL], g: 1, layer: 'perc', neg: true }]);
+  assert.ok(ac > 0.85 && ak < 0.5, `todo menos golpes: el tono (${ac.toFixed(2)}), menos chasquidos (${ak.toFixed(2)})`);
+  // Solo restando: de todo
+  const [oc, ok] = run([{ rects: [ALL], g: 1, layer: 'perc', neg: true }]);
+  assert.ok(oc > 0.85 && ok < 0.5, `restar solo: lo demás suena (${oc.toFixed(2)}, ${ok.toFixed(2)})`);
+  // Restar lo mismo que suena: nada
+  const [zc, zk] = run([{ rects: [ALL], g: 1, layer: 'all' }, { rects: [ALL], g: 1, layer: 'all', neg: true }]);
+  assert.ok(Math.abs(zc) < 0.02 && Math.abs(zk) < 0.02, `restar lo mismo: nada (${zc.toFixed(3)}, ${zk.toFixed(3)})`);
+});
+
+test('mezclador: qué zonas se ven con el mapa de cada capa', () => {
+  const z = (layer) => (layer ? { layer } : {});
+  const seen = (view) => [undefined, 'amb', 'perc', 'harm', 'all'].filter((l) => inMap(z(l), view)).map((l) => l || 'dir');
+  assert.deepEqual(seen('dir'), ['dir', 'harm', 'all']);
+  assert.deepEqual(seen('amb'), ['amb', 'harm', 'all']);
+  assert.deepEqual(seen('perc'), ['perc', 'all']);
+  assert.deepEqual(seen('all'), ['dir', 'amb', 'perc', 'harm', 'all']);
 });
