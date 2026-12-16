@@ -85,7 +85,7 @@
       </div>
     </section>
   </main>
-  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen y puerta de la zona" hidden>
+  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen, puerta y afinación de la zona" hidden>
     <div class="mx-gain-h"><span id="mx-gain-name"></span><output id="mx-gain-v">0 dB</output></div>
     <input type="range" id="mx-gain-r" min="-18" max="12" step="1" value="0" aria-label="Volumen en dB">
     <div class="mx-gain-f">
@@ -93,6 +93,8 @@
     </div>
     <div class="mx-gain-h"><span>Puerta <small>(lo que no llega, se calla)</small></span><output id="mx-gate-v">no</output></div>
     <input type="range" id="mx-gate-r" min="-81" max="-10" step="1" value="-81" aria-label="Puerta de volumen en dB (a la izquierda del todo, sin puerta)">
+    <div class="mx-gain-h"><span>Afinar <small>(a la nota más cercana, sin ruido)</small></span></div>
+    <div class="mx-seg" role="group" aria-label="Afinar lo de la zona" id="mx-tune"><button type="button" data-tune="0">No</button><button type="button" data-tune="1" title="Cada nota, al semitono más cercano (con la afinación del resto de la canción)">Semitonos</button><button type="button" data-tune="2" title="Cada nota, a la más cercana de la escala de la canción (su tonalidad original, o la sacada del audio)">Escala</button></div>
   </div>
   <div class="mx-lay" id="mx-lay" role="menu" aria-label="Qué parte del sonido coge la zona" hidden>
     <button type="button" role="menuitemradio" data-layer="dir">Lo directo <small>lo que suena en un sitio</small></button>

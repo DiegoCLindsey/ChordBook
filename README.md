@@ -320,7 +320,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     «Batería»…). Cada zona tiene, en su botón de dB, el volumen y una **puerta**
     (de −80 a −10 dB; a la izquierda del todo, sin puerta): donde cubre la zona, lo que no llega
     a ese nivel se calla (con 6 dB de rodilla), para quitar el jaleo flojo; el botón lo marca
-    con ⊓. Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
+    con ⊓. Y **Afinar** (No, Semitonos o Escala; el botón lo marca con ♪): de lo que hay en la
+    zona, cada pico del espectro (lo tonal) se lleva con sus frecuencias de alrededor a la nota
+    más cercana, con la fase seguida de un tramo al siguiente; lo que no es pico (ruido, soplidos,
+    golpes) se quita: suena «autotuneado» y limpio. La afinación de referencia es la del resto de
+    la canción (por si no está a La 440); con Escala, la nota más cercana de la escala de su
+    tonalidad original (la guardada en ChordBook o, si no, la sacada del audio). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
     callar; las elegidas se suman (sin ninguna, suena todo). Con el **−** de su botón, en cambio,
     **resta**: lo suyo, en su capa, se quita de lo que suena (una zona de todo y otra de golpes
     encima que resta: eso sin la batería); si solo hay zonas que restan, se quitan de todo. Cada

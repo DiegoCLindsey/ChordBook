@@ -10,7 +10,7 @@
  */
 import {
   newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, subtractZone, stateOf, subtracted, invert, clearSel,
-  setGain, setGate, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
+  setGain, setGate, setTune, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
   presetRects, presetName, DIRS,
   mergeHeat, heatValues, heatLayer, setLayer, inMap, TICK_HOPS, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
@@ -36,11 +36,24 @@ const say = (m) => chan?.postMessage(m);
 // ---------- Audio ----------
 let ac = null, node = null, stream = null, source = null, inL, inR, outL, outR;
 
+// La escala para afinar: la de la tonalidad original de la canción (la guardada en ChordBook o, si
+// no, la sacada del audio), en el tono del audio.
+const scaleKey = () => (tone && tone.id === songId && tone.key) || chordsShown?.key || null;
+function scaleOf(key) {
+  if (!key) return null;
+  const iv = key.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], sc = new Array(12).fill(false);
+  for (const i of iv) sc[(key.pc + i) % 12] = true;
+  return sc;
+}
+let scaleSent = '';
+const params = () => { const p = engineParams(mix, soft), sc = scaleOf(scaleKey()); scaleSent = JSON.stringify(sc); return sc ? { ...p, scale: sc } : p; };
+/** Si cambió la tonalidad y hay algo afinado a la escala, al motor. */
+function scaleCheck() { if (node && JSON.stringify(scaleOf(scaleKey())) !== scaleSent && mix.zones.some((z) => z.tune === 2)) node.port.postMessage(params()); }
 /** Lo elegido cambió: al motor y a los botones. */
 function push() {
   chordsDirty = true; // puede ser otra selección: otros acordes
-  const params = engineParams(mix, soft);
-  node?.port.postMessage(params);
+  const sent = params();
+  node?.port.postMessage(sent);
   renderZones();
   const n = chosen(mix).length, mg = $('#mx-merge');
   mg.disabled = n < 2;
@@ -237,6 +250,7 @@ function drawChords(force = false) {
     const any = chosen(mix).length + subtracted(mix).length > 0;
     $('#mx-ch-of').textContent = `Acordes de ${any ? 'lo elegido' : 'toda la canción'}`;
     const key = chordsShown?.key;
+    scaleCheck();
     $('#mx-ch-key').textContent = key ? `Tonalidad: ${keyText(key.pc, key.minor)}${off ? ` (se toca en ${keyText(mod12(key.pc + off), key.minor)})` : ''}` : off ? `Tono de la canción: ${off > 0 ? '+' : ''}${off}` : '';
     // La tonalidad del audio es la original de la canción: se puede guardar como tal
     const saved = tone && tone.id === songId ? tone.key : undefined;
@@ -415,7 +429,7 @@ async function engine() {
   sOut.connect(outL, 0); sOut.connect(outR, 1);
   node.connect(sOut);
   node.connect(ac.destination);
-  node.port.postMessage(engineParams(mix, soft));
+  node.port.postMessage(params());
   node.port.onmessage = (e) => {
     if (e.data?.heat) { live = e.data; heatChanged(); }
     else if (e.data?.tick) onTick(e.data.tick);
@@ -539,7 +553,7 @@ function renderZones() {
       x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(st === 1));
       x.querySelector('.mx-tag-n').setAttribute('aria-pressed', String(st === -1));
       x.classList.toggle('neg', st === -1);
-      g.textContent = dbText(z.gain) + (z.gate !== undefined ? ' ⊓' : ''); g.classList.toggle('on', !!z.gain || z.gate !== undefined);
+      g.textContent = dbText(z.gain) + (z.gate !== undefined ? ' ⊓' : '') + (z.tune ? ' ♪' : ''); g.classList.toggle('on', !!z.gain || z.gate !== undefined || !!z.tune);
       g.setAttribute('aria-label', `Volumen de «${z.name}»: ${dbText(z.gain)}`);
     });
     gainPop();
@@ -551,7 +565,7 @@ function renderZones() {
     : `<span class="mx-tag${shown(k) ? '' : ' hid'}${stateOf(mix, k) === -1 ? ' neg' : ''}" data-k="${k}"${shown(k) ? '' : ' title="En otra capa del mapa: no se ve en él (pasa el ratón para verla)"'} style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${stateOf(mix, k) === 1}" title="Pulsar: suena o no. Doble clic: cambiar el nombre">${esc(z.name)}</button>`
       + `<button type="button" class="mx-tag-n" aria-pressed="${stateOf(mix, k) === -1}" aria-label="Restar «${esc(z.name)}» de lo demás" title="Restar: lo de esta zona (en su capa) se quita de lo que suena">−</button>`
       + `<button type="button" class="mx-tag-l${z.layer ? ' on' : ''}" aria-haspopup="menu" aria-expanded="${layK === k}" aria-label="Qué coge «${esc(z.name)}»: ${LAYER_TXT[z.layer || 'dir']}" title="Qué parte del sonido coge">${LAYER_TXT[z.layer || 'dir']}</button>`
-      + `<button type="button" class="mx-tag-g${z.gain || z.gate !== undefined ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}${z.gate !== undefined ? `, puerta ${z.gate} dB` : ''}" title="Volumen y puerta (o la rueda del ratón encima, el volumen)">${dbText(z.gain)}${z.gate !== undefined ? ' ⊓' : ''}</button>`
+      + `<button type="button" class="mx-tag-g${z.gain || z.gate !== undefined || z.tune ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}${z.gate !== undefined ? `, puerta ${z.gate} dB` : ''}${z.tune ? ', afinada' : ''}" title="Volumen, puerta y afinar (o la rueda del ratón encima, el volumen)">${dbText(z.gain)}${z.gate !== undefined ? ' ⊓' : ''}${z.tune ? ' ♪' : ''}</button>`
       + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
       + `<button type="button" class="mx-tag-x" aria-label="Quitar la zona «${esc(z.name)}»" title="Quitar">×</button></span>`)).join('');
   const inp = $('#mx-name');
@@ -614,6 +628,8 @@ function gainPop() {
   $('#mx-gate-v').textContent = gate === null ? 'no' : `${gate} dB`.replace('-', '−');
   const r = $('#mx-gain-r');
   if (Number(r.value) !== (z.gain || 0)) r.value = z.gain || 0;
+  document.querySelectorAll('[data-tune]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.tune) === (z.tune || 0))));
+  $('[data-tune="2"]').title = scaleKey() ? `Cada nota, a la más cercana de la escala de ${keyText(scaleKey().pc, scaleKey().minor)}` : 'Cada nota, a la más cercana de la escala de la canción (aún sin saber su tonalidad: a semitonos)';
   const cr = chip.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, cr.left + cr.width / 2 - w / 2))}px`;
   pop.style.top = `${Math.max(8, cr.top - h - 8)}px`;
@@ -632,6 +648,11 @@ $('#mx-gate-r').addEventListener('input', (e) => {
   mix = setGate(mix, gainK, Number(e.target.value));
   if (mix !== before) changed();
 });
+document.querySelectorAll('[data-tune]').forEach((b) => b.addEventListener('click', () => {
+  const before = mix;
+  mix = setTune(mix, gainK, Number(b.dataset.tune));
+  if (mix !== before) changed();
+}));
 document.addEventListener('pointerdown', (e) => {
   if (gainK >= 0 && !e.target.closest('#mx-gain, .mx-tag-g')) { gainK = -1; gainPop(); }
 });
@@ -680,7 +701,7 @@ if (chan) {
   chan.onmessage = (e) => {
     const m = e.data || {};
     if (m.type === 'song') { if (sameVersion(m.v) || appOld) useSong(m); }
-    else if (m.type === 'tone') { tone = m.id ? m : null; drawChords(true); }
+    else if (m.type === 'tone') { tone = m.id ? m : null; drawChords(true); scaleCheck(); }
     else if (m.type === 'pos') {
       const was = local();
       posState = m;
