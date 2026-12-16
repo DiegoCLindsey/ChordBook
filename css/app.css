@@ -1890,38 +1890,3 @@ body.aid-on .sp-send .menu-pop { top: calc(100% + 6px); bottom: auto; }
 .study.remote .sp-frame, .study.remote .sp-none { opacity: 0.4; }
 .study.remote .sp-play { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 .study.remote #sp-s { color: var(--accent); }
-dialog.tracks-dlg { width: min(760px, calc(calc(100vw / var(--k, 1)) - 1.5rem)); }
-.trk { border-top: 1px solid var(--border); padding: 10px 0; display: grid; gap: 8px; }
-.trk-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.trk-h small { color: var(--muted); margin-right: auto; }
-.trk-text, .trk-tab { width: 100%; box-sizing: border-box; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--bg, transparent); color: inherit; }
-.trk-tab { margin: 0; overflow-x: auto; font-size: 12px; }
-.trk-err { margin: 0; color: #d9534f; font-size: 13px; }
-.trk-err:empty { display: none; }
-.trk-text { min-height: 0; height: 11em; max-height: 45vh; resize: vertical; }
-.trk > .btn { justify-self: start; }
-
-/* Partitura de una pista (score.js) */
-.trk-score { display: grid; gap: 8px; }
-.trk-tempo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 14px; }
-.trk-tempo input { width: 5.5em; min-height: 0; padding: 4px 6px; }
-.trk-tempo small { opacity: .7; }
-.trk-svg { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
-.trk-exp { display: flex; gap: 8px; }
-.trk-svg svg.score { display: block; width: 100%; min-width: 640px; height: auto; fill: none; stroke: none; color: inherit; }
-.score text { fill: currentColor; stroke: none; font-family: system-ui, sans-serif; }
-.score .sc-t { font-size: 12px; font-weight: 600; }
-.score .sc-n { font-size: 10px; opacity: .6; }
-.score .sc-clef { font-size: 30px; font-family: 'Noto Music', 'Bravura Text', 'Segoe UI Symbol', serif; }
-.score .sc-tabk { font-size: 9px; font-weight: 700; opacity: .7; }
-.score .sc-l { stroke: currentColor; stroke-width: 1; opacity: .75; }
-.score .sc-tl { stroke: currentColor; stroke-width: 1; opacity: .4; }
-.score .sc-box { fill: none; stroke: currentColor; stroke-width: 1; opacity: .5; }
-.score .sc-sl { font-size: 20px; opacity: .45; }
-.score .sc-ch { font-size: 14px; font-weight: 700; }
-.score .sc-acc { font-size: 14px; }
-.score .sc-hd { fill: currentColor; stroke: none; }
-.score .sc-ho { fill: none; stroke: currentColor; stroke-width: 1.5; }
-.score .sc-st { stroke: currentColor; stroke-width: 1.2; }
-.score .sc-fl { fill: none; stroke: currentColor; stroke-width: 1.4; }
-.score .sc-fr { font-size: 11px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--surface, #fff); stroke-width: 3px; }

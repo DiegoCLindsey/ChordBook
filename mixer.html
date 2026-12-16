@@ -63,25 +63,25 @@
         <button type="button" id="mx-all" title="Ninguna zona elegida: suena la canción entera">Oír todo</button>
       </div>
     </div>
-    <section class="mx-ch" id="mx-ch" aria-label="Acordes y bajo" hidden>
+    <section class="mx-ch" id="mx-ch" aria-label="Acordes" hidden>
       <div class="mx-ch-h">
-        <div class="mx-seg" role="group" aria-label="Qué sacar"><button type="button" data-chmode="chords">Acordes</button><button type="button" data-chmode="bass" title="La tónica: la nota grave en cada momento (la línea de bajo)">Bajo (tónica)</button></div>
-        <div class="mx-seg" role="group" aria-label="De dónde sale el bajo" id="mx-ch-src" hidden><button type="button" data-bsrc="chords" title="La raíz de cada acorde">De los acordes</button><button type="button" data-bsrc="audio" title="La nota grave que suena">De lo que suena</button></div>
         <b id="mx-ch-of"></b><span id="mx-ch-key"></span><span id="mx-ch-secs"></span>
         <button type="button" id="mx-ch-setkey" hidden title="Guardar esta tonalidad como el tono original de la canción en ChordBook">Usar como tono original</button>
       </div>
+      <div class="mx-ch-min">
+        <label for="mx-ch-min" title="Un acorde dura por lo menos esto (en tiempos del pulso de la canción): no salta por cualquier nota de paso, y en cada intervalo sale el que mejor encaja con todo lo que suena en él">Mínimo por acorde</label>
+        <input type="range" id="mx-ch-min" min="0" max="4" step="1" value="2">
+        <output id="mx-ch-min-v" for="mx-ch-min"></output>
+        <span id="mx-ch-bpm"></span>
+      </div>
       <p class="mx-ch-note" id="mx-ch-note" hidden>ChordBook no dice por dónde va la canción (si la pestaña es de antes de actualizar, recárgala): los tiempos son desde que suena aquí.</p>
       <div class="mx-ch-now" id="mx-ch-now" hidden><span id="mx-ch-cur"></span><span id="mx-ch-next"></span></div>
-      <textarea id="mx-ch-text" class="mx-ch-text" rows="8" spellcheck="false" aria-label="Lo sacado, para corregir: minuto, nota o acorde y duración, una línea cada uno"></textarea>
+      <textarea id="mx-ch-text" class="mx-ch-text" rows="8" spellcheck="false" aria-label="Los acordes, para corregir: minuto, acorde y duración, una línea cada uno"></textarea>
       <p class="mx-ch-err" id="mx-ch-err" role="status"></p>
-      <pre class="mx-ch-tab" id="mx-ch-tab" hidden aria-label="Tablatura de bajo"></pre>
-      <details class="mx-ch-score" id="mx-ch-score" hidden><summary>Partitura</summary><p id="mx-ch-score-tempo"></p><div class="mx-ch-svg" id="mx-ch-svg"></div></details>
       <div class="mx-ch-f">
         <button type="button" id="mx-ch-edited" hidden title="Olvidar lo corregido y volver a lo que se oye">Volver a lo sacado</button>
         <button type="button" id="mx-ch-play" disabled>▶ Tocar</button>
         <button type="button" id="mx-ch-copy" disabled>Copiar</button>
-        <input id="mx-ch-name" maxlength="40" aria-label="Nombre con el que se guarda" placeholder="Nombre">
-        <button type="button" id="mx-ch-save" disabled>Guardar en la canción</button>
       </div>
     </section>
   </main>
