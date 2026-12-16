@@ -421,7 +421,7 @@ function toggleAid(chordsMode) {
 // ---------- Mezclador: la canción filtrada por posición y frecuencia (mixer.html) ----------
 // Va en otra ventana que captura esta pestaña: solo en Chrome o Edge de ordenador.
 
-const mixer = { win: null, chan: null, song: '', pos: null };
+const mixer = { win: null, chan: null, song: '', pos: null, tone: null };
 
 function mixerButton() {
   const { ok, mobile } = mixerSupport();
@@ -437,7 +437,15 @@ function mixerChannel() {
   mixer.chan.onmessage = (e) => {
     const m = e.data || {};
     // Contesta la pestaña con el reproductor abierto (las demás también escuchan, pero callan).
-    if (m.type === 'hello') { if (studySong()) { mixer.song = ''; mixerSong(studySong()); } mixer.pos = null; mixerPos(); }
+    if (m.type === 'hello') { if (studySong()) { mixer.song = ''; mixerSong(studySong()); } mixer.pos = null; mixer.tone = null; mixerPos(); }
+    // La tonalidad sacada del audio, como tono original de la canción
+    else if (m.type === 'key' && m.key && Number.isInteger(m.key.pc) && findSong(m.id)) {
+      const song = findSong(m.id);
+      song.key = { pc: mod12(m.key.pc), minor: !!m.key.minor };
+      save(song);
+      toast(`Tono original de «${song.title}»: ${keyLabel(ctxFor(song.lines, 0, true, song.key))}`);
+      mixerPos();
+    }
     // Pulsar un acorde en la ventana: la canción va a ese punto.
     else if (m.type === 'seek' && Number.isFinite(m.pos) && study.ctrl && studySong()?.id === m.id) {
       study.ctrl.seek(m.pos);
@@ -524,8 +532,17 @@ function mixerSong(song) {
  * acordes). Solo cuando cambia de verdad (sonar o parar, otra canción, un salto): entre medias, la
  * ventana lo calcula con el reloj.
  */
+/** El tono en que se ve la canción del reproductor (el del bolo o cancionero, si va en uno). */
+function studyOff(song) {
+  const st = study.view?.src ? seqOfKey(study.view.src)?.steps?.find((x) => x.song.id === song.id) : null;
+  return st ? stepOffset(st) : song.viewTranspose || 0;
+}
 function mixerPos() {
   if (!mixer.chan) return;
+  // El tono (para los acordes de la ventana): cuánto se transpone y la tonalidad guardada
+  const ts = study.view ? studySong() : null;
+  const tone = JSON.stringify(ts ? { id: ts.id, off: studyOff(ts), key: ts.key || null } : null);
+  if (tone !== mixer.tone) { mixer.tone = tone; mixer.chan.postMessage({ type: 'tone', ...JSON.parse(tone || '{}') }); }
   const song = study.view && study.loaded ? studySong() : null;
   const s = { id: song?.id || null, pos: song ? Math.round(studyNow() * 100) / 100 : 0, playing: !!(song && study.playing) };
   const now = Date.now(), l = mixer.pos;

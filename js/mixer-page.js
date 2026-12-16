@@ -162,7 +162,7 @@ function chordTick(t) {
   }
   chordsDirty = true;
 }
-function chordSong() { localT = 0; chordsDirty = true; chordsShown = null; drawChords(true); }
+function chordSong() { stopSynth(); localT = 0; chordsDirty = true; chordsShown = null; drawChords(true); }
 /** Qué pasa, si aún no hay acordes. */
 function chordsWait(res) {
   if (!stream) return 'Pulsa «Empezar» y dale al play: los acordes salen mientras suena.';
@@ -171,8 +171,63 @@ function chordsWait(res) {
   if (res?.secs) return `Escuchando${chosen(mix).length || subtracted(mix).length ? ' lo elegido' : ''}… salen en unos segundos (cada selección tiene los suyos).`;
   return 'Dale al play: los acordes salen mientras suena (de lo que tengas elegido; cada selección tiene los suyos).';
 }
+// El tono de la app: cuánto se transpone la canción (los acordes se ven así) y su tonalidad guardada.
+let tone = null;
+const songOff = () => (tone && tone.id === songId ? tone.off || 0 : 0);
+const mod12 = (n) => ((n % 12) + 12) % 12;
 function chordName(c, key) {
-  return chordText({ root: c.root, suffix: c.suffix, bass: null }, { offset: 0, notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(key?.pc ?? 0, !!key?.minor) });
+  const off = songOff();
+  return chordText({ root: c.root, suffix: c.suffix, bass: null }, { offset: off, notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(mod12((key?.pc ?? 0) + off), !!key?.minor) });
+}
+const keyText = (pc, minor) => `${noteName(pc, { notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(pc, minor) })} ${minor ? 'menor' : 'mayor'}`;
+// Acordes quitados a mano (de cada canción y selección): por su medio segundo y su nombre.
+const removed = new Map();
+const segId = (c) => `${Math.round(c.t0 * 2)}|${c.root}|${c.suffix}`;
+const gone = () => removed.get(`${songId}|${local() ? 'aquí|' : ''}${selSig()}`);
+
+// Tocar la progresión (sintetizada, en el tono en que se ve la canción): cada acorde lo que dura
+// en la canción (entre 0,6 y 4 s), con su bajo.
+const IV = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10] };
+let synth = null; // { ctx, timers, i }
+function stopSynth() {
+  if (!synth) return;
+  synth.timers.forEach(clearTimeout);
+  synth.ctx.close().catch(() => {});
+  synth = null;
+  $('#mx-ch-play').textContent = '▶ Tocar';
+  document.querySelectorAll('.mx-ch-c.play').forEach((x) => x.classList.remove('play'));
+}
+function playChords() {
+  if (synth) { stopSynth(); return; }
+  const segs = chordsShown?.segs || [];
+  if (!segs.length) return;
+  const ctx = new AudioContext(), out = ctx.createGain(), off = songOff();
+  out.gain.value = 0.16; out.connect(ctx.destination);
+  const hzOf = (m) => 440 * 2 ** ((m - 69) / 12);
+  const note = (m, t, d, type, g) => {
+    const o = ctx.createOscillator(), e = ctx.createGain();
+    o.type = type; o.frequency.value = hzOf(m);
+    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + 0.02);
+    e.gain.exponentialRampToValueAtTime(g * 0.5, t + 0.4); e.gain.setValueAtTime(g * 0.5, t + d - 0.12);
+    e.gain.linearRampToValueAtTime(0, t + d);
+    o.connect(e).connect(out); o.start(t); o.stop(t + d + 0.05);
+  };
+  synth = { ctx, timers: [], i: -1 };
+  let t = ctx.currentTime + 0.1;
+  segs.forEach((c, i) => {
+    const d = Math.min(4, Math.max(0.6, c.t1 - c.t0)), root = mod12(c.root + off);
+    for (const x of IV[c.suffix] || IV['']) note(57 + mod12(root + x - 9), t, d, 'triangle', 0.25);
+    note(36 + root, t, d, 'sine', 0.5);
+    synth.timers.push(setTimeout(() => {
+      if (!synth) return;
+      synth.i = i;
+      document.querySelectorAll('.mx-ch-c.play').forEach((x) => x.classList.remove('play'));
+      document.querySelector(`.mx-ch-c[data-i="${i}"]`)?.classList.add('play');
+    }, (t - ctx.currentTime) * 1000));
+    t += d;
+  });
+  synth.timers.push(setTimeout(stopSynth, (t - ctx.currentTime) * 1000 + 100));
+  $('#mx-ch-play').textContent = '■ Parar';
 }
 /** Rehace la lista (como mucho una vez por segundo) y marca el que suena. */
 function drawChords(force = false) {
@@ -185,10 +240,18 @@ function drawChords(force = false) {
     chordsAt = now; chordsDirty = false;
     const g = gram();
     chordsShown = g ? { ...g.detect(), secs: g.secs() } : null;
+    const out = gone();
+    if (chordsShown && out?.size) chordsShown.segs = chordsShown.segs.filter((c) => !out.has(segId(c)));
+    $('#mx-ch-undo').hidden = !out?.size;
+    $('#mx-ch-play').disabled = !chordsShown?.segs.length;
     const any = chosen(mix).length + subtracted(mix).length > 0;
     $('#mx-ch-of').textContent = any ? 'Acordes de lo elegido' : 'Acordes de toda la canción';
     const res = chordsShown, key = res?.key;
-    $('#mx-ch-key').textContent = key ? `Tonalidad: ${noteName(key.pc, { notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(key.pc, key.minor) })} ${key.minor ? 'menor' : 'mayor'}` : '';
+    const off = songOff();
+    $('#mx-ch-key').textContent = key ? `Tonalidad: ${keyText(key.pc, key.minor)}${off ? ` (se toca en ${keyText(mod12(key.pc + off), key.minor)})` : ''}` : '';
+    // La tonalidad del audio es la original de la canción: se puede guardar como tal
+    const saved = tone && tone.id === songId ? tone.key : undefined;
+    $('#mx-ch-setkey').hidden = !key || !songId || saved === undefined || (saved && saved.pc === key.pc && !!saved.minor === key.minor);
     $('#mx-ch-secs').textContent = res?.secs ? `escuchado ${clock(res.secs)}` : '';
     $('#mx-ch-copy').disabled = !res?.segs.length;
     const here = local();
@@ -196,7 +259,8 @@ function drawChords(force = false) {
     $('#mx-ch-list').innerHTML = res?.segs.length
       ? res.segs.map((c, i) => (here
         ? `<span class="mx-ch-c" data-i="${i}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</span>`
-        : `<button type="button" class="mx-ch-c" data-i="${i}" data-t="${c.t0}" title="Ir a ${clock(c.t0)}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</button>`)).join('')
+        : `<button type="button" class="mx-ch-c" data-i="${i}" data-t="${c.t0}" title="Ir a ${clock(c.t0)}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</button>`)
+        + `<button type="button" class="mx-ch-del" data-del="${i}" aria-label="Quitar ${esc(chordName(c, key))} (${clock(c.t0)})" title="Quitar">×</button>`).join('')
       : `<p class="mx-ch-empty">${chordsWait(res)}</p>`;
     $('#mx-ch-now').hidden = !res?.segs.length;
   }
@@ -226,8 +290,26 @@ $('#mx-ch-btn').addEventListener('click', () => {
   drawChords(true);
 });
 $('#mx-ch-list').addEventListener('click', (e) => {
+  const del = e.target.closest('[data-del]');
+  if (del) {
+    const c = chordsShown?.segs[Number(del.dataset.del)], k = `${songId}|${local() ? 'aquí|' : ''}${selSig()}`;
+    if (!c) return;
+    if (!removed.has(k)) removed.set(k, new Set());
+    removed.get(k).add(segId(c));
+    drawChords(true);
+    return;
+  }
   const b = e.target.closest('[data-t]');
   if (b && songId) say({ type: 'seek', id: songId, pos: Number(b.dataset.t) });
+});
+$('#mx-ch-play').addEventListener('click', playChords);
+$('#mx-ch-undo').addEventListener('click', () => { removed.delete(`${songId}|${local() ? 'aquí|' : ''}${selSig()}`); drawChords(true); });
+$('#mx-ch-setkey').addEventListener('click', () => {
+  const key = chordsShown?.key;
+  if (!key || !songId) return;
+  say({ type: 'key', id: songId, key: { pc: key.pc, minor: key.minor } });
+  tone = { ...tone, key: { pc: key.pc, minor: key.minor } };
+  drawChords(true);
 });
 $('#mx-ch-copy').addEventListener('click', async () => {
   const segs = chordsShown?.segs || [];
@@ -603,6 +685,7 @@ if (chan) {
   chan.onmessage = (e) => {
     const m = e.data || {};
     if (m.type === 'song') { if (sameVersion(m.v) || appOld) useSong(m); }
+    else if (m.type === 'tone') { tone = m.id ? m : null; drawChords(true); }
     else if (m.type === 'pos') {
       const was = local();
       posState = m;

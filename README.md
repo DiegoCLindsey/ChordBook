@@ -300,7 +300,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     nuevas. **Acordes**: abre un panel con los acordes de lo que suena, de lo elegido (o de
     toda la canción, sin nada elegido): la tonalidad, el que suena ahora en grande (y el
     siguiente, si ya se conoce) y la lista con su minuto; pulsar uno lleva la canción ahí y
-    «Copiar» los copia en texto. Salen del croma de lo que sale del motor (la nota de cada
+    «Copiar» los copia en texto. Se ven en el tono en que está la canción en ChordBook (el
+    del bolo o cancionero si va en uno; la tonalidad dice en cuál se toca). **▶ Tocar** los
+    toca sintetizados (cada uno lo que dura, entre 0,6 y 4 s, con su bajo); la × de cada uno lo
+    quita («Recuperar quitados» los devuelve); y **Usar como tono original** guarda la
+    tonalidad sacada del audio como el tono de la canción. Salen del croma de lo que sale del motor (la nota de cada
     frecuencia, por cómo gira su fase de un tramo al siguiente: exacta también en los graves),
     puesto en su segundo de la canción (la app le dice a la ventana por dónde va) y comparado
     con las plantillas de mayor, menor, séptima y menor séptima; para que no salte por una
