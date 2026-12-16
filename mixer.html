@@ -66,6 +66,7 @@
     <section class="mx-ch" id="mx-ch" aria-label="Acordes y bajo" hidden>
       <div class="mx-ch-h">
         <div class="mx-seg" role="group" aria-label="Qué sacar"><button type="button" data-chmode="chords">Acordes</button><button type="button" data-chmode="bass" title="La tónica: la nota grave en cada momento (la línea de bajo)">Bajo (tónica)</button></div>
+        <div class="mx-seg" role="group" aria-label="De dónde sale el bajo" id="mx-ch-src" hidden><button type="button" data-bsrc="chords" title="La raíz de cada acorde">De los acordes</button><button type="button" data-bsrc="audio" title="La nota grave que suena">De lo que suena</button></div>
         <b id="mx-ch-of"></b><span id="mx-ch-key"></span><span id="mx-ch-secs"></span>
         <button type="button" id="mx-ch-setkey" hidden title="Guardar esta tonalidad como el tono original de la canción en ChordBook">Usar como tono original</button>
       </div>
@@ -83,12 +84,14 @@
       </div>
     </section>
   </main>
-  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen de la zona" hidden>
+  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen y puerta de la zona" hidden>
     <div class="mx-gain-h"><span id="mx-gain-name"></span><output id="mx-gain-v">0 dB</output></div>
     <input type="range" id="mx-gain-r" min="-18" max="12" step="1" value="0" aria-label="Volumen en dB">
     <div class="mx-gain-f">
       <button type="button" id="mx-gain-0">0 dB</button>
     </div>
+    <div class="mx-gain-h"><span>Puerta <small>(lo que no llega, se calla)</small></span><output id="mx-gate-v">no</output></div>
+    <input type="range" id="mx-gate-r" min="-81" max="-10" step="1" value="-81" aria-label="Puerta de volumen en dB (a la izquierda del todo, sin puerta)">
   </div>
   <div class="mx-lay" id="mx-lay" role="menu" aria-label="Qué parte del sonido coge la zona" hidden>
     <button type="button" role="menuitemradio" data-layer="dir">Lo directo <small>lo que suena en un sitio</small></button>

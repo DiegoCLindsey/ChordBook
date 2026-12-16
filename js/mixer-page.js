@@ -10,7 +10,7 @@
  */
 import {
   newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, subtractZone, stateOf, subtracted, invert, clearSel,
-  setGain, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
+  setGain, setGate, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
   presetRects, presetName, DIRS,
   mergeHeat, heatValues, heatLayer, setLayer, inMap, TICK_HOPS, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
@@ -155,7 +155,8 @@ function gram(make = false) {
 let chordsDirty = true, chordsAt = 0, chordsShown = null, chordsOpen = false;
 try { chordsOpen = localStorage.getItem('chordbook.mixer.chords') === '1'; } catch { /* cerrado */ }
 // Qué se saca: los acordes o la tónica (la nota grave: la línea de bajo)
-let chMode = 'chords';
+let chMode = 'chords', bassSrc = 'chords';
+try { if (localStorage.getItem('chordbook.mixer.bsrc') === 'audio') bassSrc = 'audio'; } catch { /* de los acordes */ }
 try { if (localStorage.getItem('chordbook.mixer.chmode') === 'bass') chMode = 'bass'; } catch { /* acordes */ }
 function chordTick(t) {
   let at;
@@ -183,7 +184,7 @@ function chordsWait(res) {
 }
 // Lo corregido a mano (por canción, selección y modo): { ev, text, off }; ya no sigue a lo que se oye.
 const edited = new Map();
-const editKey = () => `${gramKey()}|${chMode}`;
+const editKey = () => `${gramKey()}|${chMode}${chMode === 'bass' ? `|${bassSrc}` : ''}`;
 /** Lo que vale ahora: lo corregido o lo sacado. */
 const currentEv = () => edited.get(editKey())?.ev || chordsShown?.ev || [];
 
@@ -215,12 +216,19 @@ function drawChords(force = false) {
   $('#mx-ch-btn').setAttribute('aria-pressed', String(chordsOpen));
   if (!chordsOpen) return;
   document.querySelectorAll('[data-chmode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.chmode === chMode)));
+  $('#mx-ch-src').hidden = chMode !== 'bass';
+  document.querySelectorAll('[data-bsrc]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.bsrc === bassSrc)));
   const now = Date.now(), bass = chMode === 'bass', off = songOff();
   if (force || (chordsDirty && now - chordsAt > 1000)) {
     chordsAt = now; chordsDirty = false;
     const g = gram();
     if (!g) chordsShown = null;
-    else if (bass) chordsShown = { ev: g.low.detect(), key: null, secs: g.low.secs() };
+    else if (bass && bassSrc === 'audio') chordsShown = { ev: g.low.detect(), key: null, secs: g.low.secs() };
+    else if (bass) {
+      // La raíz de cada acorde, en el registro del bajo (Mi1 … Re#2)
+      const r = g.chroma.detect();
+      chordsShown = { ev: r.segs.map((c) => [c.t0, Math.round((c.t1 - c.t0) * 100) / 100, 28 + mod12(c.root - 4)]), key: r.key, secs: g.chroma.secs() };
+    }
     else { const r = g.chroma.detect(); chordsShown = { ev: r.segs.map((c) => [c.t0, Math.round((c.t1 - c.t0) * 100) / 100, c.root, c.suffix]), key: r.key, secs: g.chroma.secs() }; }
     const any = chosen(mix).length + subtracted(mix).length > 0;
     $('#mx-ch-of').textContent = `${bass ? 'Bajo' : 'Acordes'} de ${any ? 'lo elegido' : 'toda la canción'}`;
@@ -267,6 +275,12 @@ $('#mx-ch-btn').addEventListener('click', () => {
 document.querySelectorAll('[data-chmode]').forEach((b) => b.addEventListener('click', () => {
   chMode = b.dataset.chmode;
   try { localStorage.setItem('chordbook.mixer.chmode', chMode); } catch { /* da igual */ }
+  stopSynth(); $('#mx-ch-err').textContent = '';
+  drawChords(true);
+}));
+document.querySelectorAll('[data-bsrc]').forEach((b) => b.addEventListener('click', () => {
+  bassSrc = b.dataset.bsrc;
+  try { localStorage.setItem('chordbook.mixer.bsrc', bassSrc); } catch { /* da igual */ }
   stopSynth(); $('#mx-ch-err').textContent = '';
   drawChords(true);
 }));
@@ -534,7 +548,7 @@ function renderZones() {
       x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(st === 1));
       x.querySelector('.mx-tag-n').setAttribute('aria-pressed', String(st === -1));
       x.classList.toggle('neg', st === -1);
-      g.textContent = dbText(z.gain); g.classList.toggle('on', !!z.gain);
+      g.textContent = dbText(z.gain) + (z.gate !== undefined ? ' ⊓' : ''); g.classList.toggle('on', !!z.gain || z.gate !== undefined);
       g.setAttribute('aria-label', `Volumen de «${z.name}»: ${dbText(z.gain)}`);
     });
     gainPop();
@@ -546,7 +560,7 @@ function renderZones() {
     : `<span class="mx-tag${shown(k) ? '' : ' hid'}${stateOf(mix, k) === -1 ? ' neg' : ''}" data-k="${k}"${shown(k) ? '' : ' title="En otra capa del mapa: no se ve en él (pasa el ratón para verla)"'} style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${stateOf(mix, k) === 1}" title="Pulsar: suena o no. Doble clic: cambiar el nombre">${esc(z.name)}</button>`
       + `<button type="button" class="mx-tag-n" aria-pressed="${stateOf(mix, k) === -1}" aria-label="Restar «${esc(z.name)}» de lo demás" title="Restar: lo de esta zona (en su capa) se quita de lo que suena">−</button>`
       + `<button type="button" class="mx-tag-l${z.layer ? ' on' : ''}" aria-haspopup="menu" aria-expanded="${layK === k}" aria-label="Qué coge «${esc(z.name)}»: ${LAYER_TXT[z.layer || 'dir']}" title="Qué parte del sonido coge">${LAYER_TXT[z.layer || 'dir']}</button>`
-      + `<button type="button" class="mx-tag-g${z.gain ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}" title="Volumen (o la rueda del ratón encima)">${dbText(z.gain)}</button>`
+      + `<button type="button" class="mx-tag-g${z.gain || z.gate !== undefined ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}${z.gate !== undefined ? `, puerta ${z.gate} dB` : ''}" title="Volumen y puerta (o la rueda del ratón encima, el volumen)">${dbText(z.gain)}${z.gate !== undefined ? ' ⊓' : ''}</button>`
       + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
       + `<button type="button" class="mx-tag-x" aria-label="Quitar la zona «${esc(z.name)}»" title="Quitar">×</button></span>`)).join('');
   const inp = $('#mx-name');
@@ -604,6 +618,9 @@ function gainPop() {
   pop.style.setProperty('--c', colorOf(gainK));
   $('#mx-gain-name').textContent = z.name;
   $('#mx-gain-v').textContent = dbText(z.gain);
+  const gr = $('#mx-gate-r'), gate = z.gate ?? null;
+  if (Number(gr.value) !== (gate ?? -81)) gr.value = gate ?? -81;
+  $('#mx-gate-v').textContent = gate === null ? 'no' : `${gate} dB`.replace('-', '−');
   const r = $('#mx-gain-r');
   if (Number(r.value) !== (z.gain || 0)) r.value = z.gain || 0;
   const cr = chip.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
@@ -619,6 +636,11 @@ $('#mx-gain-r').min = GMIN; $('#mx-gain-r').max = GMAX;
 $('#mx-gain-r').addEventListener('input', (e) => gainTo(gainK, Number(e.target.value)));
 $('#mx-gain-r').addEventListener('dblclick', () => gainTo(gainK, 0));
 $('#mx-gain-0').addEventListener('click', () => gainTo(gainK, 0));
+$('#mx-gate-r').addEventListener('input', (e) => {
+  const before = mix;
+  mix = setGate(mix, gainK, Number(e.target.value));
+  if (mix !== before) changed();
+});
 document.addEventListener('pointerdown', (e) => {
   if (gainK >= 0 && !e.target.closest('#mx-gain, .mx-tag-g')) { gainK = -1; gainPop(); }
 });

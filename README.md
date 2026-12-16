@@ -298,8 +298,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     sueltos, fuera). Son puntos de partida, no instrumentos perfectos: se renombran, se
     retocan o se quitan; al volver a proponer, las propuestas sin renombrar se cambian por las
     nuevas. **Acordes**: abre un panel que saca, de lo que suena (lo elegido, o toda la canción
-    sin nada elegido), los **acordes** o, en modo **Bajo (tónica)**, la nota grave de cada momento
-    (la línea de bajo: el motor apunta los graves con su octava, de Do1 a Mi4, y por cada décima
+    sin nada elegido), los **acordes** o, en modo **Bajo (tónica)**, la línea de bajo: **de los acordes**
+    (de entrada: la raíz de cada uno, entre Mi1 y Re♯2) o **de lo que suena** (la nota grave de cada momento: el motor apunta los graves con su octava, de Do1 a Mi4, y por cada décima
     de segundo manda la nota que más pesa sumando sus armónicos, suavizada; `js/tracks.js`). Sale
     como texto corregible, una línea por nota o acorde («0:01.5  La1  0.5»: minuto, nota con su
     octava o acorde, duración), en el tono en que se ve la canción; el bajo, también en
@@ -315,7 +315,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     esta ventana); si la app no dice por dónde va, sale igual con el tiempo que lleva sonando
     aquí (con un aviso, y sin poder guardarlo). **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
-    «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
+    «Batería»…). Cada zona tiene, en su botón de dB, el volumen y una **puerta**
+    (de −80 a −10 dB; a la izquierda del todo, sin puerta): donde cubre la zona, lo que no llega
+    a ese nivel se calla (con 6 dB de rodilla), para quitar el jaleo flojo; el botón lo marca
+    con ⊓. Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
     callar; las elegidas se suman (sin ninguna, suena todo). Con el **−** de su botón, en cambio,
     **resta**: lo suyo, en su capa, se quita de lo que suena (una zona de todo y otra de golpes
     encima que resta: eso sin la batería); si solo hay zonas que restan, se quitan de todo. Cada

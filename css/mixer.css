@@ -118,3 +118,5 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #
 .mx-ch-f button[hidden] { display: none; }
 .mx-ch-f button:disabled { opacity: 0.45; cursor: default; }
 .mx-ch-f input { flex: 1 1 120px; min-height: 32px; font: 13px system-ui, sans-serif; background: #12141b; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }
+.mx-seg[hidden] { display: none; }
+.mx-gain-h small { font-weight: 400; color: var(--muted); }

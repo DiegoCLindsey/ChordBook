@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   newMix, mixFrom, savedOf, parseSaved, engineParams, normRect, zoneAt, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
   mixerSupport, SOFT, FMIN, FMAX, MAXZONES, MAXRECTS, setGain, mergeZones, chosen, gainOf, GMIN, GMAX,
-  GRID_P, gridF, LINES_F, C1, noteOf, cellsRect, wrapRect, snapP, presetRects, presetName, subtractZone, stateOf,
+  GRID_P, gridF, LINES_F, C1, noteOf, cellsRect, wrapRect, snapP, presetRects, presetName, subtractZone, stateOf, setGate,
 } from '../js/mixer.js';
 import { Sep } from '../js/sep.js';
 
@@ -479,4 +479,23 @@ test('mezclador: qué zonas se ven con el mapa de cada capa', () => {
   assert.deepEqual(seen('amb'), ['amb', 'harm', 'all']);
   assert.deepEqual(seen('perc'), ['perc', 'all']);
   assert.deepEqual(seen('all'), ['dir', 'amb', 'perc', 'harm', 'all']);
+});
+
+test('puerta: dentro de la zona, lo que no llega al umbral se calla; se guarda y va al motor', () => {
+  let m = addZone(newMix(), [-1, 1, 30, 16000]);
+  m = setGate(m, 0, -40.4);
+  assert.equal(m.zones[0].gate, -40);
+  assert.equal(engineParams(m).zones[0].gate, -40);
+  assert.equal(parseSaved(savedOf(m)).zones[0].gate, -40);
+  assert.equal(setGate(m, 0, -200).zones[0].gate, undefined, 'por debajo del mínimo: sin puerta');
+  assert.equal(engineParams(subtractZone(m, 0)).zones[0].gate, undefined, 'la que resta no lleva puerta');
+  // En el motor: un tono fuerte (−14 dB) pasa, uno flojo (−54 dB) en otra frecuencia se calla
+  const n = 128 * 300, from = 12000;
+  const x = Float32Array.from({ length: n }, (_, i) => 0.2 * Math.sin(2 * Math.PI * 440 * i / SR) + 0.002 * Math.sin(2 * Math.PI * 1500 * i / SR));
+  const lvl = (o, f) => { let a = 0, b = 0; for (let i = from; i < o.length; i++) { a += o[i] * Math.sin(2 * Math.PI * f * i / SR); b += o[i] * Math.cos(2 * Math.PI * f * i / SR); } return Math.hypot(a, b) / (o.length - from) * 2; };
+  const run = (gate) => { const s = new Sep(SR); s.set({ zones: [{ rects: [[-1, 1, 30, 16000]], g: 1, layer: 'all', ...(gate !== undefined ? { gate } : {}) }] }); return render(s, x, x)[0]; };
+  const open = run(), shut = run(-40);
+  assert.ok(lvl(shut, 440) > 0.9 * lvl(open, 440), `el fuerte pasa (${lvl(shut, 440).toFixed(3)} de ${lvl(open, 440).toFixed(3)})`);
+  assert.ok(lvl(shut, 1500) < 0.1 * lvl(open, 1500), `el flojo se calla (${lvl(shut, 1500).toFixed(5)} de ${lvl(open, 1500).toFixed(5)})`);
+  assert.ok(lvl(run(-70), 1500) > 0.9 * lvl(open, 1500), 'con el umbral más bajo que él, pasa');
 });
