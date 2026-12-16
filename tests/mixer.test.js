@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newMix, mixFrom, savedOf, parseSaved, engineParams, normRect, addF, addP, removeF, removeP, moveF, moveP, canAddF, canAddP,
-  setCuts, snapLines, zoneAt, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
-  mixerSupport, FSEP, PSEP, SOFT, FMIN, FMAX, MAXZONES, MAXRECTS, setGain, mergeZones, chosen, gainOf, GMIN, GMAX,
+  newMix, mixFrom, savedOf, parseSaved, engineParams, normRect, zoneAt, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
+  mixerSupport, SOFT, FMIN, FMAX, MAXZONES, MAXRECTS, setGain, mergeZones, chosen, gainOf, GMIN, GMAX,
+  GRID_P, gridF, LINES_F, C1, noteOf, cellsRect, wrapRect, snapP, presetRects, presetName,
 } from '../js/mixer.js';
 import { Sep } from '../js/sep.js';
 
@@ -18,7 +18,8 @@ test('de entrada: sin zonas, suena todo; no hace falta guardarlo', () => {
 });
 
 test('rectángulos: ordenados, dentro del plano, redondeados; los muy pequeños no valen', () => {
-  assert.deepEqual(normRect([0.333, -0.5, 5000.4, 179.6]), [-0.5, 0.33, 180, 5000]);
+  assert.deepEqual(normRect([0.3333, -0.5, 5000.4, 179.6]), [-0.5, 0.333, 180, 5000]);
+  assert.deepEqual(normRect([0.125, 0.375, 100, 1000]), [0.125, 0.375, 100, 1000]);
   assert.deepEqual(normRect([-3, 2, 1, 99999]), [-1, 1, FMIN, FMAX]);
   assert.equal(normRect([0, 0.01, 100, 1000]), null);
   assert.equal(normRect([0, 0.5, 1000, 1050]), null);
@@ -107,28 +108,54 @@ test('juntar zonas: la primera se queda con los recuadros de todas, elegida', ()
   assert.equal(mergeZones(big, [0, 1, 2]).zones[0].rects.length, MAXRECTS);
 });
 
-test('la rejilla es solo de ayuda: sus cortes no tocan las zonas', () => {
-  const m = addZone(newMix(), VOZ, 'Voz');
-  const n = addP(addF(m, 1200), 0.6);
-  assert.deepEqual(n.fc, [180, 1200, 5000]);
-  assert.deepEqual(n.pc, [-0.3, 0.3, 0.6]);
-  assert.deepEqual(n.zones, m.zones);
-  assert.deepEqual(snapLines(n), { p: [-1, -0.3, 0.3, 0.6, 1], f: [FMIN, 180, 1200, 5000, FMAX] });
-  assert.deepEqual(removeF(removeP(n, 2), 1), m);
-  assert.deepEqual(setCuts(m, [100], [0]).zones, m.zones);
+test('cuadrícula: 16 columnas y una línea cada 3 semitonos, más gruesa en cada Do', () => {
+  assert.equal(GRID_P.length, 17);
+  assert.equal(GRID_P[2], -0.75);
+  const g = gridF(true);
+  assert.equal(g[0].f, FMIN);
+  assert.equal(g.at(-1).f, FMAX);
+  assert.equal(g[1].name, 'Mi♭1', 'el Do1 está pegado al borde de abajo: no hay casilla tan fina');
+  const do4 = g.find((l) => l.name === 'Do4');
+  assert.ok(do4.oct && Math.abs(do4.f - 261.63) < 0.01);
+  assert.equal(g.find((l) => Math.abs(l.f - 440) < 0.01).name, 'La4');
+  assert.equal(gridF()[g.indexOf(do4)].name, 'C4');
+  assert.ok(g.every((l, i) => !i || l.f / g[i - 1].f > 1.12), 'ninguna casilla demasiado fina');
+  assert.equal(LINES_F.length, g.length);
+  assert.equal(noteOf(262, true), 'Do4');
+  assert.equal(noteOf(FMAX), '');
+  assert.equal(C1 * 2 ** 4, g.find((l) => l.name === 'Do5').f);
 });
 
-test('los cortes no se juntan ni se salen', () => {
-  const m = newMix();
-  assert.equal(canAddF(m, 190), false);
-  assert.equal(canAddF(m, 180 * FSEP + 1), true);
-  assert.equal(canAddF(m, 20), false);
-  assert.equal(canAddP(m, 0.35), false);
-  assert.equal(canAddP(m, 0.95), false);
-  assert.equal(addF(m, 190), m);
-  assert.equal(moveF(m, 0, 10000).fc[0], 5000 / FSEP);
-  assert.equal(moveF(m, 0, 1).fc[0], 40);
-  assert.equal(moveP(m, 1, -1).pc[1], -0.3 + PSEP);
+test('cuadrícula: lo que se dibuja cubre las casillas tocadas (una como poco)', () => {
+  const [p0, p1, f0, f1] = cellsRect(0.2, 300, -0.1, 1000);
+  assert.deepEqual([p0, p1], [-0.125, 0.25]);
+  assert.ok(f0 <= 300 && f0 > 300 / 1.2 && f1 >= 1000 && f1 < 1000 * 1.2, `${f0}–${f1}`);
+  // Un clic: una casilla
+  const one = cellsRect(0.01, 440, 0.01, 440);
+  assert.deepEqual(one.slice(0, 2), [0, 0.125]);
+  assert.ok(Math.abs(one[2] - 440) < 0.01 && Math.abs(one[3] / 440 - 2 ** 0.25) < 1e-6, 'del La4 al Do5');
+  // Por fuera, por detrás (radar): se parte en dos
+  const back = cellsRect(0.9, 100, 1.2, 200);
+  assert.deepEqual(back.slice(0, 2), [0.875, 1.25]);
+  assert.deepEqual(wrapRect(back).map((r) => r.slice(0, 2)), [[0.875, 1], [-1, -0.75]]);
+  assert.deepEqual(wrapRect([-2, 0.5, 1, 2]), [[-1, 1, 1, 2]]);
+  assert.equal(snapP(0.3), 0.25);
+  assert.equal(snapP(1.1), 1.125);
+});
+
+test('presets: un rumbo y las bandas elegidas', () => {
+  const do4 = 262, do8 = 4186;
+  assert.deepEqual(presetRects('N'), [[-0.125, 0.125, FMIN, FMAX]]);
+  assert.deepEqual(presetRects('NE', [false, true, false]), [[0.125, 0.375, do4, do8]]);
+  assert.deepEqual(presetRects('O', [true, false, true]), [[-0.625, -0.375, FMIN, do4], [-0.625, -0.375, do8, FMAX]]);
+  assert.deepEqual(presetRects('S', [true, true, false]), [[0.875, 1, FMIN, do8], [-1, -0.875, FMIN, do8]], 'el sur, a los dos lados');
+  assert.deepEqual(presetRects(null, [false, false, true]), [[-1, 1, do8, FMAX]]);
+  assert.deepEqual(presetRects('N', [false, false, false]), []);
+  assert.deepEqual(presetRects('X'), []);
+  assert.equal(presetName('NE'), 'NE');
+  assert.equal(presetName('NE', [false, true, false]), 'NE · medios');
+  assert.equal(presetName(null, [true, false, true]), 'Bajos y altos');
+  assert.equal(presetName(null), 'Todo');
 });
 
 test('lo guardado se valida y vuelve igual', () => {
@@ -136,7 +163,7 @@ test('lo guardado se valida y vuelve igual', () => {
   assert.equal(parseSaved({ fc: [5000, 180], pc: [-0.3, 0.3] }), null);
   assert.deepEqual(parseSaved({ fc: [180], pc: [], zones: [{ name: ' A ', rects: [[0.5, -0.5, 100, 1000], [0, 0.01, 1, 2], 'x'] }, { name: '', rects: [VOZ] }, { name: 'B', rects: [] }] }),
     { fc: [180], pc: [], zones: [{ name: 'A', rects: [[-0.5, 0.5, 100, 1000]] }] });
-  const m = toggleZone(addRect(addZone(addF(newMix(), 1200), VOZ, 'Voz'), 0, BAJO), 0);
+  const m = toggleZone(addRect(addZone(newMix(), VOZ, 'Voz'), 0, BAJO), 0);
   const back = mixFrom(JSON.parse(JSON.stringify(savedOf(m))));
   assert.deepEqual(back, m);
   assert.deepEqual(mixFrom(savedOf(invert(toggleZone(m, 0)))), m, 'lo elegido y el invertir no se guardan');
@@ -225,7 +252,7 @@ test('motor: cada cosa suena en su zona (posición y frecuencia)', () => {
 });
 
 // ---------- Mapa de calor ----------
-import { HEAT_F, HEAT_P, HEAT_V, packHeat, mergeHeat, heatValues, parseHeat, proposeCuts } from '../js/mixer.js';
+import { HEAT_F, HEAT_P, HEAT_V, packHeat, mergeHeat, heatValues, parseHeat } from '../js/mixer.js';
 
 const rowOf = (hz) => Math.floor(Math.log(hz / 30) / Math.log(16000 / 30) * HEAT_F);
 const colOf = (pan) => Math.min(HEAT_P - 1, Math.floor((pan + 1) / 2 * HEAT_P));
@@ -240,7 +267,7 @@ test('mapa de calor: se guarda en poco, se lee igual y se va juntando por segund
   const a = packHeat(fakeHeat([[0, 100, 1000, 1]]), 30);
   assert.equal(a.v, HEAT_V);
   assert.equal(a.secs, 30);
-  assert.ok(a.data.length < 4200); // unos 4 KB (va solo en el navegador)
+  assert.ok(a.data.length < 16500); // unos 16 KB (va solo en el navegador)
   assert.deepEqual(parseHeat(JSON.parse(JSON.stringify(a))), a);
   assert.equal(parseHeat({ ...a, v: HEAT_V + 1 }), null, 'otra versión del cálculo: se rehace');
   assert.equal(parseHeat({ ...a, data: 'AAAA' }), null);
@@ -254,6 +281,20 @@ test('mapa de calor: se guarda en poco, se lee igual y se va juntando por segund
   assert.ok(Math.abs(right - 0.25) < 0.03, `la parte nueva pesa ${right}`);
   assert.equal(mergeHeat(a, null, 0), a);
   assert.equal(mergeHeat(null, null, 0), null);
+});
+
+test('mapa de calor de la versión 2 (64 × 48): se pasa a la rejilla de ahora, en su sitio', () => {
+  const q = new Uint8Array(64 * 48);
+  q[40 * 48 + 10] = 255; // fila 40 de 64, columna 10 de 48
+  const h = parseHeat({ v: 2, secs: 15, data: Buffer.from(q).toString('base64') });
+  assert.equal(h.v, HEAT_V);
+  assert.equal(h.secs, 15);
+  const vals = heatValues(h);
+  let best = 0;
+  vals.forEach((v, i) => { if (v > vals[best]) best = i; });
+  const f = Math.floor(best / HEAT_P), p = best % HEAT_P;
+  assert.ok(Math.abs((f + 0.5) / HEAT_F - 40.5 / 64) < 0.02 && Math.abs((p + 0.5) / HEAT_P - 10.5 / 48) < 0.02, `en su sitio: fila ${f}, columna ${p}`);
+  assert.equal(parseHeat({ v: 2, secs: 15, data: 'AAAA' }), null);
 });
 
 test('mapa de calor de la versión 1 (40 × 32): se pasa a la rejilla de ahora, en su sitio', () => {
@@ -272,25 +313,13 @@ test('mapa de calor de la versión 1 (40 × 32): se pasa a la rejilla de ahora, 
   assert.equal(parseHeat({ v: 1, secs: 20, data: 'AAAA' }), null);
 });
 
-test('proponer cortes: una columna por grupo a lo ancho y franjas donde cambia el reparto', () => {
-  // Guitarra a la izquierda (150 Hz-5 kHz), voz y bajo en el centro, platos a la derecha (arriba)
-  const heat = packHeat(fakeHeat([[-0.8, 150, 5000, 1], [0, 40, 5000, 2], [0.75, 150, 12000, 0.6]]), 60);
-  const { fc, pc } = proposeCuts(heat);
-  assert.equal(pc.length, 2, `dos cortes de posición: ${pc}`);
-  assert.ok(pc[0] > -0.8 && pc[0] < 0 && pc[1] > 0 && pc[1] < 0.75, `entre los grupos: ${pc}`);
-  assert.ok(fc.some((f) => f > 90 && f < 220), `un corte donde empiezan los lados (~150 Hz): ${fc}`);
-  // Todo en el centro: centro y lados de siempre
-  assert.deepEqual(proposeCuts(packHeat(fakeHeat([[0, 40, 8000, 1]]), 10)).pc, [-0.3, 0.3]);
-  assert.equal(proposeCuts(null), null);
-});
-
 test('el motor apunta en el mapa dónde suena cada cosa', () => {
   const n = 128 * 300, sep = new Sep(SR);
   const g = tone(600, n), z = new Float32Array(n);
   render(sep, g, z); // a la izquierda
   const left = sep.heat.reduce((t, v, i) => t + (i % HEAT_P === 0 ? v : 0), 0), all = sep.heat.reduce((t, v) => t + v, 0);
   assert.ok(left / all > 0.95, 'a la izquierda');
-  assert.ok(sep.heat.reduce((t, v, i) => t + (Math.floor(i / HEAT_P) === rowOf(600) ? v : 0), 0) / all > 0.6, 'en su franja');
+  assert.ok(sep.heat.reduce((t, v, i) => t + (Math.abs(Math.floor(i / HEAT_P) - rowOf(600)) <= 2 ? v : 0), 0) / all > 0.8, 'en su franja (±1/7 de octava: lo que da la FFT)');
   assert.ok(sep.heatFrames > 0);
   sep.heatReset();
   render(sep, tone(1000, n), tone(1000, n)); // en el centro

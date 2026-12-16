@@ -23,9 +23,9 @@
  * Se guarda solo en el navegador (lo guarda la app aparte, por enlace de audio; no va con la
  * canción a la nube): solo se hace en el ordenador y no hace falta en ningún otro sitio.
  */
-export const HEAT_F = 64, HEAT_P = 48, HEAT_V = 2;
-/** La rejilla de la versión 1 (40 × 32): se pasa a la de ahora al leerla. */
-const HEAT1_F = 40, HEAT1_P = 32;
+export const HEAT_F = 128, HEAT_P = 96, HEAT_V = 3;
+/** Las rejillas de antes (versión → [franjas, posiciones]): se pasan a la de ahora al leerlas. */
+const HEAT_OLD = { 1: [40, 32], 2: [64, 48] };
 /**
  * Versión de lo que se cuentan la app y la ventana (y del formato de song.mix). Si no coinciden,
  * la ventana más vieja se recarga (o avisa, si la vieja es la app) y no se guarda nada entre medias:
@@ -34,7 +34,7 @@ const HEAT1_F = 40, HEAT1_P = 32;
 export const MIX_V = 4;
 export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 16, NAMELEN = 40;
 export const GMIN = -18, GMAX = 12; // volumen de cada zona, en dB
-export const FSEP = 2 ** (1 / 3); // dos cortes de frecuencia, a 1/3 de octava como poco
+export const FSEP = 2 ** (1 / 3); // la rejilla de antes (fc, pc), que se sigue leyendo: dos cortes de frecuencia, a 1/3 de octava como poco
 export const PSEP = 0.12; // y dos de posición, a esto
 export const FLIM = [40, 14000], PLIM = 0.92;
 export const RMIN_P = 0.04, RMIN_F = 2 ** (1 / 6); // tamaño mínimo de un rectángulo
@@ -53,7 +53,7 @@ export function normRect(r) {
   const p0 = Math.max(-1, Math.min(r[0], r[1])), p1 = Math.min(1, Math.max(r[0], r[1]));
   const f0 = Math.max(FMIN, Math.min(r[2], r[3])), f1 = Math.min(FMAX, Math.max(r[2], r[3]));
   if (p1 - p0 < RMIN_P - 1e-9 || f1 / f0 < RMIN_F - 1e-9) return null;
-  return [Math.round(p0 * 100) / 100, Math.round(p1 * 100) / 100, Math.round(f0), Math.round(f1)];
+  return [Math.round(p0 * 1000) / 1000, Math.round(p1 * 1000) / 1000, Math.round(f0), Math.round(f1)];
 }
 
 /** Lo guardado, validado: { fc, pc, zones, heat? }, o null si no vale. Lee también las etiquetas de casillas de antes. */
@@ -97,14 +97,15 @@ const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
 
 /**
  * El mapa guardado, si es de esta versión y está bien; si no, null (se rehace al escuchar). Los de
- * la versión 1 (rejilla más gruesa) se pasan a la de ahora.
+ * las versiones 1 y 2 (rejillas más gruesas) se pasan a la de ahora.
  */
 export function parseHeat(h) {
-  if (!h || (h.v !== HEAT_V && h.v !== 1) || !(Number(h.secs) > 0) || typeof h.data !== 'string') return null;
+  if (!h || (h.v !== HEAT_V && !HEAT_OLD[h.v]) || !(Number(h.secs) > 0) || typeof h.data !== 'string') return null;
   let q;
   try { q = unb64(h.data); } catch { return null; }
   const secs = Math.round(Number(h.secs));
-  if (h.v === 1) return q.length === HEAT1_F * HEAT1_P ? packHeat(resample(Float64Array.from(q, (b) => (b / 255) ** 2), HEAT1_F, HEAT1_P), secs) : null;
+  const old = HEAT_OLD[h.v];
+  if (old) return q.length === old[0] * old[1] ? packHeat(resample(Float64Array.from(q, (b) => (b / 255) ** 2), old[0], old[1]), secs) : null;
   if (q.length !== HEAT_F * HEAT_P) return null;
   return { v: HEAT_V, secs, data: h.data };
 }
@@ -149,69 +150,6 @@ export function mergeHeat(saved, raw, secs) {
   return packHeat(out, a + secs);
 }
 
-/**
- * Cortes que se ajustan al mapa: { fc, pc }, o null si no hay mapa.
- * Posición: los grupos de sonido a lo ancho (picos del reparto, contando todas las franjas por
- * igual, que el bajo no lo tape todo); cortes en los valles entre ellos. Frecuencia: donde más
- * cambia el reparto entre esas columnas al subir (p. ej., donde los lados empiezan a sonar).
- */
-export function proposeCuts(heat) {
-  const h = heatValues(heat);
-  if (!h) return null;
-  const F = HEAT_F, P = HEAT_P;
-  const rowSum = Array.from({ length: F }, (_, f) => { let t = 0; for (let p = 0; p < P; p++) t += h[f * P + p]; return t; });
-  const share = (f, p) => (rowSum[f] > 0 ? h[f * P + p] / rowSum[f] : 0);
-  const live = rowSum.map((t) => (t > 1e-4 ? 1 : 0)); // franjas con algo de sonido
-  // Reparto a lo ancho
-  const prof = Array.from({ length: P }, (_, p) => rowSum.reduce((t, _r, f) => t + share(f, p) * live[f], 0));
-  const sm = prof.map((v, p) => (prof[p - 1] ?? v) + 2 * v + (prof[p + 1] ?? v));
-  const top = Math.max(...sm);
-  let peaks = sm.flatMap((v, p) => (v >= 0.2 * top && v >= (sm[p - 1] ?? -1) && v > (sm[p + 1] ?? -1) ? [p] : []));
-  // Dos picos sin un valle claro entre ellos (lo de en medio, por encima del 60 % del menor) son un solo grupo: el más alto.
-  for (let merged = true; merged && peaks.length > 1;) {
-    merged = false;
-    for (let k = 1; k < peaks.length; k++) {
-      const a = peaks[k - 1], b = peaks[k], low = Math.min(...sm.slice(a, b + 1));
-      if (low > 0.6 * Math.min(sm[a], sm[b])) { peaks.splice(sm[a] >= sm[b] ? k : k - 1, 1); merged = true; break; }
-    }
-  }
-  peaks = peaks.sort((a, b) => sm[b] - sm[a]).slice(0, MAXCUTS - 1).sort((a, b) => a - b);
-  const edge = (i) => (i / P) * 2 - 1; // posición del borde izquierdo de la columna i
-  let pc = [];
-  for (let k = 1; k < peaks.length; k++) {
-    // En medio del valle: lo que queda cerca del fondo (no el punto más bajo, que en un valle ancho cae a un lado).
-    const a = peaks[k - 1], b = peaks[k];
-    let lo = a + 1;
-    for (let p = lo; p < b; p++) if (sm[p] < sm[lo]) lo = p;
-    const floor = sm[lo] + 0.25 * (Math.min(sm[a], sm[b]) - sm[lo]);
-    let l = lo, r = lo;
-    while (l - 1 > a && sm[l - 1] <= floor) l--;
-    while (r + 1 < b && sm[r + 1] <= floor) r++;
-    const cut = Math.max(-PLIM, Math.min(PLIM, edge((l + r) / 2 + 0.5)));
-    if (!pc.length || cut - pc[pc.length - 1] >= PSEP) pc.push(Math.round(cut * 100) / 100);
-  }
-  if (!pc.length) pc = [-0.3, 0.3]; // todo en un sitio: al menos centro y lados
-  // Columnas de esos cortes, en el mapa
-  const colOf = (p) => { const x = edge(p + 0.5); let c = 0; while (c < pc.length && x > pc[c]) c++; return c; };
-  const C = pc.length + 1;
-  const vec = Array.from({ length: F }, (_, f) => { const v = new Array(C).fill(0); for (let p = 0; p < P; p++) v[colOf(p)] += share(f, p); return v; });
-  // Cambio del reparto entre lo de abajo y lo de arriba de cada franja (con un poco de margen)
-  const W = 3, rowHz = (f) => FMIN * (FMAX / FMIN) ** (f / F);
-  const avg = (a, b) => { const v = new Array(C).fill(0); let n = 0; for (let f = Math.max(0, a); f < Math.min(F, b); f++) if (live[f]) { n++; for (let c = 0; c < C; c++) v[c] += vec[f][c]; } return n ? v.map((x) => x / n) : null; };
-  const score = Array.from({ length: F }, (_, f) => {
-    const lo = avg(f - W, f), hi = avg(f, f + W);
-    return lo && hi ? lo.reduce((t, x, c) => t + Math.abs(x - hi[c]), 0) : 0;
-  });
-  const cand = score.flatMap((v, f) => (v >= 0.35 && v >= (score[f - 1] ?? 0) && v >= (score[f + 1] ?? 0) ? [f] : [])).sort((a, b) => score[b] - score[a]);
-  const fc = [];
-  for (const f of cand) {
-    const hz = Math.round(rowHz(f));
-    if (fc.length < 3 && hz > FLIM[0] && hz < FLIM[1] && fc.every((x) => Math.max(x, hz) / Math.min(x, hz) >= 2)) fc.push(hz);
-  }
-  fc.sort((a, b) => a - b);
-  return { fc: fc.length ? fc : [180, 5000], pc };
-}
-
 /** Mezcla a partir de lo guardado (o la de entrada), sin nada elegido. */
 export function mixFrom(saved) {
   const g = parseSaved(saved);
@@ -235,30 +173,92 @@ export function engineParams(m, soft = false) {
   return { zones, inv: !!m.inv && zones.length > 0, floor: soft ? SOFT : 0 };
 }
 
-// ---------- Rejilla de ayuda ----------
-export const canAddF = (m, f) => m.fc.length < MAXCUTS && f > FLIM[0] && f < FLIM[1] && m.fc.every((x) => Math.max(f, x) / Math.min(f, x) >= FSEP);
-export const canAddP = (m, p) => m.pc.length < MAXCUTS && Math.abs(p) < PLIM && m.pc.every((x) => Math.abs(p - x) >= PSEP);
-export const addF = (m, f) => (canAddF(m, f) ? { ...m, fc: [...m.fc, Math.round(f)].sort((a, b) => a - b) } : m);
-export const addP = (m, p) => (canAddP(m, p) ? { ...m, pc: [...m.pc, Math.round(p * 100) / 100].sort((a, b) => a - b) } : m);
-export const removeF = (m, i) => ({ ...m, fc: m.fc.filter((_, j) => j !== i) });
-export const removeP = (m, i) => ({ ...m, pc: m.pc.filter((_, j) => j !== i) });
-export const setCuts = (m, fc, pc) => ({ ...m, fc, pc });
+// ---------- Cuadrícula ----------
+// Los recuadros se ciñen a una cuadrícula fija. A lo ancho, 16 columnas (de 0,125): de dos en dos,
+// los rumbos de una brújula con el centro al norte (en el radar, la posición es el ángulo y los
+// extremos se juntan detrás, al sur). Hacia arriba, las notas: una línea cada 3 semitonos desde el
+// Do1 (Do, Mi♭, Fa♯, La), más gruesa en cada Do. Lo de antes (fc, pc) sigue en los datos, sin usar.
+export const STEP_P = 0.125;
+export const GRID_P = Array.from({ length: 17 }, (_, i) => -1 + i * STEP_P);
+export const C1 = 440 * 2 ** (-45 / 12); // 32,7 Hz
+const NOTE_LA = ['Do', 'Mi♭', 'Fa♯', 'La'], NOTE_EN = ['C', 'E♭', 'F♯', 'A'];
+/** Las líneas de frecuencia: { f, oct (es un Do), name }; entre los bordes del plano (sin la del Do1, que está pegada al borde de abajo). */
+export function gridF(latin = false) {
+  const out = [{ f: FMIN, oct: false, name: '' }];
+  for (let k = 0; ; k++) {
+    const f = C1 * 2 ** (k / 4);
+    if (f >= FMAX / RMIN_F) break;
+    if (f / FMIN < RMIN_F) continue;
+    const oct = k % 4 === 0, n = 1 + Math.floor(k / 4);
+    out.push({ f, oct, name: `${(latin ? NOTE_LA : NOTE_EN)[k % 4]}${n}` });
+  }
+  out.push({ f: FMAX, oct: false, name: '' });
+  return out;
+}
+/** Frecuencias de las líneas (de abajo arriba). */
+export const LINES_F = gridF().map((l) => l.f);
+/** Nombre de la nota de una frecuencia de la cuadrícula ('' en los bordes). */
+export const noteOf = (f, latin = false) => gridF(latin).find((l) => Math.abs(Math.log(l.f / f)) < 0.01)?.name || '';
+/** Índice de la línea de frecuencia más cerca (en escala logarítmica). */
+export function nearF(f) {
+  let best = 0;
+  LINES_F.forEach((l, i) => { if (Math.abs(Math.log(l / f)) < Math.abs(Math.log(LINES_F[best] / f))) best = i; });
+  return best;
+}
+/** Índices de la línea de debajo y la de encima de una frecuencia (iguales si cae justo en una). */
+export function cellF(f) {
+  const i = nearF(f);
+  if (Math.abs(Math.log(LINES_F[i] / f)) < 0.004) return [i, i];
+  return LINES_F[i] < f ? [i, Math.min(i + 1, LINES_F.length - 1)] : [Math.max(0, i - 1), i];
+}
+/** Posición pegada a la columna (la cuadrícula se repite fuera de −1…1: en el radar se da la vuelta). */
+export const snapP = (p) => Math.round(p / STEP_P) * STEP_P;
+/**
+ * El recuadro que cubre las casillas de dos puntos (de cuadrícula en cuadrícula, una casilla como
+ * poco): [p0, p1, f0, f1]. La posición puede salirse de −1…1 (en el radar, por detrás): ver wrapRect.
+ */
+export function cellsRect(pa, fa, pb, fb) {
+  const lo = Math.min(pa, pb), hi = Math.max(pa, pb);
+  let p0 = Math.floor(lo / STEP_P + 1e-9) * STEP_P, p1 = Math.ceil(hi / STEP_P - 1e-9) * STEP_P;
+  if (p1 - p0 < STEP_P - 1e-9) p1 = p0 + STEP_P;
+  const [ia] = cellF(Math.min(fa, fb)), [, jb] = cellF(Math.max(fa, fb));
+  let i0 = ia, i1 = jb;
+  if (i1 <= i0) { if (i0 < LINES_F.length - 1) i1 = i0 + 1; else i0 = i1 - 1; }
+  return [p0, p1, LINES_F[i0], LINES_F[i1]];
+}
+/** Un sector que da la vuelta por detrás (posición fuera de −1…1): en dos recuadros, uno a cada lado. */
+export function wrapRect([p0, p1, f0, f1]) {
+  if (p1 - p0 >= 2 - 1e-9) return [[-1, 1, f0, f1]];
+  if (p0 < -1) return [[p0 + 2, 1, f0, f1], [-1, p1, f0, f1]].filter(([a, b]) => b - a > 0.02);
+  if (p1 > 1) return [[p0, 1, f0, f1], [-1, p1 - 2, f0, f1]].filter(([a, b]) => b - a > 0.02);
+  return [[p0, p1, f0, f1]];
+}
 
-/** Mueve un corte sin pasar de sus vecinos. */
-export function moveF(m, i, f) {
-  const lo = i ? m.fc[i - 1] * FSEP : FLIM[0], hi = i < m.fc.length - 1 ? m.fc[i + 1] / FSEP : FLIM[1];
-  const fc = [...m.fc];
-  fc[i] = Math.min(hi, Math.max(lo, f));
-  return { ...m, fc };
+// ---------- Presets: rumbos y bandas ----------
+/** Rumbos de la brújula: centro de cada uno (el norte, el centro; el este, la derecha; el sur, los extremos). */
+export const DIRS = { N: 0, NE: 0.25, E: 0.5, SE: 0.75, S: 1, SO: -0.75, O: -0.5, NO: -0.25 };
+/** Bandas: graves hasta el Do4, medios hasta el Do8, agudos hasta arriba. */
+export const BANDS = [['bajos', FMIN, C1 * 8], ['medios', C1 * 8, C1 * 128], ['altos', C1 * 128, FMAX]];
+/**
+ * Los recuadros de un rumbo (o de toda la vuelta, con null) en las bandas elegidas ([bajos, medios,
+ * altos]): las bandas seguidas van en un recuadro; el sur, partido a los dos lados.
+ */
+export function presetRects(dir, bands = [true, true, true]) {
+  const ps = dir == null ? [[-1, 1]] : dir in DIRS ? wrapRect([DIRS[dir] - STEP_P, DIRS[dir] + STEP_P, 0, 0]).map(([a, b]) => [a, b]) : [];
+  const fs = [];
+  BANDS.forEach(([, lo, hi], i) => {
+    if (!bands[i]) return;
+    if (fs.length && bands[i - 1]) fs[fs.length - 1][1] = hi; else fs.push([lo, hi]);
+  });
+  return ps.flatMap(([a, b]) => fs.map(([lo, hi]) => normRect([a, b, lo, hi]))).filter(Boolean);
 }
-export function moveP(m, i, p) {
-  const lo = i ? m.pc[i - 1] + PSEP : -PLIM, hi = i < m.pc.length - 1 ? m.pc[i + 1] - PSEP : PLIM;
-  const pc = [...m.pc];
-  pc[i] = Math.min(hi, Math.max(lo, p));
-  return { ...m, pc };
+/** Nombre de un preset: «NE», «NE · medios», «Bajos y altos», «Todo». */
+export function presetName(dir, bands = [true, true, true]) {
+  const names = BANDS.flatMap(([n], i) => (bands[i] ? [n] : []));
+  const b = names.length === BANDS.length ? '' : names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names[0] || '';
+  if (dir == null) return b ? b[0].toUpperCase() + b.slice(1) : 'Todo';
+  return b ? `${dir} · ${b}` : dir;
 }
-/** Líneas a las que se pegan los bordes: los cortes y los bordes del plano. */
-export const snapLines = (m) => ({ p: [-1, ...m.pc, 1], f: [FMIN, ...m.fc, FMAX] });
 
 // ---------- Zonas ----------
 /** Zona y rectángulo bajo un punto (la última dibujada, encima): { k, j } o null. */

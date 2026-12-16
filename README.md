@@ -258,14 +258,29 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     arranca sola: el navegador pide un toque.
   - **Mezclador** (el icono de deslizadores en el pie del reproductor; Chrome o Edge en el ordenador): oír solo la voz,
     solo el bajo, quitar la voz, un lado… sin IA. Abre una ventana aparte (`mixer.html`) con
-    un plano: en horizontal, de dónde viene el sonido (izquierda, centro, derecha); en
-    vertical, la frecuencia (de 30 Hz a 16 kHz). **Zonas**: se recuadran arrastrando en un
+    un mapa del sonido en una **cuadrícula fija**: de dónde viene (la posición estéreo) y su
+    frecuencia (de 30 Hz a 16 kHz, en escala logarítmica). La posición va como una brújula: el
+    centro al norte, la izquierda al oeste, la derecha al este y los extremos al sur, en 16
+    columnas (dos por rumbo; más marcados los bordes de cada rumbo). La frecuencia va por notas:
+    una línea cada 3 semitonos (Do, Mi♭, Fa♯, La), más gruesa y con su nombre en cada Do
+    (cambio de octava), en la notación de la app (Do Re Mi o C D E). Dos vistas (se recuerda en
+    el navegador): **Radar**, de entrada, con la posición como ángulo (los extremos se juntan
+    detrás) y la frecuencia como distancia (graves en el centro, agudos fuera), donde cada
+    recuadro es un sector; y **Plano**, con la posición a lo ancho y la frecuencia hacia
+    arriba. Arriba a la izquierda se ve qué hay debajo del ratón (rumbo, notas y Hz) o lo que
+    se está marcando. **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
     callar; las elegidas se suman (sin ninguna, suena todo). Un recuadro se mueve
     arrastrándolo, se estira por sus bordes y esquinas y se quita sacándolo del plano (o con el
-    botón derecho); los bordes se pegan a la rejilla de ayuda y a los de los otros recuadros
-    (con Alt, no). Una zona puede tener varios recuadros (el + de su botón: el siguiente que se
+    botón derecho); todo va de casilla en casilla (una como poco). En el radar, lo que se
+    marca dando la vuelta por detrás se parte en dos recuadros de la misma zona. **Rumbos**:
+    la rosa de botones (NO N NE / O Todo E / SO S SE) marca de una vez un rumbo (o toda la
+    vuelta) en las bandas encendidas (**Altos**, del Do8 arriba; **Medios**, del Do4 al Do8;
+    **Bajos**, hasta el Do4; siempre alguna): una zona elegida con su nombre («NE», «N ·
+    medios», «S · bajos y medios»…); el sur, a los dos lados. Si ya está, se oye o deja de
+    oírse; con el + de una zona pulsado, va a esa zona; al pasar por encima, se ve dónde cae.
+    Una zona puede tener varios recuadros (el + de su botón: el siguiente que se
     dibuje va a ella, p. ej. las dos guitarras abiertas a los lados); doble clic cambia el
     nombre y × la quita. **Volumen de cada zona** (de −18 a +12 dB, se guarda): el botón de dB
     de la zona abre un deslizador («0 dB» lo deja como estaba) y la rueda del ratón, encima de
@@ -276,14 +291,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     recuadros de todas; el nombre y el volumen de la primera), p. ej. lo de fondo que se ha
     quedado repartido a los dos lados. «Invertir selección» hace sonar todo menos lo elegido
     (sin volúmenes) y «Oír todo» deja de elegir nada. **Aislar / Realzar**: lo no elegido se quita del todo o suena más
-    bajo (al 20 %, unos -14 dB; se recuerda en el navegador). La **rejilla de ayuda** (3×3 de
-    entrada) no separa nada: es la guía a la que se pegan los recuadros. Sus líneas se cogen
-    por los márgenes (izquierdo, frecuencia; inferior, posición): se arrastran, se añaden
-    pulsando y se quitan con doble clic o sacándolas fuera.
+    bajo (al 20 %, unos -14 dB; se recuerda en el navegador).
     **Cada canción tiene sus zonas** (en `song.mix`, con su enlace de audio como las marcas de
     secciones: cada zona es un nombre, sus rectángulos `[izq, der, desde Hz, hasta Hz]` y su
-    volumen si no es 0, más
-    los cortes de la rejilla y el mapa de calor): se guarda con la canción y se sincroniza; lo
+    volumen si no es 0; también los cortes `fc`/`pc` de la rejilla de ayuda de antes, que ya
+    no se usan pero se conservan): se guarda con la canción y se sincroniza; lo
     elegido es de la ventana. Las etiquetas de casillas de la versión anterior se leen como
     zonas (cada casilla, un rectángulo; las de una columna seguidas, juntas). El motor hace con
     los recuadros elegidos una máscara de frecuencia por posición (1025 × 64), con bordes
@@ -291,19 +303,17 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     justo 1: sin agujero. **Mapa de calor**: mientras se escucha, el plano se va tiñendo por
     donde pasa el sonido (como una foto de larga exposición): salen las «manchas» de cada
     instrumento, que es lo que se recuadra. Lo calcula el motor con el mismo reparto que la
-    separación, en una rejilla fina de 64 franjas por 48 posiciones (en los graves, donde una
+    separación, en una rejilla fina de 128 franjas (unas 14 por octava) por 96 posiciones (en los graves, donde una
     frecuencia de la FFT abarca varias franjas, se reparte entre ellas para que no queden
     vacías), y se guarda **solo en este navegador**, por enlace de audio (`chordbook.heat.…`,
-    unos 4 KB: versión del cálculo, segundos escuchados y valores en base64): solo se hace en
+    unos 16 KB: versión del cálculo, segundos escuchados y valores en base64): solo se hace en
     el ordenador y no va con la canción a la nube. Los de antes (dentro de la canción, 40 × 32)
-    pasan al navegador al abrir la app, a la rejilla nueva, y la canción se sube sin ellos.
+    pasan al navegador al abrir la app, y la canción se sube sin ellos; los de rejillas más
+    gruesas (40 × 32, 64 × 48) se pasan a la de ahora al leerlos.
     Se va juntando con lo de otras escuchas según los segundos de cada una; se guarda al cambiar
     de canción, al parar, al cerrar la ventana y, escuchando, como mucho una vez por minuto.
     «Rehacer mapa» lo borra para hacerlo de nuevo, y si cambia el cálculo (otra versión), el
-    guardado no vale y se rehace solo. **Proponer cortes** coloca la rejilla de ayuda según el
-    mapa (las zonas no se tocan): columnas entre los grupos de sonido a lo ancho (en medio de
-    los valles) y franjas donde cambia el reparto al
-    subir de frecuencia; «Deshacer» vuelve a los de antes. Al pulsar «Empezar», Chrome pide elegir la pestaña de ChordBook con su
+    guardado no vale y se rehace solo. Al pulsar «Empezar», Chrome pide elegir la pestaña de ChordBook con su
     audio: ChordBook se queda en silencio y suena la ventana del mezclador, filtrado en tiempo
     real (unos 46 ms de retardo); al parar o cerrar la ventana, todo vuelve a sonar como
     siempre. El audio se pide sin los retoques de micrófono (cancelación de eco y ruido): con

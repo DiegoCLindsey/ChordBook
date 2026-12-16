@@ -17,16 +17,36 @@
   </header>
   <p class="mx-err" id="mx-err" role="alert" hidden></p>
   <main class="mx-scr">
-    <canvas id="mx-map" aria-label="Plano de posición estéreo por frecuencia. Arrastra en un hueco para recuadrar una zona; pulsa un recuadro para oír su zona o dejar de oírla; arrástralo para moverlo, por los bordes para estirarlo o fuera del plano para quitarlo. La rejilla de ayuda, desde los márgenes izquierdo e inferior: arrastra sus líneas, pulsa para añadir una, doble clic para quitarla."></canvas>
+    <canvas id="mx-map" aria-label="Mapa del sonido en una cuadrícula: la posición estéreo (como una brújula: el centro al norte, la izquierda al oeste, la derecha al este y los extremos al sur) y la frecuencia, por notas (una línea cada 3 semitonos, más marcada en cada Do). En el radar, la posición es el ángulo y la frecuencia, la distancia al centro; en el plano, a lo ancho y hacia arriba. Arrastra en un hueco para recuadrar una zona (de casilla en casilla); pulsa un recuadro para oír su zona o dejar de oírla; arrástralo para moverlo, por los bordes para estirarlo o fuera para quitarlo."></canvas>
     <div class="mx-foot">
+      <div class="mx-presets">
+        <div class="mx-rose" id="mx-rose" role="group" aria-label="Marcar un rumbo">
+          <button type="button" data-dir="NO" title="Noroeste: entre el centro y la izquierda">NO</button>
+          <button type="button" data-dir="N" title="Norte: el centro">N</button>
+          <button type="button" data-dir="NE" title="Noreste: entre el centro y la derecha">NE</button>
+          <button type="button" data-dir="O" title="Oeste: la izquierda">O</button>
+          <button type="button" data-dir="todo" class="mx-rose-all" title="Toda la vuelta (en las bandas encendidas)">Todo</button>
+          <button type="button" data-dir="E" title="Este: la derecha">E</button>
+          <button type="button" data-dir="SO" title="Suroeste: muy a la izquierda">SO</button>
+          <button type="button" data-dir="S" title="Sur: los extremos (muy a la izquierda y muy a la derecha)">S</button>
+          <button type="button" data-dir="SE" title="Sureste: muy a la derecha">SE</button>
+        </div>
+        <div class="mx-bands" id="mx-bands" role="group" aria-label="Bandas de los rumbos">
+          <button type="button" data-band="2" aria-pressed="true" title="Agudos: del Do8 (4,2 kHz) arriba">Altos</button>
+          <button type="button" data-band="1" aria-pressed="true" title="Medios: del Do4 (262 Hz) al Do8 (4,2 kHz)">Medios</button>
+          <button type="button" data-band="0" aria-pressed="true" title="Graves: hasta el Do4 (262 Hz)">Bajos</button>
+        </div>
+      </div>
       <div class="mx-tags" id="mx-tags" role="group" aria-label="Zonas"></div>
       <div class="mx-acts">
+        <div class="mx-seg" role="group" aria-label="Vista">
+          <button type="button" data-view="radar" aria-pressed="true" title="Radar: la posición es el ángulo (los extremos se juntan detrás) y la frecuencia, la distancia (graves en el centro)">Radar</button>
+          <button type="button" data-view="plano" aria-pressed="false" title="Plano: la posición a lo ancho y la frecuencia hacia arriba">Plano</button>
+        </div>
         <div class="mx-seg" role="group" aria-label="Lo que no está elegido">
           <button type="button" data-f="aislar" aria-pressed="true" title="Lo que no está elegido no suena">Aislar</button>
           <button type="button" data-f="realzar" aria-pressed="false" title="Lo que no está elegido suena más bajo">Realzar</button>
         </div>
-        <button type="button" id="mx-propose" title="Colocar la rejilla de ayuda donde el mapa de calor separa el sonido" disabled>Proponer cortes</button>
-        <button type="button" id="mx-undo" title="Volver a los cortes de antes" hidden>Deshacer</button>
         <button type="button" id="mx-reheat" title="Borrar el mapa de calor y rehacerlo escuchando" disabled>Rehacer mapa</button>
         <button type="button" id="mx-merge" title="Elige dos zonas o más para juntarlas en una" disabled>Juntar</button>
         <button type="button" id="mx-inv" aria-pressed="false" title="Oír todo menos las zonas elegidas">Invertir selección</button>
