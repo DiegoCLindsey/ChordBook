@@ -65,6 +65,13 @@ export class Sep {
     this.prevPh = new Float32Array(K);
     this.cells = new Float32Array(CELLS); this.chroma = new Float32Array(12); this.tickHops = 0;
     // Golpes de toda la canción (antes de las zonas), por salto: lo que sube cada frecuencia (para el pulso)
+    // Afinar (zonas con tune): lo tonal de la zona, a la nota más cercana; lo demás de la zona, fuera
+    this.tuning = false; this.tmasks = Array.from({ length: 4 }, () => new Float32Array(K * PB));
+    this.tl = Array.from({ length: 4 }, () => new Float64Array(K)); // L re, L im, R re, R im de lo que se afina
+    this.to = Array.from({ length: 4 }, () => new Float64Array(K)); // y lo afinado
+    this.tph = new Float64Array(K); this.tphPrev = new Float64Array(K); this.tmag = new Float64Array(K);
+    this.oph = new Float64Array(K); this.ophNew = new Float64Array(K); this.ohas = new Uint8Array(K); this.ohasNew = new Uint8Array(K);
+    this.rx = 1; this.ry = 0; // afinación de la canción (vector de la desviación media; 0: La 440)
     this.flux = new Float32Array(64); this.prevL = new Float32Array(K); this.kf1 = Math.min(K - 1, Math.floor(8000 * N / sr)); this.amp = 1 / (N / 4);
     // Cada octava pesa lo mismo (si no, los platos, con muchas más frecuencias, mandarían sobre el bombo)
     this.fw = Float32Array.from({ length: K }, (_, k) => (k ? 1 / k : 0));
@@ -112,6 +119,9 @@ export class Sep {
     this.floor = floor;
     const gate = this.gate ||= new Float32Array(K * PB);
     gate.fill(0); this.gated = false;
+    const tm = this.tmasks;
+    for (const t of tm) t.fill(0);
+    this.tuning = false; this.tuneMode = 0; this.scale = Array.isArray(d.scale) && d.scale.length === 12 && d.scale.some(Boolean) ? d.scale.map(Boolean) : null;
     if (!zones.length) { for (const t of targets) t.fill(1); this.settling = true; return; }
     const pos = zones.some((z) => !z.neg);
     const n = K * PB, cov = this.cov ||= new Float32Array(n);
@@ -140,6 +150,11 @@ export class Sep {
         for (let i = 0; i < n; i++) if (cov[i] > 0.5 && thr > gate[i]) gate[i] = thr;
         this.gated = true;
       }
+      // Afinar: lo suyo (en su capa) va por el afinador
+      if (!z.neg && z.tune > 0 && !d.inv) {
+        this.tuning = true; this.tuneMode = Math.max(this.tuneMode || 0, z.tune);
+        for (let m = 0; m < 4; m++) if (parts[m]) { const t = tm[m]; for (let i = 0; i < n; i++) if (cov[i] > t[i]) t[i] = cov[i]; }
+      }
       for (let m = 0; m < 4; m++) {
         if (!parts[m]) continue;
         if (z.neg) { const ng = negs[m]; for (let i = 0; i < n; i++) ng[i] = Math.min(1, ng[i] + cov[i]); continue; }
@@ -157,6 +172,67 @@ export class Sep {
       }
     }
     this.settling = true;
+  }
+
+  /**
+   * Afina lo de las zonas con tune: cada pico del espectro (lo tonal), con las frecuencias de
+   * alrededor, se lleva a la nota más cercana (o de la escala, con tuneMode 2 y scale), con la fase
+   * seguida de un tramo al siguiente; lo que no es pico (ruido, soplidos, golpes) no pasa. Lo
+   * afinado se suma al espectro de salida (re, im: L y R empaquetados).
+   */
+  tune(cx, cy, rest) {
+    const { N, H, K, sr, re, im, tmag: mag, tph, tphPrev } = this, [Lr, Li, Rr, Ri] = this.tl, [OLr, OLi, ORr, ORi] = this.to;
+    // La afinación de la canción: se mueve despacio (unos 3 s) hacia la de lo que no se afina
+    if (rest > 0 && (cx || cy)) { const c = Math.hypot(cx, cy); this.rx = this.rx * 0.996 + 0.004 * cx / c; this.ry = this.ry * 0.996 + 0.004 * cy / c; }
+    const ref = Math.atan2(this.ry, this.rx) / (2 * Math.PI); // en semitonos (−0,5 … 0,5)
+    for (const o of this.to) o.fill(0);
+    this.ohasNew.fill(0);
+    let mx = 0;
+    for (let k = 2; k < K - 2; k++) if (mag[k] > mx) mx = mag[k];
+    const thr = Math.max(mx * 0.006, 1e-9), peaks = [];
+    for (let k = 2; k < K - 3; k++) {
+      const v = mag[k];
+      if (v > thr && v >= mag[k - 1] && v > mag[k + 1] && v >= mag[k - 2] && v > mag[k + 2]) peaks.push(k);
+    }
+    const scale = this.tuneMode === 2 ? this.scale : null, TAU = 2 * Math.PI;
+    peaks.forEach((p, i) => {
+      let dp = tph[p] - tphPrev[p] - TAU * p * H / N;
+      dp -= TAU * Math.round(dp / TAU);
+      const f = (p + dp * N / (TAU * H)) * sr / N;
+      if (!(f > 30)) return;
+      const m = 12 * Math.log2(f / 440) + 69 - ref;
+      let n = Math.round(m);
+      if (scale && !scale[((n % 12) + 12) % 12]) {
+        // La nota de la escala más cercana
+        for (let d = 1; d < 6; d++) {
+          const up = scale[(((n + d) % 12) + 12) % 12], dn = scale[(((n - d) % 12) + 12) % 12];
+          if (up || dn) { n = up && dn ? (m > n ? n + d : n - d) : up ? n + d : n - d; break; }
+        }
+      }
+      const ft = 440 * 2 ** ((n + ref - 69) / 12), sh = Math.round((ft - f) * N / sr);
+      const lo = Math.max(1, i ? Math.floor((peaks[i - 1] + p) / 2) + 1 : p - 3, p - 3);
+      const hi = Math.min(K - 2, i + 1 < peaks.length ? Math.floor((p + peaks[i + 1]) / 2) : p + 3, p + 3);
+      // Fase de la nota afinada: la de antes en su sitio, más lo que gira en un salto
+      const q = p + sh;
+      if (q < 1 || q > K - 2) return;
+      const out = this.ohas[q] ? this.oph[q] + TAU * ft * H / sr : tph[p];
+      const z = out - tph[p], c = Math.cos(z), s = Math.sin(z);
+      for (let j = lo; j <= hi; j++) {
+        const j2 = j + sh;
+        if (j2 < 1 || j2 > K - 2) continue;
+        OLr[j2] += Lr[j] * c - Li[j] * s; OLi[j2] += Lr[j] * s + Li[j] * c;
+        ORr[j2] += Rr[j] * c - Ri[j] * s; ORi[j2] += Rr[j] * s + Ri[j] * c;
+        this.ophNew[j2] = out - TAU * Math.round(out / TAU); this.ohasNew[j2] = 1;
+      }
+    });
+    [this.oph, this.ophNew] = [this.ophNew, this.oph]; [this.ohas, this.ohasNew] = [this.ohasNew, this.ohas];
+    this.tphPrev.set(tph);
+    // A la salida: L + iR empaquetados (y sus simétricos)
+    for (let k = 1; k < N / 2; k++) {
+      re[k] += OLr[k] - ORi[k]; im[k] += OLi[k] + ORr[k];
+      const k2 = N - k;
+      re[k2] += OLr[k] + ORi[k]; im[k2] += ORr[k] - OLi[k];
+    }
   }
 
   /** Mediana de los n primeros de tmp (los ordena). */
@@ -224,7 +300,8 @@ export class Sep {
       if (d < 1e-4) { for (let m = 0; m < 4; m++) masks[m].set(targets[m]); this.settling = false; }
     }
     const [m0, m1, m2, m3] = masks, heat = this.heat, FP = HEAT_F * HEAT_P, cells = this.cells, chroma = this.chroma;
-    let energy = 0, flux = 0;
+    let energy = 0, flux = 0, cx = 0, cy = 0, rest = 0;
+    const tuning = this.tuning;
     for (let k = 0; k <= N / 2; k++) {
       const k2 = (N - k) & M;
       const lr = (re[k] + re[k2]) / 2, li = (im[k] - im[k2]) / 2;
@@ -269,6 +346,18 @@ export class Sep {
         if (thr > 0 && tot < thr) { const f = Math.max(0, 1 + Math.log10((tot + 1e-30) / thr) / 0.6); g = this.floor + (g - this.floor) * f; }
       }
       const gk = gs[k] = gs[k] * 0.4 + g * 0.6;
+      let keep = gk;
+      if (tuning && tot > 1e-18) {
+        // De lo de la zona: lo sostenido se afina; los golpes y el resto de la zona, fuera
+        const [t0, t1, t2, t3] = this.tmasks, zs = (1 - q) * (coh * at(t0) + (1 - coh) * at(t2)), za = zs + q * (coh * at(t1) + (1 - coh) * at(t3));
+        const fz = gk * zs, [a, b, c, e] = this.tl;
+        a[k] = lr * fz; b[k] = li * fz; c[k] = rr * fz; e[k] = ri * fz;
+        this.tmag[k] = Math.sqrt(tot) * fz;
+        this.tph[k] = Math.atan2(li + ri, lr + rr);
+        keep = gk * Math.max(0, 1 - za);
+        // La afinación de la canción, de lo que no se afina
+        rest += tot * (1 - za);
+      } else if (tuning) { this.tl[0][k] = this.tl[1][k] = this.tl[2][k] = this.tl[3][k] = 0; this.tmag[k] = 0; this.tph[k] = 0; }
       const cb = this.cellBand[k];
       if (cb >= 0 && tot > 1e-18) {
         const i = cb * CELL_P + Math.min(CELL_P - 1, Math.floor((p + 1) / 2 * CELL_P)), CL = CELL_B * CELL_P;
@@ -284,12 +373,14 @@ export class Sep {
         if (f > 45 && e > 1e-14) {
           const m = 12 * Math.log2(f / 440) + 69, n = Math.round(m), w = 1 - Math.min(1, Math.abs(m - n) * 2); // lejos de una nota, cuenta menos
           chroma[((n % 12) + 12) % 12] += e * w;
+          if (tuning) { const wt = tot * (keep / (gk || 1)); cx += wt * Math.cos(2 * Math.PI * (m - n)); cy += wt * Math.sin(2 * Math.PI * (m - n)); }
         }
       }
       // La misma ganancia real en k y en N-k: L y R siguen siendo reales al volver.
-      re[k] *= gk; im[k] *= gk;
-      if (k > 0 && k < N / 2) { re[k2] *= gk; im[k2] *= gk; }
+      re[k] *= keep; im[k] *= keep;
+      if (k > 0 && k < N / 2) { re[k2] *= keep; im[k2] *= keep; }
     }
+    if (tuning) this.tune(cx, cy, rest);
     if (energy > 1e-6) this.heatFrames++; // con sonido (lo de antes de esto también suma, pero casi nada)
     if (this.tickHops < this.flux.length) this.flux[this.tickHops] = flux;
     this.tickHops++;

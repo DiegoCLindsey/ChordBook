@@ -499,3 +499,40 @@ test('puerta: dentro de la zona, lo que no llega al umbral se calla; se guarda y
   assert.ok(lvl(shut, 1500) < 0.1 * lvl(open, 1500), `el flojo se calla (${lvl(shut, 1500).toFixed(5)} de ${lvl(open, 1500).toFixed(5)})`);
   assert.ok(lvl(run(-70), 1500) > 0.9 * lvl(open, 1500), 'con el umbral más bajo que él, pasa');
 });
+
+import { setTune, tuneOf } from '../js/mixer.js';
+test('afinar: lo tonal de la zona, a la nota más cercana (o de la escala) y sin ruido; se guarda y va al motor', () => {
+  const SR = 44100, n = SR * 4;
+  let x = 7; const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  // Una voz a 450 Hz (38 cents por encima de La4) con armónicos y ruido, en el centro; a la izquierda, un La3 afinado
+  const L = new Float32Array(n), R = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / SR, no = 0.03 * rnd();
+    let v = 0; for (let h = 1; h <= 4; h++) v += (0.15 / h) * Math.sin(2 * Math.PI * 450 * h * t);
+    L[i] = v + no + 0.1 * Math.sin(2 * Math.PI * 220 * t); R[i] = v + no;
+  }
+  const run = (tune, extra = {}) => {
+    const s = new Sep(SR); s.set({ zones: [{ rects: [[-0.3, 0.3, 20, 20000]], g: 1, layer: 'dir', ...(tune ? { tune } : {}) }], ...extra });
+    const oL = new Float32Array(n), oR = new Float32Array(n);
+    for (let i = 0; i < n; i += 128) s.run(L.subarray(i, i + 128), R.subarray(i, i + 128), oL.subarray(i, i + 128), oR.subarray(i, i + 128));
+    return oR;
+  };
+  const amp = (y, f) => { let a = 0, b = 0; for (let i = 2 * SR; i < n; i++) { a += y[i] * Math.cos(2 * Math.PI * f * i / SR); b += y[i] * Math.sin(2 * Math.PI * f * i / SR); } return Math.hypot(a, b) / (n - 2 * SR); };
+  const top = (y) => { let bf = 0, bv = 0; for (let f = 400; f <= 480; f += 0.5) { const v = amp(y, f); if (v > bv) { bv = v; bf = f; } } return bf; };
+  const noise = (y) => { let s = 0; for (let f = 5000; f < 8000; f += 37) s += amp(y, f) ** 2; return Math.sqrt(s); };
+  const plain = run(0), tuned = run(1);
+  assert.ok(Math.abs(top(plain) - 450) <= 1, `sin afinar: ${top(plain)}`);
+  assert.ok(Math.abs(top(tuned) - 440) <= 1, `afinada: ${top(tuned)}`);
+  assert.ok(noise(tuned) < noise(plain) / 2.5, `sin ruido: ${noise(tuned)} frente a ${noise(plain)}`);
+  // A la escala (sin La: Sol# o Si; aquí, Sol#)
+  const sc = [0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1].map(Boolean), scaled = run(2, { scale: sc });
+  assert.ok(amp(scaled, 415.3) > 20 * amp(scaled, 440), 'a Sol#, la nota de la escala más cercana');
+  // Se guarda, va al motor solo si la zona suena
+  const m = setTune(addZone(newMix(), [-1, 1, 30, 16000]), 0, 2);
+  assert.equal(m.zones[0].tune, 2);
+  assert.equal(parseSaved(savedOf(m)).zones[0].tune, 2);
+  assert.equal(engineParams(m).zones[0].tune, 2);
+  assert.equal(engineParams(subtractZone(m, 0)).zones[0].tune, undefined, 'la que resta no se afina');
+  assert.equal(setTune(m, 0, 0).zones[0].tune, undefined);
+  assert.equal(tuneOf(5), 0);
+});
