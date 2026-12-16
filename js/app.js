@@ -303,6 +303,7 @@ function toggleNotation() {
   state.settings.notation = state.settings.notation === 'latin' ? 'american' : 'latin';
   persistLocal();
   document.querySelectorAll('[data-act=notation]').forEach((b) => (b.textContent = notationLabel()));
+  if (studySong()) mixerSong(studySong()); // las notas del mezclador
 }
 
 // Sostenidos y bemoles: según la tonalidad, siempre ♯ o siempre ♭ (ajuste del dispositivo).
@@ -505,10 +506,11 @@ function mixerSong(song) {
   const heat = localHeat(audioOf(song));
   const base = mixOf(song);
   const mix = heat ? { ...(base || { fc: newMix().fc, pc: newMix().pc, zones: [] }), heat } : base;
-  const key = JSON.stringify([song?.id, song?.title, song?.artist, mix]);
+  const latin = state.settings.notation === 'latin'; // para los nombres de las notas de la cuadrícula
+  const key = JSON.stringify([song?.id, song?.title, song?.artist, mix, latin]);
   if (key === mixer.song) return;
   mixer.song = key;
-  mixer.chan.postMessage({ type: 'song', v: MIX_V, id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix });
+  mixer.chan.postMessage({ type: 'song', v: MIX_V, id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix, latin });
 }
 
 function openMixer() {

@@ -5,14 +5,14 @@
  * suena filtrado (y se acoplaría) o lo dejaría en silencio con el resto.
  *
  * Habla con la app por el canal 'chordbook-mixer': recibe la canción que suena con sus zonas
- * (song.mix) y le manda los cambios (zonas, rejilla de ayuda, mapa de calor) para que los guarde
+ * (song.mix) y le manda los cambios (zonas y mapa de calor) para que los guarde
  * con la canción. Lo elegido (lo que suena) es de esta ventana y no se guarda.
  */
 import {
-  newMix, mixFrom, savedOf, engineParams, hz, canAddF, canAddP, addF, addP, removeF, removeP, moveF, moveP, setCuts,
-  snapLines, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
-  setGain, mergeZones, chosen, GMIN, GMAX,
-  proposeCuts, mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
+  newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
+  setGain, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
+  presetRects, presetName, DIRS,
+  mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
 
 const $ = (s) => document.querySelector(s);
@@ -45,10 +45,9 @@ function push() {
   document.querySelectorAll('[data-f]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.f === 'realzar') === soft)));
 }
 
-/** Lo guardado cambió (zonas, rejilla o mapa): además, a la app para que la guarde con la canción. */
+/** Lo guardado cambió (zonas o mapa): además, a la app para que la guarde con la canción. */
 let saveTimer = 0;
-function changed(now = false, keepUndo = false) {
-  if (!keepUndo && undo) { undo = null; $('#mx-undo').hidden = true; }
+function changed(now = false) {
   push();
   clearTimeout(saveTimer);
   saveTimer = 0;
@@ -90,14 +89,10 @@ function sameVersion(v) {
 // canción y se guarda (en este navegador, ver localHeat en app.js) al cambiar de canción, al parar, al cerrar y, escuchando, cada minuto.
 let live = { heat: null, secs: 0 };
 let heatShown = null; // valores que se pintan (lo guardado más lo de ahora)
-let undo = null; // la mezcla de antes de «Proponer cortes»
 function currentHeat() { return mergeHeat(mix.heat || null, live.heat, live.secs); }
 function heatChanged() {
   heatShown = heatImage(heatValues(currentHeat()));
-  const has = !!heatShown;
-  $('#mx-propose').disabled = !has;
-  $('#mx-reheat').disabled = !has && !live.secs;
-  $('#mx-undo').hidden = !undo;
+  $('#mx-reheat').disabled = !heatShown && !live.secs;
 }
 function resetLive() {
   live = { heat: null, secs: 0 };
@@ -108,27 +103,11 @@ function flushHeat() {
   if (live.secs >= 3 && songId) {
     mix = { ...mix, heat: currentHeat() };
     resetLive();
-    changed(true, true);
+    changed(true);
   }
   heatChanged();
 }
 setInterval(() => { if (stream && live.secs >= 10) flushHeat(); }, 60000);
-$('#mx-propose').addEventListener('click', () => {
-  const cuts = proposeCuts(currentHeat());
-  if (!cuts) return;
-  const before = mix;
-  mix = setCuts(mix, cuts.fc, cuts.pc);
-  changed(true);
-  undo = before;
-  heatChanged();
-});
-$('#mx-undo').addEventListener('click', () => {
-  if (!undo) return;
-  mix = { ...undo, heat: mix.heat };
-  undo = null;
-  changed(true);
-  heatChanged();
-});
 $('#mx-reheat').addEventListener('click', () => {
   const { heat, ...rest } = mix;
   mix = rest;
@@ -153,11 +132,15 @@ function heatImage(h) {
     }
   });
   heatCanvas.getContext('2d').putImageData(img, 0, 0);
+  heatPixels = img;
+  heatStamp++;
   return heatCanvas;
 }
+let heatPixels = null, heatStamp = 0;
 
-/** Llega la canción que suena (o la misma con la rejilla cambiada en otro sitio). */
+/** Llega la canción que suena (o la misma con las zonas cambiadas en otro sitio). */
 function useSong(m) {
+  if (!!m.latin !== latin) { latin = !!m.latin; grid = gridF(latin); }
   $('#mx-song').textContent = m.title ? `${m.title}${m.artist ? ` · ${m.artist}` : ''}` : '';
   const incoming = JSON.stringify(m.mix ?? null);
   if ((m.id || null) !== songId) {
@@ -167,7 +150,6 @@ function useSong(m) {
       bySong.set(songId, mix);
     }
     resetLive();
-    undo = null;
     songId = m.id || null;
     const kept = songId && bySong.get(songId);
     mix = kept && JSON.stringify(savedOf(kept)) === incoming ? kept : mixFrom(m.mix);
@@ -411,37 +393,39 @@ if (!mixerSupport().ok) error('Este navegador no puede capturar el audio de una 
 // ---------- Plano ----------
 // Arrastrar en un hueco: recuadra una zona nueva (o otro recuadro de la zona con + pulsado). Pulsar
 // un recuadro: se oye o no su zona. Arrastrarlo: moverlo; por los bordes: estirarlo; fuera del
-// plano: quitarlo. Los bordes se pegan a la rejilla de ayuda y a los de los otros recuadros.
-// La rejilla, desde los márgenes: arrastrar sus líneas (fuera, se quitan), pulsar para añadir una,
-// doble clic para quitarla.
+// plano: quitarlo. Todo va de casilla en casilla de la cuadrícula (ver STEP_P y gridF en mixer.js).
 const cv = $('#mx-map'), g2 = cv.getContext('2d');
 let W = 0, H = 0;
-const GL = 58, GB = 32, TOP = 6, RIGHT = 6, EDGE = 6, SNAP = 10;
+const GL = 50, GB = 30, TOP = 6, RIGHT = 6, EDGE = 6;
 new ResizeObserver(() => {
   const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1;
   W = r.width; H = r.height; cv.width = Math.round(W * d); cv.height = Math.round(H * d); g2.setTransform(d, 0, 0, d, 0, 0);
 }).observe(cv);
-const x0 = () => GL, x1 = () => W - RIGHT, y0 = () => TOP, y1 = () => H - GB;
+let latin = false; // nombres de las notas como en la app (Do Re Mi o C D E)
+let grid = gridF(latin);
+// Dos vistas del mismo plano. «Plano»: posición a lo ancho y frecuencia hacia arriba. «Radar»: la
+// posición es el ángulo (el centro arriba, al norte; izquierda y derecha, al oeste y al este; los
+// extremos se juntan detrás, al sur) y la frecuencia, la distancia (graves en el centro, agudos
+// fuera): cada recuadro es un sector. Todo se calcula en el plano (x0…x1, y0…y1: en el radar, uno
+// virtual en el que el ancho es la vuelta entera por fuera y el alto, el radio); solo cambia cómo
+// se dibuja y dónde se toca.
+let polar = (() => { try { return localStorage.getItem('chordbook.mixer.view') !== 'plano'; } catch { return true; } })();
+const RING = 24; // en el radar, la corona de fuera, con los rumbos
+const cx = () => W / 2, cy = () => H / 2;
+const R = () => Math.max(60, Math.min(W, H) / 2 - RING), r0 = () => R() * 0.1;
+const x0 = () => (polar ? 0 : GL), x1 = () => (polar ? 2 * Math.PI * R() : W - RIGHT), y0 = () => (polar ? 0 : TOP), y1 = () => (polar ? R() - r0() : H - GB);
+const rOfV = (v) => r0() + (y1() - v), vOfR = (r) => y1() - (r - r0());
+const angOf = (p) => -Math.PI / 2 + p * Math.PI; // ángulo del lienzo (0: a la derecha; el centro, arriba)
+const rOfF = (f) => rOfV(yOf(f));
+/** Del plano a la pantalla (en el radar, el punto de ese ángulo y radio). */
+const toS = (x, y) => (polar ? [cx() + rOfV(y) * Math.cos(angOf(pOf(x))), cy() + rOfV(y) * Math.sin(angOf(pOf(x)))] : [x, y]);
 const xOf = (p) => x0() + ((p + 1) / 2) * (x1() - x0());
 const pOf = (x) => ((x - x0()) / (x1() - x0())) * 2 - 1;
 const yOf = (f) => y1() - (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * (y1() - y0());
 const fOf = (y) => FMIN * (FMAX / FMIN) ** ((y1() - y) / (y1() - y0()));
-const clampX = (x) => Math.min(x1(), Math.max(x0(), x)), clampY = (y) => Math.min(y1(), Math.max(y0(), y));
+const clampY = (y) => Math.min(y1(), Math.max(y0(), y));
 const box = ([p0, p1, f0, f1]) => [xOf(p0), xOf(p1), yOf(f1), yOf(f0)]; // izq, der, arriba, abajo (px)
-const rectOf = (l, r, t, b) => [pOf(l), pOf(r), fOf(b), fOf(t)];
-
-/** Líneas a las que se pegan los bordes (px): la rejilla, los bordes del plano y los otros recuadros. */
-function guides(skip) {
-  const s = snapLines(mix), xs = s.p.map(xOf), ys = s.f.map(yOf);
-  mix.zones.forEach((z, k) => z.rects.forEach((rc, j) => {
-    if (skip && skip.k === k && skip.j === j) return;
-    const [l, r, t, b] = box(rc);
-    xs.push(l, r); ys.push(t, b);
-  }));
-  return { xs, ys };
-}
-const near = (v, list) => { let best = null; for (const c of list) if (Math.abs(c - v) <= SNAP && (best === null || Math.abs(c - v) < Math.abs(best - v))) best = c; return best; };
-const snap = (v, list, free) => (free ? v : near(v, list) ?? v);
+const NF = LINES_F.length, STEP_F = 2 ** (1 / 4); // líneas de frecuencia; entre dos, 3 semitonos
 
 function hit(x, y) {
   const inPlot = x >= x0() - EDGE && x <= x1() + EDGE && y >= y0() - EDGE && y <= y1() + EDGE;
@@ -458,67 +442,71 @@ function hit(x, y) {
       }
     }
   }
-  // Las líneas de la rejilla se cogen por los márgenes (dentro del plano se dibujan zonas).
-  for (let i = 0; i < mix.fc.length; i++) if (Math.abs(y - yOf(mix.fc[i])) < 7 && x < x0()) return { kind: 'fcut', i };
-  for (let i = 0; i < mix.pc.length; i++) if (Math.abs(x - xOf(mix.pc[i])) < 7 && y > y1()) return { kind: 'pcut', i };
-  if (x >= x0() && x <= x1() && y >= y0() && y <= y1()) return { kind: 'empty' };
-  if (x < x0() && y >= y0() && y <= y1()) return { kind: 'addf', f: fOf(y) };
-  if (y > y1() && x >= x0() && x <= x1()) return { kind: 'addp', p: pOf(x) };
-  return null;
+  if (polar) return scr.r <= R() ? { kind: 'empty' } : null;
+  return x >= x0() && x <= x1() && y >= y0() && y <= y1() ? { kind: 'empty' } : null;
 }
-const at = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-const outside = (x, y) => x < x0() - 26 || x > x1() + 26 || y < y0() - 20 || y > y1() + 26;
+// Dónde se toca: en el plano (lo que usa todo) y, en el radar, en la pantalla (scr). Al arrastrar,
+// el ángulo no salta al pasar por detrás (se sigue contando: lp).
+let scr = { x: 0, y: 0, r: 0, p: 0 };
+const at = (e) => {
+  const rc = cv.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+  scr = { x, y, r: 0, p: 0 };
+  if (!polar) return [x, y];
+  const dx = x - cx(), dy = y - cy(), r = Math.hypot(dx, dy);
+  let p = Math.atan2(dx, -dy) / Math.PI;
+  if (drag && Number.isFinite(drag.lp)) { while (p - drag.lp > 1) p -= 2; while (p - drag.lp < -1) p += 2; drag.lp = p; }
+  scr = { x, y, r, p };
+  return [xOf(p), vOfR(r)];
+};
+const outside = (x, y) => (polar ? scr.r > R() + RING + 6 : x < x0() - 26 || x > x1() + 26 || y < y0() - 20 || y > y1() + 26);
+/** Posición de un punto (en el plano, sin salirse; en el radar puede dar la vuelta). */
+const pAt = (x) => (polar ? pOf(x) : Math.min(1 - 1e-6, Math.max(-1, pOf(x))));
 
 let hover = null, drag = null;
-const CURSOR = { fcut: 'ns-resize', pcut: 'ew-resize', rect: 'move', empty: 'crosshair' };
+const CURSOR = { rect: 'move', empty: 'crosshair' };
 function cursor(h) {
   if (!h) return 'default';
   if (h.kind === 'edge') { const { l, r, t, b } = h.e; return (l || r) && (t || b) ? ((l && t) || (r && b) ? 'nwse-resize' : 'nesw-resize') : l || r ? 'ew-resize' : 'ns-resize'; }
-  if (h.kind === 'addf') return canAddF(mix, h.f) ? 'copy' : 'not-allowed';
-  if (h.kind === 'addp') return canAddP(mix, h.p) ? 'copy' : 'not-allowed';
   return CURSOR[h.kind] || 'default';
+}
+
+/** Un recuadro movido o estirado, de casilla en casilla; null si no cabe. */
+function moved(rc, kind, ed, dp, di) {
+  let [p0, p1, f0, f1] = rc;
+  let i0 = nearF(f0), i1 = nearF(f1);
+  if (i1 <= i0) i1 = Math.min(NF - 1, i0 + 1);
+  if (kind === 'rect') {
+    const w = Math.max(STEP_P, snapP(p1 - p0));
+    p0 = Math.min(1 - w, Math.max(-1, snapP(p0 + dp)));
+    p1 = p0 + w;
+    const n = i1 - i0, a = Math.min(NF - 1 - n, Math.max(0, i0 + di));
+    i0 = a; i1 = a + n;
+  } else {
+    if (ed.l) p0 = Math.max(-1, snapP(p0 + dp));
+    if (ed.r) p1 = Math.min(1, snapP(p1 + dp));
+    if (ed.b) i0 = Math.max(0, i0 + di);
+    if (ed.t) i1 = Math.min(NF - 1, i1 + di);
+    if (!ed.l && !ed.r) { p0 = snapP(p0); p1 = snapP(p1); }
+  }
+  if (p1 - p0 < STEP_P - 1e-9 || i1 <= i0) return null;
+  return [p0, p1, LINES_F[i0], LINES_F[i1]];
 }
 
 cv.addEventListener('pointermove', (e) => {
   const [x, y] = at(e);
-  if (!drag) { hover = hit(x, y); cv.style.cursor = cursor(hover); return; }
-  const free = e.altKey; // con Alt, sin pegarse
-  if (drag.kind === 'fcut') { drag.out = y > y1() + 26 || y < y0() - 4 || x > x1() + 30; mix = moveF(mix, drag.i, fOf(y)); push(); return; }
-  if (drag.kind === 'pcut') { drag.out = x < x0() - 26 || x > x1() + 4 || y < y0() - 20; mix = moveP(mix, drag.i, pOf(x)); push(); return; }
+  if (!drag) { hover = hit(x, y); if (hover) Object.assign(hover, { x, y }); cv.style.cursor = cursor(hover); return; }
   if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 4) return; // aún es un clic
   drag.moved = true;
-  const { xs, ys } = guides(drag.kind === 'draw' ? null : drag);
   if (drag.kind === 'draw') {
-    const ax = snap(clampX(drag.x), xs, free), ay = snap(clampY(drag.y), ys, free);
-    const bx = snap(clampX(x), xs, free), by = snap(clampY(y), ys, free);
-    drag.rect = rectOf(Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by));
+    drag.rect = cellsRect(pAt(drag.x), fOf(clampY(drag.y)), pAt(x), fOf(clampY(y)));
     return;
   }
-  let [l, r, t, b] = drag.box;
-  const dx = x - drag.x, dy = y - drag.y;
-  if (drag.kind === 'rect') {
-    drag.out = outside(x, y);
-    // Se mueve entero; se pega por el borde que quede más cerca de una guía.
-    let nl = l + dx, nt = t + dy;
-    nl = Math.min(x1() - (r - l), Math.max(x0(), nl)); nt = Math.min(y1() - (b - t), Math.max(y0(), nt));
-    if (!free) {
-      const sl = near(nl, xs), sr = near(nl + r - l, xs), st = near(nt, ys), sb = near(nt + b - t, ys);
-      const ox = [sl !== null ? sl - nl : null, sr !== null ? sr - (nl + r - l) : null].filter((v) => v !== null).sort((u, v) => Math.abs(u) - Math.abs(v))[0] ?? 0;
-      const oy = [st !== null ? st - nt : null, sb !== null ? sb - (nt + b - t) : null].filter((v) => v !== null).sort((u, v) => Math.abs(u) - Math.abs(v))[0] ?? 0;
-      nl += ox; nt += oy;
-    }
-    [l, r, t, b] = [nl, nl + r - l, nt, nt + b - t];
-  } else {
-    const { e: ed } = drag;
-    if (ed.l) l = snap(clampX(l + dx), xs, free);
-    if (ed.r) r = snap(clampX(r + dx), xs, free);
-    if (ed.t) t = snap(clampY(t + dy), ys, free);
-    if (ed.b) b = snap(clampY(b + dy), ys, free);
-  }
-  const before = mix;
-  mix = setRect(drag.base, drag.k, drag.j, rectOf(Math.min(l, r), Math.max(l, r), Math.min(t, b), Math.max(t, b)));
-  if (mix === drag.base) mix = before; // demasiado pequeño: se queda como iba
-  push();
+  if (drag.kind === 'rect') drag.out = outside(x, y);
+  const dp = pOf(x) - pOf(drag.x), di = Math.round(Math.log(fOf(y) / fOf(drag.y)) / Math.log(STEP_F));
+  const rc = moved(drag.base.zones[drag.k].rects[drag.j], drag.kind, drag.e, dp, di);
+  if (!rc) return; // no cabe: se queda como iba
+  const next = setRect(drag.base, drag.k, drag.j, rc);
+  if (next !== drag.base) { mix = next; push(); }
 });
 cv.addEventListener('pointerleave', () => { if (!drag) hover = null; });
 cv.addEventListener('pointerdown', (e) => {
@@ -526,28 +514,33 @@ cv.addEventListener('pointerdown', (e) => {
   const [x, y] = at(e), h = hit(x, y);
   hover = h;
   if (!h) return;
-  if (h.kind === 'fcut' || h.kind === 'pcut') drag = { ...h, out: false };
-  else if (h.kind === 'empty') drag = { kind: 'draw', x, y, moved: false, rect: null };
-  else if (h.kind === 'rect' || h.kind === 'edge') drag = { ...h, x, y, moved: false, out: false, base: mix, box: box(mix.zones[h.k].rects[h.j]) };
-  else {
-    if (h.kind === 'addf') mix = addF(mix, h.f);
-    else if (h.kind === 'addp') mix = addP(mix, h.p);
-    changed(true);
-    return;
-  }
+  if (h.kind === 'empty') drag = { kind: 'draw', x, y, moved: false, rect: null, lp: polar ? scr.p : NaN };
+  else drag = { ...h, x, y, moved: false, out: false, base: mix, lp: polar ? scr.p : NaN };
   cv.setPointerCapture(e.pointerId);
 });
-const removeCut = (kind, i) => { mix = kind === 'fcut' ? removeF(mix, i) : removeP(mix, i); hover = null; changed(true); };
+/** Recuadros nuevos: a la zona del + (si hay) o a una zona nueva (con este nombre, o a ponérselo). */
+function addRects(rects, name) {
+  if (!rects.length) return;
+  if (addTo >= 0 && mix.zones[addTo]) {
+    for (const rc of rects) mix = addRect(mix, addTo, rc);
+    if (!mix.sel[addTo]) mix = toggleZone(mix, addTo);
+    addTo = -1;
+  } else {
+    const n = mix.zones.length;
+    mix = addZone(mix, rects[0], name);
+    if (mix.zones.length > n) {
+      for (const rc of rects.slice(1)) mix = addRect(mix, n, rc);
+      if (!name) edit = { k: n };
+    }
+  }
+  changed(true);
+}
 cv.addEventListener('pointerup', () => {
   const d = drag;
   drag = null;
   if (!d) return;
-  if (d.kind === 'fcut' || d.kind === 'pcut') { if (d.out) removeCut(d.kind, d.i); else changed(true); return; }
   if (d.kind === 'draw') {
-    if (!d.rect) return;
-    const n = mix.zones.length;
-    if (addTo >= 0 && mix.zones[addTo]) { mix = addRect(mix, addTo, d.rect); if (!mix.sel[addTo]) mix = toggleZone(mix, addTo); addTo = -1; changed(true); }
-    else { mix = addZone(mix, d.rect); if (mix.zones.length > n) edit = { k: n }; changed(true); }
+    if (d.rect) addRects(wrapRect(d.rect));
     return;
   }
   if (!d.moved) { mix = toggleZone(d.base, d.k); push(); return; } // un clic
@@ -556,8 +549,7 @@ cv.addEventListener('pointerup', () => {
 });
 cv.addEventListener('dblclick', (e) => {
   const h = hit(...at(e));
-  if (h?.kind === 'fcut' || h?.kind === 'pcut') removeCut(h.kind, h.i);
-  else if (h?.kind === 'rect') { edit = { k: h.k }; renderZones(); } // los dos clics ya se han anulado: a cambiarle el nombre
+  if (h?.kind === 'rect') { edit = { k: h.k }; renderZones(); } // los dos clics ya se han anulado: a cambiarle el nombre
 });
 cv.addEventListener('wheel', (e) => {
   const h = hit(...at(e));
@@ -572,6 +564,43 @@ cv.addEventListener('contextmenu', (e) => {
   changed(true);
 });
 
+// ---------- Presets ----------
+// Un rumbo (o «Todo») en las bandas encendidas: una zona con su nombre (o, con el + de una zona,
+// más recuadros para ella). Si ya está, se oye o deja de oírse. Al pasar por encima, se ve dónde cae.
+let bands = [true, true, true];
+let ghost = null; // recuadros del preset bajo el ratón
+const presetOf = (b) => (b.dataset.dir === 'todo' ? null : b.dataset.dir);
+$('#mx-rose').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dir]');
+  if (!b) return;
+  const dir = presetOf(b), rects = presetRects(dir, bands), key = JSON.stringify(rects);
+  const same = addTo < 0 ? mix.zones.findIndex((z) => JSON.stringify(z.rects) === key) : -1;
+  if (same >= 0) { mix = toggleZone(mix, same); push(); return; }
+  addRects(rects, presetName(dir, bands));
+});
+$('#mx-rose').addEventListener('pointerover', (e) => { const b = e.target.closest('[data-dir]'); ghost = b ? presetRects(presetOf(b), bands) : null; });
+$('#mx-rose').addEventListener('pointerleave', () => { ghost = null; });
+$('#mx-rose').addEventListener('focusin', (e) => { const b = e.target.closest('[data-dir]'); ghost = b ? presetRects(presetOf(b), bands) : null; });
+$('#mx-rose').addEventListener('focusout', () => { ghost = null; });
+$('#mx-bands').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-band]');
+  if (!b) return;
+  const i = Number(b.dataset.band), next = bands.map((v, k) => (k === i ? !v : v));
+  if (!next.some(Boolean)) return; // alguna, siempre
+  bands = next;
+  document.querySelectorAll('[data-band]').forEach((x) => x.setAttribute('aria-pressed', String(bands[Number(x.dataset.band)])));
+});
+
+/** El camino de un recuadro: un rectángulo o, en el radar, un sector de anillo (con un margen hacia dentro). */
+function shape(rc, inset = 0) {
+  g2.beginPath();
+  if (!polar) { const [l, r, t, b] = box(rc); g2.rect(l + inset, t + inset, r - l - 2 * inset, b - t - 2 * inset); return; }
+  const [p0, p1, f0, f1] = rc, ri = rOfF(f0) + inset, ro = Math.max(ri, rOfF(f1) - inset);
+  const da = ro > 0 ? inset / ro : 0, a0 = angOf(p0) + da, a1 = Math.max(a0, angOf(p1) - da);
+  g2.arc(cx(), cy(), ro, a0, a1);
+  g2.arc(cx(), cy(), Math.max(0, ri), a1, a0, true);
+  g2.closePath();
+}
 function zones() {
   const any = mix.sel.some(Boolean);
   mix.zones.forEach((z, k) => {
@@ -580,63 +609,151 @@ function zones() {
     z.rects.forEach((rc, j) => {
       const [l, r, t, b] = box(rc);
       g2.globalAlpha = on ? (mix.inv ? 0.12 : 0.3) : any ? 0.07 : 0.14;
-      g2.fillStyle = c; g2.fillRect(l, t, r - l, b - t);
+      g2.fillStyle = c; shape(rc); g2.fill();
       g2.globalAlpha = on || hl ? 1 : 0.7;
       g2.strokeStyle = c; g2.lineWidth = on ? 2 : 1.25; g2.setLineDash(on ? [] : [5, 4]);
-      g2.strokeRect(l + 0.5, t + 0.5, r - l - 1, b - t - 1);
-      if (hl) { g2.setLineDash([]); g2.strokeStyle = '#eceef3'; g2.lineWidth = 1; g2.strokeRect(l + 3, t + 3, r - l - 6, b - t - 6); }
-      if (!j && r - l > 30 && b - t > 18) {
-        g2.globalAlpha = 1; g2.fillStyle = on ? '#fff' : c; g2.font = '600 12px system-ui, sans-serif';
-        g2.save(); g2.beginPath(); g2.rect(l, t, r - l, b - t); g2.clip(); g2.fillText(z.gain ? `${z.name} ${dbText(z.gain)}` : z.name, l + 6, t + 15); g2.restore();
+      shape(rc, 0.5); g2.stroke();
+      if (hl) { g2.setLineDash([]); g2.strokeStyle = '#eceef3'; g2.lineWidth = 1; shape(rc, 3); g2.stroke(); }
+      const name = z.gain ? `${z.name} ${dbText(z.gain)}` : z.name;
+      g2.globalAlpha = 1; g2.fillStyle = on ? '#fff' : c; g2.font = '600 12px system-ui, sans-serif';
+      if (!polar && !j && r - l > 30 && b - t > 18) {
+        g2.save(); shape(rc); g2.clip(); g2.fillText(name, l + 6, t + 15); g2.restore();
+      } else if (polar && !j) {
+        // En el radar, el nombre en medio del sector (si cabe).
+        const rm = (rOfF(rc[2]) + rOfF(rc[3])) / 2, am = angOf((rc[0] + rc[1]) / 2);
+        if ((rc[1] - rc[0]) * Math.PI * rm > 34 && rOfF(rc[3]) - rOfF(rc[2]) > 16) {
+          g2.save(); shape(rc); g2.clip(); g2.textAlign = 'center'; g2.fillText(name, cx() + rm * Math.cos(am), cy() + rm * Math.sin(am) + 4); g2.restore();
+        }
       }
     });
     g2.restore();
   });
-  if (drag?.kind === 'draw' && drag.rect) {
-    const [l, r, t, b] = box(drag.rect), c = addTo >= 0 ? colorOf(addTo) : colorOf(mix.zones.length);
-    g2.save(); g2.globalAlpha = 0.25; g2.fillStyle = c; g2.fillRect(l, t, r - l, b - t);
-    g2.globalAlpha = 1; g2.strokeStyle = c; g2.lineWidth = 2; g2.setLineDash([6, 4]); g2.strokeRect(l + 0.5, t + 0.5, r - l - 1, b - t - 1); g2.restore();
-  }
-  if (!mix.zones.length && !drag) {
-    g2.fillStyle = 'rgba(236,238,243,.5)'; g2.font = '13px system-ui, sans-serif'; g2.textAlign = 'center';
-    g2.fillText('Arrastra para recuadrar lo que quieras oír', (x0() + x1()) / 2, y0() + 22); g2.textAlign = 'left';
+  const preview = (rects, c, alpha) => {
+    g2.save();
+    for (const rc of rects) {
+      g2.globalAlpha = alpha; g2.fillStyle = c; shape(rc); g2.fill();
+      g2.globalAlpha = 1; g2.strokeStyle = c; g2.lineWidth = 2; g2.setLineDash([6, 4]); shape(rc, 0.5); g2.stroke();
+    }
+    g2.restore();
+  };
+  const next = addTo >= 0 ? colorOf(addTo) : colorOf(mix.zones.length);
+  if (drag?.kind === 'draw' && drag.rect) preview(polar ? [drag.rect] : wrapRect(drag.rect), next, 0.25);
+  else if (ghost && !drag) preview(ghost, next, 0.18);
+  if (!mix.zones.length && !drag && !ghost) {
+    g2.fillStyle = 'rgba(236,238,243,.55)'; g2.font = '13px system-ui, sans-serif'; g2.textAlign = 'center';
+    if (polar) g2.fillText('Arrastra para marcar lo que quieras oír', cx(), cy() - R() * 0.55);
+    else g2.fillText('Arrastra para recuadrar lo que quieras oír', (x0() + x1()) / 2, y0() + 22);
+    g2.textAlign = 'left';
   }
 }
+// La cuadrícula: finas las líneas de cada casilla; más marcadas, los Do (cambio de octava) y los
+// bordes de los rumbos.
+const FINE = 'rgba(125,131,150,.13)', BOLD = 'rgba(160,166,186,.42)';
+const COMPASS = ['S', 'SO', 'O', 'NO', 'N', 'NE', 'E', 'SE', 'S'];
+const isBold = (p) => Math.abs(Math.abs(p) % 0.25 - STEP_P) < 1e-9; // ±0,125, ±0,375…: bordes de rumbo
+/** Rumbo de una posición (en el radar puede venir de fuera de −1…1). */
+const dirOf = (p) => COMPASS[Math.round(((((p + 1) % 2) + 2) % 2) / 0.25)];
+const fName = (i) => grid[i].name || hz(grid[i].f);
 function axes() {
-  g2.font = '12px system-ui, sans-serif'; g2.fillStyle = '#7d8396';
-  for (const f of [50, 100, 250, 500, 1000, 2500, 5000, 10000]) if (mix.fc.every((g) => Math.abs(yOf(g) - yOf(f)) > 14)) g2.fillText(hz(f), 4, yOf(f) + 4);
-  g2.fillStyle = '#a7adbd'; g2.font = '13px system-ui, sans-serif';
-  g2.fillText('Izquierda', x0() + 4, H - 10);
-  g2.textAlign = 'center'; g2.fillText('Centro', xOf(0), H - 10);
-  g2.textAlign = 'right'; g2.fillText('Derecha', x1() - 4, H - 10); g2.textAlign = 'left';
-  // La rejilla de ayuda: líneas finas a trazos.
-  const line = (kind, i) => {
-    const act = (drag?.kind === kind && drag.i === i) || (hover?.kind === kind && hover.i === i), out = drag?.kind === kind && drag.i === i && drag.out;
-    g2.strokeStyle = out ? '#ff5a36' : act ? '#ffd2c6' : 'rgba(255,177,158,.38)'; g2.lineWidth = act ? 1.5 : 1;
-    g2.setLineDash(out ? [6, 5] : act ? [] : [4, 4]);
-    g2.fillStyle = out ? '#ff5a36' : act ? '#ffd2c6' : '#c9a196';
-    return out;
-  };
-  mix.fc.forEach((f, i) => {
-    const y = yOf(f), out = line('fcut', i);
-    g2.beginPath(); g2.moveTo(x0() - 4, y); g2.lineTo(x1(), y); g2.stroke(); g2.setLineDash([]);
-    g2.font = '600 12px system-ui, sans-serif'; g2.fillText(out ? 'quitar' : hz(f), 4, y + 4);
+  if (polar) return radarAxes();
+  g2.lineWidth = 1; g2.setLineDash([]);
+  grid.forEach((l, i) => {
+    if (!i || i === NF - 1) return;
+    const y = Math.round(yOf(l.f)) + 0.5;
+    g2.strokeStyle = l.oct ? BOLD : FINE; g2.beginPath(); g2.moveTo(x0() - (l.oct ? 6 : 0), y); g2.lineTo(x1(), y); g2.stroke();
   });
-  mix.pc.forEach((p, i) => {
-    const x = xOf(p), out = line('pcut', i);
-    g2.beginPath(); g2.moveTo(x, y0()); g2.lineTo(x, y1() + 6); g2.stroke(); g2.setLineDash([]);
-    g2.beginPath(); g2.arc(x, y1() + 6, 3.5, 0, Math.PI * 2); g2.fill();
-    if (out) { g2.font = '600 12px system-ui, sans-serif'; g2.textAlign = 'center'; g2.fillText('quitar', x, y1() + 22); g2.textAlign = 'left'; }
+  for (const p of GRID_P) {
+    const x = Math.round(xOf(p)) + 0.5;
+    g2.strokeStyle = isBold(p) ? BOLD : FINE; g2.beginPath(); g2.moveTo(x, y0()); g2.lineTo(x, y1() + (isBold(p) ? 5 : 0)); g2.stroke();
+  }
+  g2.strokeStyle = 'rgba(125,131,150,.35)'; g2.strokeRect(x0() + 0.5, y0() + 0.5, x1() - x0() - 1, y1() - y0() - 1);
+  // Las octavas, a la izquierda; los rumbos, abajo (el sur, en los dos extremos).
+  g2.font = '12px system-ui, sans-serif'; g2.fillStyle = '#8f95a8'; g2.textAlign = 'right';
+  grid.forEach((l) => { if (l.oct) g2.fillText(l.name, x0() - 9, yOf(l.f) + 4); });
+  g2.fillStyle = '#a7adbd'; g2.font = '600 12px system-ui, sans-serif';
+  COMPASS.forEach((d, i) => {
+    const p = -1 + i * 0.25;
+    g2.textAlign = i === 0 ? 'left' : i === 8 ? 'right' : 'center';
+    g2.fillText(d, xOf(p) + (i === 0 ? 3 : i === 8 ? -3 : 0), y1() + 20);
   });
-  g2.lineWidth = 1;
-  const ghost = (ax, ay, bx, by, label, lx, ly, align) => {
-    g2.strokeStyle = 'rgba(255,255,255,.35)'; g2.setLineDash([3, 4]);
-    g2.beginPath(); g2.moveTo(ax, ay); g2.lineTo(bx, by); g2.stroke(); g2.setLineDash([]);
-    g2.fillStyle = '#eceef3'; g2.font = '600 12px system-ui, sans-serif'; g2.textAlign = align; g2.fillText(label, lx, ly); g2.textAlign = 'left';
-  };
-  if (!drag && hover?.kind === 'addf' && canAddF(mix, hover.f)) { const y = yOf(hover.f); ghost(x0(), y, x1(), y, `+ ${hz(hover.f)}`, 4, y + 4, 'left'); }
-  if (!drag && hover?.kind === 'addp' && canAddP(mix, hover.p)) { const x = xOf(hover.p); ghost(x, y0(), x, y1(), '+ corte', x, y1() + 16, 'center'); }
-  if (drag?.out && (drag.kind === 'rect')) { g2.fillStyle = '#ff5a36'; g2.font = '600 12px system-ui, sans-serif'; g2.fillText('soltar para quitar', x0() + 6, y1() - 8); }
+  g2.textAlign = 'left';
+  readout();
+}
+/** Radar: anillos de las notas, radios de las columnas, los rumbos alrededor y las octavas detrás. */
+function radarAxes() {
+  const X = cx(), Y = cy(), Rr = R(), ri = r0();
+  g2.lineWidth = 1; g2.setLineDash([]);
+  grid.forEach((l, i) => {
+    if (!i) return;
+    g2.strokeStyle = l.oct ? BOLD : i === NF - 1 ? 'rgba(125,131,150,.45)' : FINE;
+    g2.beginPath(); g2.arc(X, Y, rOfF(l.f), 0, Math.PI * 2); g2.stroke();
+  });
+  g2.strokeStyle = FINE; g2.beginPath(); g2.arc(X, Y, ri, 0, Math.PI * 2); g2.stroke();
+  for (const p of GRID_P.slice(0, -1)) {
+    const a = angOf(p), c = Math.cos(a), s2 = Math.sin(a), bold = isBold(p);
+    g2.strokeStyle = bold ? BOLD : FINE;
+    g2.beginPath(); g2.moveTo(X + ri * c, Y + ri * s2); g2.lineTo(X + (Rr + (bold ? 5 : 0)) * c, Y + (Rr + (bold ? 5 : 0)) * s2); g2.stroke();
+  }
+  // Rumbos en la corona y octavas por detrás (abajo, donde menos se usa).
+  g2.fillStyle = '#a7adbd'; g2.font = '600 13px system-ui, sans-serif'; g2.textAlign = 'center';
+  COMPASS.slice(0, 8).forEach((d, i) => {
+    const a = angOf(-1 + i * 0.25);
+    g2.fillText(d, X + (Rr + RING / 2 + 1) * Math.cos(a), Y + (Rr + RING / 2 + 1) * Math.sin(a) + 4.5);
+  });
+  g2.font = '11px system-ui, sans-serif'; g2.fillStyle = '#8f95a8'; g2.textAlign = 'left';
+  grid.forEach((l) => { if (l.oct && rOfF(l.f) > ri + 8) g2.fillText(l.name, X + 4, Y + rOfF(l.f) - 3); });
+  readout();
+}
+/** Lo de debajo del ratón (o lo que se está dibujando): rumbo y notas, arriba a la izquierda. */
+function readout() {
+  let t = '';
+  if (drag?.kind === 'draw' && drag.rect) {
+    const [p0, p1, f0, f1] = drag.rect, a = dirOf(p0 + STEP_P / 2), b = dirOf(p1 - STEP_P / 2);
+    t = `${a === b ? a : `${a}–${b}`} · ${fName(nearF(f0))}–${fName(nearF(f1))}`;
+  } else if (drag?.kind === 'rect' || drag?.kind === 'edge') {
+    const rc = mix.zones[drag.k]?.rects[drag.j];
+    if (rc) t = `${fName(nearF(rc[2]))}–${fName(nearF(rc[3]))} (${hz(rc[2])}–${hz(rc[3])})`;
+    if (drag.out) t = 'Soltar para quitar';
+  } else if (hover && !drag) {
+    const p = polar ? scr.p : pOf(hover.x), f = fOf(clampY(hover.y)), [i, j] = cellF(f);
+    if (i !== j || i < NF - 1) {
+      const b = i === j ? i + 1 : j;
+      t = `${dirOf(p)} · ${fName(i)}–${fName(b)} (${hz(grid[i].f)}–${hz(grid[b].f)})`;
+    }
+  }
+  if (!t) return;
+  g2.font = '600 12px system-ui, sans-serif';
+  const w = g2.measureText(t).width + 14, x = polar ? 6 : x0() + 6, y = polar ? 6 : y0() + 6;
+  g2.fillStyle = 'rgba(15,17,21,.82)'; g2.beginPath(); g2.roundRect(x, y, w, 22, 6); g2.fill();
+  g2.fillStyle = drag?.out ? '#ff5a36' : '#eceef3'; g2.fillText(t, x + 7, y + 15);
+}
+/** Radar: el mapa de calor en polar (se rehace al cambiar el mapa o el tamaño; en medio, se reutiliza). */
+const polarHeat = { cv: document.createElement('canvas'), key: '' };
+function radarHeat() {
+  if (!heatPixels) return null;
+  const Rr = Math.round(R()), ri = r0(), key = `${heatStamp}:${Rr}`;
+  if (polarHeat.key === key) return polarHeat.cv;
+  polarHeat.key = key;
+  const n = 2 * Rr, c = polarHeat.cv;
+  c.width = n; c.height = n;
+  const out = new ImageData(n, n), src = heatPixels.data, P = HEAT_P, F = HEAT_F;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const dx = i + 0.5 - Rr, dy = j + 0.5 - Rr, r = Math.hypot(dx, dy);
+      if (r < ri || r > Rr) continue;
+      // Columna (dando la vuelta por detrás: los dos extremos son vecinos) y fila (los agudos, arriba en la imagen).
+      const u = ((Math.atan2(dx, -dy) / Math.PI + 1) / 2) * P - 0.5, v = (1 - (r - ri) / (Rr - ri)) * F - 0.5;
+      const ua = Math.floor(u), ta = u - ua, va = Math.max(0, Math.min(F - 1, Math.floor(v))), vb = Math.min(F - 1, va + 1), tb = Math.max(0, Math.min(1, v - va));
+      const c0 = ((ua % P) + P) % P, c1 = (c0 + 1) % P, o = (j * n + i) * 4;
+      for (let k = 0; k < 4; k++) {
+        const a = src[(va * P + c0) * 4 + k] * (1 - ta) + src[(va * P + c1) * 4 + k] * ta;
+        const b = src[(vb * P + c0) * 4 + k] * (1 - ta) + src[(vb * P + c1) * 4 + k] * ta;
+        out.data[o + k] = a * (1 - tb) + b * tb;
+      }
+    }
+  }
+  c.getContext('2d').putImageData(out, 0, 0);
+  return c;
 }
 let bL, bR;
 function dots(aL, aR, color) {
@@ -650,7 +767,8 @@ function dots(aL, aR, color) {
     const l = 10 ** (bL[k] / 20), r = 10 ** (bR[k] / 20), p = (r * r - l * l) / (r * r + l * l + 1e-12);
     const s = Math.min(5, 1 + (db - minDb) / 9);
     g2.globalAlpha = Math.min(1, 0.25 + (db - minDb) / 40);
-    g2.fillRect(xOf(p * 0.97) - s / 2, yOf(f) - s / 2, s, s);
+    const [px, py] = toS(xOf(p * 0.97), yOf(f));
+    g2.fillRect(px - s / 2, py - s / 2, s, s);
   }
   g2.globalAlpha = 1;
 }
@@ -658,7 +776,8 @@ function draw() {
   requestAnimationFrame(draw);
   if (!W) return;
   g2.clearRect(0, 0, W, H);
-  if (heatShown) { g2.imageSmoothingEnabled = true; g2.drawImage(heatShown, x0(), y0(), x1() - x0(), y1() - y0()); }
+  if (heatShown && polar) { const c = radarHeat(); if (c) g2.drawImage(c, cx() - c.width / 2, cy() - c.height / 2); }
+  else if (heatShown) { g2.imageSmoothingEnabled = true; g2.drawImage(heatShown, x0(), y0(), x1() - x0(), y1() - y0()); }
   zones();
   if (inL) { dots(inL, inR, 'rgba(180,186,204,.45)'); dots(outL, outR, '#ff6b4a'); }
   axes();
@@ -668,5 +787,15 @@ push();
 heatChanged();
 status();
 
+// Radar o plano (se recuerda en el navegador).
+function setView(radar) {
+  polar = radar;
+  try { localStorage.setItem('chordbook.mixer.view', radar ? 'radar' : 'plano'); } catch { /* sin recordar */ }
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.view === 'radar') === radar)));
+  hover = null;
+}
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view === 'radar')));
+setView(polar);
+
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, setView, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };

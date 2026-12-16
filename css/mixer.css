@@ -39,6 +39,14 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-tag-r[aria-pressed=true] { color: var(--c); }
 .mx-tag:has(.mx-tag-b[aria-pressed=true]) { border-color: var(--c); background: color-mix(in srgb, var(--c) 22%, #1d2029); }
 .mx-name { font: 600 13px system-ui, sans-serif; min-height: 34px; width: 11em; padding: 0 12px; border-radius: 999px; border: 1px solid var(--c, var(--accent)); background: #1d2029; color: var(--ink); outline: none; }
+.mx-presets { display: flex; gap: 6px; align-items: stretch; flex: none; }
+.mx-rose { display: grid; grid-template-columns: repeat(3, 36px); grid-auto-rows: 28px; gap: 3px; }
+.mx-rose button, .mx-bands button { min-height: 0; padding: 0; border-radius: 7px; font-size: 12px; }
+.mx-rose .mx-rose-all { font-size: 11px; color: var(--muted); }
+.mx-rose button:hover, .mx-bands button:hover { border-color: #3a404c; }
+.mx-bands { display: grid; grid-auto-rows: 28px; gap: 3px; width: 66px; }
+.mx-bands button { color: var(--muted); }
+.mx-bands button[aria-pressed=true] { color: var(--ink); background: #2a2f3b; border-color: #4a5160; }
 .mx-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .mx-acts > button { min-height: 38px; font-size: 13px; }
 .mx-acts > button:disabled { opacity: 0.45; cursor: default; }
