@@ -301,7 +301,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     con las plantillas de mayor, menor, séptima y menor séptima; para que no salte por una
     nota de paso, se elige el camino más probable en el tiempo (Viterbi) y la tonalidad, con
     los perfiles de Krumhansl (`js/harmony.js`). Cada selección tiene los suyos y se suman las
-    escuchas (en esta ventana). **Zonas**: se recuadran arrastrando en un
+    escuchas (en esta ventana). Si la app no dice por dónde va (una pestaña de antes de
+    actualizar), salen igual, con el tiempo que lleva sonando en la ventana (y un aviso); el
+    panel dice también qué falta si aún no hay ninguno. **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
     callar; las elegidas se suman (sin ninguna, suena todo). Un recuadro se mueve

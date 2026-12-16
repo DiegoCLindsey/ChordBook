@@ -137,24 +137,40 @@ $('#mx-auto').addEventListener('click', async () => {
 // los acordes y la tonalidad (harmony.js).
 let posState = null; // { id, pos, playing, at } de la app
 const songPos = () => (posState && posState.id === songId ? posState.pos + (posState.playing ? (Date.now() - posState.at) / 1000 : 0) : null);
+// Si la app no dice por dónde va (una pestaña de antes de actualizar, o la canción no está cargada
+// en el reproductor), los acordes van igual, con el tiempo que lleva sonando aquí (sin ir a ellos).
+let localT = 0;
+const local = () => !(posState && posState.id === songId);
 // Lo que va por detrás el croma: el motor (2048 + 6 × 512 muestras), medio tramo y la captura (a ojo).
 const lagSecs = () => (2048 + 6 * 512 + (TICK_HOPS * 512) / 2) / (ac?.sampleRate || 48000) + 0.05;
 const grams = new Map(); // canción y selección → Chromagram
 const selSig = () => { const e = engineParams(mix, soft); return e.zones.length ? JSON.stringify([e.zones.map((z) => [z.rects, z.layer]), e.inv, e.floor]) : 'todo'; };
 function gram(make = false) {
-  const key = `${songId}|${selSig()}`;
+  const key = `${songId}|${local() ? 'aquí|' : ''}${selSig()}`;
   if (!grams.has(key) && make) grams.set(key, new Chromagram());
   return grams.get(key) || null;
 }
 let chordsDirty = true, chordsAt = 0, chordsShown = null, chordsOpen = false;
 try { chordsOpen = localStorage.getItem('chordbook.mixer.chords') === '1'; } catch { /* cerrado */ }
 function chordTick(t) {
-  const at = songPos();
-  if (at === null || !posState.playing) return;
-  gram(true).add(at - lagSecs(), t.chroma);
+  if (local()) {
+    localT += (t.hops * 512) / (ac?.sampleRate || 48000);
+    gram(true).add(localT - lagSecs(), t.chroma);
+  } else {
+    if (!posState.playing) return;
+    gram(true).add(songPos() - lagSecs(), t.chroma);
+  }
   chordsDirty = true;
 }
-function chordSong() { chordsDirty = true; chordsShown = null; drawChords(true); }
+function chordSong() { localT = 0; chordsDirty = true; chordsShown = null; drawChords(true); }
+/** Qué pasa, si aún no hay acordes. */
+function chordsWait(res) {
+  if (!stream) return 'Pulsa «Empezar» y dale al play: los acordes salen mientras suena.';
+  if (!songId) return 'Abre una canción en ChordBook y dale al play.';
+  if (!local() && !posState.playing) return 'La canción está parada: dale al play en ChordBook.';
+  if (res?.secs) return `Escuchando${chosen(mix).length ? ' lo elegido' : ''}… salen en unos segundos (cada selección tiene los suyos).`;
+  return 'Dale al play: los acordes salen mientras suena (de lo que tengas elegido; cada selección tiene los suyos).';
+}
 function chordName(c, key) {
   return chordText({ root: c.root, suffix: c.suffix, bass: null }, { offset: 0, notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(key?.pc ?? 0, !!key?.minor) });
 }
@@ -175,13 +191,21 @@ function drawChords(force = false) {
     $('#mx-ch-key').textContent = key ? `Tonalidad: ${noteName(key.pc, { notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(key.pc, key.minor) })} ${key.minor ? 'menor' : 'mayor'}` : '';
     $('#mx-ch-secs').textContent = res?.secs ? `escuchado ${clock(res.secs)}` : '';
     $('#mx-ch-copy').disabled = !res?.segs.length;
+    const here = local();
+    $('#mx-ch-note').hidden = !(here && songId && stream);
     $('#mx-ch-list').innerHTML = res?.segs.length
-      ? res.segs.map((c, i) => `<button type="button" class="mx-ch-c" data-i="${i}" data-t="${c.t0}" title="Ir a ${clock(c.t0)}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</button>`).join('')
-      : `<p class="mx-ch-empty">${stream ? 'Dale al play: los acordes salen mientras suena (de lo que tengas elegido; cada selección tiene los suyos).' : 'Pulsa «Empezar» y dale al play: los acordes salen mientras suena.'}</p>`;
+      ? res.segs.map((c, i) => (here
+        ? `<span class="mx-ch-c" data-i="${i}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</span>`
+        : `<button type="button" class="mx-ch-c" data-i="${i}" data-t="${c.t0}" title="Ir a ${clock(c.t0)}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</button>`)).join('')
+      : `<p class="mx-ch-empty">${chordsWait(res)}</p>`;
     $('#mx-ch-now').hidden = !res?.segs.length;
   }
+  // Sin acordes aún: qué pasa (puede cambiar sin que haya nada nuevo que sacar)
+  const em = $('#mx-ch-list .mx-ch-empty');
+  if (em) { const w = chordsWait(chordsShown); if (em.textContent !== w) em.textContent = w; }
+  $('#mx-ch-note').hidden = !(local() && songId && stream);
   // El que suena ahora y el siguiente
-  const t = songPos(), segs = chordsShown?.segs || [];
+  const t = local() ? localT : songPos(), segs = chordsShown?.segs || [];
   if (t === null || !segs.length) return;
   let i = segs.findIndex((c) => t >= c.t0 && t < c.t1);
   // Escuchando por primera vez, lo último sacado va un poco por detrás: sigue siendo ese.
@@ -574,7 +598,11 @@ if (chan) {
   chan.onmessage = (e) => {
     const m = e.data || {};
     if (m.type === 'song') { if (sameVersion(m.v) || appOld) useSong(m); }
-    else if (m.type === 'pos') { posState = m; }
+    else if (m.type === 'pos') {
+      const was = local();
+      posState = m;
+      if (was !== local()) { chordsShown = null; drawChords(true); } // ya sabe por dónde va (o deja de saberlo)
+    }
     else if (m.type === 'hi') say({ type: 'hello', v: MIX_V });
     else if (m.type === 'ask') say({ type: 'on', on: !!stream });
   };

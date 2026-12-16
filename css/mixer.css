@@ -87,7 +87,10 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 #mx-ch-next { font-size: 15px; color: var(--muted); }
 .mx-ch-list { display: flex; flex-wrap: wrap; gap: 4px; max-height: 120px; overflow-y: auto; }
 .mx-ch-c { min-height: 34px; padding: 0 10px; font-size: 14px; display: inline-flex; align-items: baseline; gap: 6px; }
+span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #1d2029; align-items: center; }
 .mx-ch-c small { font: 500 10px system-ui, sans-serif; color: var(--muted); font-variant-numeric: tabular-nums; }
 .mx-ch-c.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .mx-ch-c.on small { color: #ffe2da; }
+.mx-ch-note { margin: 0; font-size: 12px; color: #e8c170; }
+.mx-ch-note[hidden] { display: none; }
 .mx-ch-empty { font-size: 13px; color: var(--muted); }
