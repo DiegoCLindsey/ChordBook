@@ -253,7 +253,7 @@ test('motor: cada cosa suena en su zona (posición y frecuencia)', () => {
 });
 
 // ---------- Mapa de calor ----------
-import { HEAT_F, HEAT_P, HEAT_V, HEAT_L, packHeat, mergeHeat, heatValues, heatLayer, parseHeat, setLayer, LAYERS } from '../js/mixer.js';
+import { HEAT_F, HEAT_P, HEAT_V, HEAT_L, packHeat, mergeHeat, heatValues, heatLayer, parseHeat, setLayer, LAYERS, inMap } from '../js/mixer.js';
 const FP = HEAT_F * HEAT_P;
 
 const rowOf = (hz) => Math.floor(Math.log(hz / 30) / Math.log(16000 / 30) * HEAT_F);
@@ -438,4 +438,13 @@ test('tramos: el croma da la nota exacta (también en los graves) y las celdas, 
   cells.forEach((v, i) => { if (v > cells[best]) best = i; });
   assert.equal(best, 4 * CELL_P + 0, `celda ${best}`);
   assert.equal(CELLS, 3 * CELL_B * CELL_P);
+});
+
+test('mezclador: qué zonas se ven con el mapa de cada capa', () => {
+  const z = (layer) => (layer ? { layer } : {});
+  const seen = (view) => [undefined, 'amb', 'perc', 'harm', 'all'].filter((l) => inMap(z(l), view)).map((l) => l || 'dir');
+  assert.deepEqual(seen('dir'), ['dir', 'harm', 'all']);
+  assert.deepEqual(seen('amb'), ['amb', 'harm', 'all']);
+  assert.deepEqual(seen('perc'), ['perc', 'all']);
+  assert.deepEqual(seen('all'), ['dir', 'amb', 'perc', 'harm', 'all']);
 });

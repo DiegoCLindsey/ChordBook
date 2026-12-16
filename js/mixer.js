@@ -303,6 +303,12 @@ export function setLayer(m, k, layer) {
   const { layer: _old, ...rest } = z;
   return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...rest, ...(layer !== 'dir' ? { layer } : {}) } : x)) };
 }
+/** Si una zona se ve con el mapa de una capa ('dir', 'amb', 'perc' o 'all'): con el de todo, todas;
+ *  si no, las de esa capa y las que la cogen entera (todo; y sin golpes, en lo directo y el ambiente). */
+export function inMap(z, view) {
+  const l = z?.layer || 'dir';
+  return view === 'all' || l === view || l === 'all' || (l === 'harm' && (view === 'dir' || view === 'amb'));
+}
 
 // ---------- Zonas ----------
 /** Zona y rectángulo bajo un punto (la última dibujada, encima): { k, j } o null. */

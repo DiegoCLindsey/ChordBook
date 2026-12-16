@@ -37,6 +37,8 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-tag:hover :is(.mx-tag-r, .mx-tag-x), :is(.mx-tag-r, .mx-tag-x):focus-visible, .mx-tag-r[aria-pressed=true] { opacity: 1; }
 :is(.mx-tag-r, .mx-tag-x):hover { color: var(--ink); }
 .mx-tag-r[aria-pressed=true] { color: var(--c); }
+.mx-tag.hid { opacity: 0.5; border-style: dashed; }
+.mx-tag.hid:hover, .mx-tag.hid:focus-within { opacity: 1; }
 .mx-tag:has(.mx-tag-b[aria-pressed=true]) { border-color: var(--c); background: color-mix(in srgb, var(--c) 22%, #1d2029); }
 .mx-name { font: 600 13px system-ui, sans-serif; min-height: 34px; width: 11em; padding: 0 12px; border-radius: 999px; border: 1px solid var(--c, var(--accent)); background: #1d2029; color: var(--ink); outline: none; }
 .mx-presets { display: flex; gap: 6px; align-items: stretch; flex: none; }

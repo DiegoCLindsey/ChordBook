@@ -12,7 +12,7 @@ import {
   newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
   setGain, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
   presetRects, presetName, DIRS,
-  mergeHeat, heatValues, heatLayer, setLayer, TICK_HOPS, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
+  mergeHeat, heatValues, heatLayer, setLayer, inMap, TICK_HOPS, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, clock } from './harmony.js';
@@ -223,8 +223,13 @@ function setMap(v) {
   mapView = v;
   try { localStorage.setItem('chordbook.mixer.map', v); } catch { /* sin recordar */ }
   document.querySelectorAll('[data-map]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.map === v)));
+  if (addTo >= 0 && !inMap(mix.zones[addTo], v)) addTo = -1;
+  hover = null;
   heatChanged();
+  renderZones();
 }
+/** Si la zona k se ve en el mapa (las de otra capa se ocultan; su chip, más apagado). */
+const shown = (k) => inMap(mix.zones[k], mapView);
 function heatChanged() {
   heatShown = heatImage(heatLayer(heatValues(currentHeat()), mapView));
   $('#mx-reheat').disabled = !heatShown && !live.secs;
@@ -433,7 +438,7 @@ let zonesShape = '';
 function renderZones() {
   const el = $('#mx-tags');
   // Si solo cambia lo elegido, se actualiza en su sitio: rehacerlas a cada clic rompería el doble clic.
-  const shape = JSON.stringify([mix.zones.map((z) => [z.name, z.layer]), edit, addTo, layK]);
+  const shape = JSON.stringify([mix.zones.map((z) => [z.name, z.layer]), edit, addTo, layK, mapView]);
   if (shape === zonesShape) {
     el.querySelectorAll('.mx-tag').forEach((x) => {
       const k = Number(x.dataset.k), z = mix.zones[k], g = x.querySelector('.mx-tag-g');
@@ -447,7 +452,7 @@ function renderZones() {
   zonesShape = shape;
   el.innerHTML = mix.zones.map((z, k) => (edit?.k === k
     ? `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(z.name)}" placeholder="Nombre" aria-label="Nombre de la zona" style="--c:${colorOf(k)}">`
-    : `<span class="mx-tag" data-k="${k}" style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}</button>`
+    : `<span class="mx-tag${shown(k) ? '' : ' hid'}" data-k="${k}"${shown(k) ? '' : ' title="En otra capa del mapa: no se ve en él (pasa el ratón para verla)"'} style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}</button>`
       + `<button type="button" class="mx-tag-l${z.layer ? ' on' : ''}" aria-haspopup="menu" aria-expanded="${layK === k}" aria-label="Qué coge «${esc(z.name)}»: ${LAYER_TXT[z.layer || 'dir']}" title="Qué parte del sonido coge">${LAYER_TXT[z.layer || 'dir']}</button>`
       + `<button type="button" class="mx-tag-g${z.gain ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}" title="Volumen (o la rueda del ratón encima)">${dbText(z.gain)}</button>`
       + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
@@ -620,6 +625,7 @@ function hit(x, y) {
   const inPlot = x >= x0() - EDGE && x <= x1() + EDGE && y >= y0() - EDGE && y <= y1() + EDGE;
   if (inPlot) {
     for (let k = mix.zones.length - 1; k >= 0; k--) {
+      if (!shown(k)) continue; // de otra capa: no se ve ni se toca
       for (let j = mix.zones[k].rects.length - 1; j >= 0; j--) {
         const [l, r, t, b] = box(mix.zones[k].rects[j]);
         if (x < l - EDGE || x > r + EDGE || y < t - EDGE || y > b + EDGE) continue;
@@ -795,6 +801,14 @@ function zones() {
   const any = mix.sel.some(Boolean);
   mix.zones.forEach((z, k) => {
     const c = colorOf(k), on = !!mix.sel[k], hl = hoverZone === k || ((hover?.kind === 'rect' || hover?.kind === 'edge') && hover.k === k);
+    if (!shown(k)) {
+      // De otra capa: no se pinta; con el ratón en su chip, solo su contorno, para encontrarla.
+      if (hoverZone !== k) return;
+      g2.save(); g2.globalAlpha = 0.8; g2.strokeStyle = c; g2.lineWidth = 1.25; g2.setLineDash([3, 4]);
+      z.rects.forEach((rc) => { shape(rc, 0.5); g2.stroke(); });
+      g2.restore();
+      return;
+    }
     g2.save();
     z.rects.forEach((rc, j) => {
       const [l, r, t, b] = box(rc);
