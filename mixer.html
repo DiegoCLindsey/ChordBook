@@ -17,6 +17,18 @@
   </header>
   <p class="mx-err" id="mx-err" role="alert" hidden></p>
   <main class="mx-scr">
+    <div class="mx-bar">
+      <div class="mx-seg" role="group" aria-label="Vista">
+        <button type="button" data-view="radar" aria-pressed="true" title="Radar: la posición es el ángulo (los extremos se juntan detrás) y la frecuencia, la distancia (graves en el centro)">Radar</button>
+        <button type="button" data-view="plano" aria-pressed="false" title="Plano: la posición a lo ancho y la frecuencia hacia arriba">Plano</button>
+      </div>
+      <div class="mx-seg" role="group" aria-label="Qué se ve en el mapa (y qué cogen las zonas nuevas)">
+        <button type="button" data-map="dir" aria-pressed="true" title="Sonido directo: lo que suena igual en los dos lados, en su sitio. Las zonas que marques, solo eso">Directo</button>
+        <button type="button" data-map="amb" aria-pressed="false" title="Ambiente: ecos, reverberación y sonidos abiertos. Las zonas que marques, solo eso">Ambiente</button>
+        <button type="button" data-map="perc" aria-pressed="false" title="Golpes: batería y ataques, lo que dura poco. Las zonas que marques, solo eso">Golpes</button>
+        <button type="button" data-map="all" aria-pressed="false" title="Todo: directo y ambiente juntos. Las zonas que marques, todo">Todo</button>
+      </div>
+    </div>
     <canvas id="mx-map" aria-label="Mapa del sonido en una cuadrícula: la posición estéreo (como una brújula: el centro al norte, la izquierda al oeste, la derecha al este y los extremos al sur) y la frecuencia, por notas (una línea cada 3 semitonos, más marcada en cada Do). En el radar, la posición es el ángulo y la frecuencia, la distancia al centro; en el plano, a lo ancho y hacia arriba. Arrastra en un hueco para recuadrar una zona (de casilla en casilla); pulsa un recuadro para oír su zona o dejar de oírla; arrástralo para moverlo, por los bordes para estirarlo o fuera para quitarlo."></canvas>
     <div class="mx-foot">
       <div class="mx-presets">
@@ -39,10 +51,6 @@
       </div>
       <div class="mx-tags" id="mx-tags" role="group" aria-label="Zonas"></div>
       <div class="mx-acts">
-        <div class="mx-seg" role="group" aria-label="Vista">
-          <button type="button" data-view="radar" aria-pressed="true" title="Radar: la posición es el ángulo (los extremos se juntan detrás) y la frecuencia, la distancia (graves en el centro)">Radar</button>
-          <button type="button" data-view="plano" aria-pressed="false" title="Plano: la posición a lo ancho y la frecuencia hacia arriba">Plano</button>
-        </div>
         <div class="mx-seg" role="group" aria-label="Lo que no está elegido">
           <button type="button" data-f="aislar" aria-pressed="true" title="Lo que no está elegido no suena">Aislar</button>
           <button type="button" data-f="realzar" aria-pressed="false" title="Lo que no está elegido suena más bajo">Realzar</button>
@@ -54,10 +62,19 @@
       </div>
     </div>
   </main>
-  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen de la zona" hidden>
+  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen y capa de la zona" hidden>
     <div class="mx-gain-h"><span id="mx-gain-name"></span><output id="mx-gain-v">0 dB</output></div>
     <input type="range" id="mx-gain-r" min="-18" max="12" step="1" value="0" aria-label="Volumen en dB">
-    <button type="button" id="mx-gain-0">0 dB</button>
+    <div class="mx-gain-f">
+      <button type="button" id="mx-gain-0">0 dB</button>
+      <label>Coge <select id="mx-layer" aria-label="Qué parte del sonido coge la zona">
+        <option value="dir">lo directo</option>
+        <option value="amb">el ambiente</option>
+        <option value="perc">los golpes</option>
+        <option value="harm">todo menos golpes</option>
+        <option value="all">todo</option>
+      </select></label>
+    </div>
   </div>
   <script type="module" src="js/mixer-page.js"></script>
 </body>

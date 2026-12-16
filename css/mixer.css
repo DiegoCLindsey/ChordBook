@@ -54,10 +54,16 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-seg button { background: transparent; border: 0; color: #c9cdd8; min-height: 34px; padding: 0 12px; border-radius: 8px; font-size: 13px; }
 .mx-seg button[aria-pressed=true] { background: var(--accent); color: #fff; }
 .mx-acts > button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.mx-gain { --c: var(--accent); position: fixed; z-index: 10; width: 220px; background: #1d2029; border: 1px solid var(--c); border-radius: 12px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); display: grid; gap: 8px; }
+.mx-gain { --c: var(--accent); position: fixed; z-index: 10; width: 280px; background: #1d2029; border: 1px solid var(--c); border-radius: 12px; padding: 10px 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.5); display: grid; gap: 8px; }
 .mx-gain[hidden] { display: none; }
 .mx-gain-h { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; }
 .mx-gain-h span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mx-gain-h output { font-variant-numeric: tabular-nums; color: var(--c); }
 .mx-gain input { width: 100%; accent-color: var(--c); }
 .mx-gain button { min-height: 30px; font-size: 12px; justify-self: start; }
+.mx-gain-f { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mx-gain-f label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.mx-gain select { font: 600 12px system-ui, sans-serif; background: #12141b; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; min-height: 30px; padding: 0 6px; }
+.mx-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 0 0 8px; }
+.mx-bar .mx-seg button { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.mx-tag-l { font: 600 10px system-ui, sans-serif; color: var(--c); border: 1px solid currentColor; border-radius: 6px; padding: 1px 5px; text-transform: lowercase; }

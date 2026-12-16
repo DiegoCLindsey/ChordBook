@@ -32,11 +32,11 @@ test('zonas: se recuadran (elegidas), se eligen, se nombran y se quitan', () => 
   m = addZone(m, BAJO, ' Bajo ');
   assert.deepEqual(m.zones, [{ name: 'Zona 1', rects: [VOZ] }, { name: 'Bajo', rects: [BAJO] }]);
   assert.deepEqual(m.sel, [true, true]);
-  assert.deepEqual(engineParams(m).zones, [{ rects: [VOZ], g: 1 }, { rects: [BAJO], g: 1 }]);
+  assert.deepEqual(engineParams(m).zones, [{ rects: [VOZ], g: 1, layer: 'dir' }, { rects: [BAJO], g: 1, layer: 'dir' }]);
   m = toggleZone(m, 1);
-  assert.deepEqual(engineParams(m), { zones: [{ rects: [VOZ], g: 1 }], inv: false, floor: 0 });
-  assert.deepEqual(engineParams(m, true), { zones: [{ rects: [VOZ], g: 1 }], inv: false, floor: SOFT });
-  assert.deepEqual(engineParams(invert(m)), { zones: [{ rects: [VOZ], g: 1 }], inv: true, floor: 0 });
+  assert.deepEqual(engineParams(m), { zones: [{ rects: [VOZ], g: 1, layer: 'dir' }], inv: false, floor: 0 });
+  assert.deepEqual(engineParams(m, true), { zones: [{ rects: [VOZ], g: 1, layer: 'dir' }], inv: false, floor: SOFT });
+  assert.deepEqual(engineParams(invert(m)), { zones: [{ rects: [VOZ], g: 1, layer: 'dir' }], inv: true, floor: 0 });
   assert.equal(engineParams(invert(clearSel(m))).inv, false, 'invertir nada es oír todo');
   assert.deepEqual(clearSel(invert(m)).sel, [false, false]);
   assert.equal(clearSel(invert(m)).inv, false);
@@ -198,14 +198,15 @@ function render(sep, L, R) {
 const rms = (a, from) => Math.sqrt(a.subarray(from).reduce((s, x) => s + x * x, 0) / (a.length - from));
 const tone = (f, n, g = 0.5) => Float32Array.from({ length: n }, (_, i) => g * Math.sin(2 * Math.PI * f * i / SR));
 
-test('motor: sin tocar nada devuelve lo mismo (con 2048 muestras de retardo)', () => {
+test('motor: sin tocar nada devuelve lo mismo (con su retardo: 2048 muestras más lo que mira hacia delante)', () => {
   const n = 128 * 200;
   const L = Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.05) * 0.4 + Math.sin(i * 0.31) * 0.2);
   const R = Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.07) * 0.3 + Math.sin(i * 0.31) * 0.2);
-  const sep = new Sep(SR);
+  const sep = new Sep(SR), d = sep.delay;
+  assert.equal(d, 2048 + 6 * 512);
   const [oL, oR] = render(sep, L, R);
   let err = 0;
-  for (let i = 4096; i < n; i++) err = Math.max(err, Math.abs(oL[i] - L[i - 2048]), Math.abs(oR[i] - R[i - 2048]));
+  for (let i = 2 * d; i < n; i++) err = Math.max(err, Math.abs(oL[i] - L[i - d]), Math.abs(oR[i - 0] - R[i - d]));
   assert.ok(err < 1e-4, `error ${err}`);
 });
 
@@ -252,13 +253,14 @@ test('motor: cada cosa suena en su zona (posición y frecuencia)', () => {
 });
 
 // ---------- Mapa de calor ----------
-import { HEAT_F, HEAT_P, HEAT_V, packHeat, mergeHeat, heatValues, parseHeat } from '../js/mixer.js';
+import { HEAT_F, HEAT_P, HEAT_V, HEAT_L, packHeat, mergeHeat, heatValues, heatLayer, parseHeat, setLayer, LAYERS } from '../js/mixer.js';
+const FP = HEAT_F * HEAT_P;
 
 const rowOf = (hz) => Math.floor(Math.log(hz / 30) / Math.log(16000 / 30) * HEAT_F);
 const colOf = (pan) => Math.min(HEAT_P - 1, Math.floor((pan + 1) / 2 * HEAT_P));
 /** Un mapa con «instrumentos»: [pan, desde Hz, hasta Hz, energía]. */
 function fakeHeat(parts) {
-  const h = new Float64Array(HEAT_F * HEAT_P);
+  const h = new Float64Array(HEAT_L * HEAT_F * HEAT_P); // en lo directo
   for (const [pan, f0, f1, e] of parts) for (let f = rowOf(f0); f <= rowOf(f1); f++) h[f * HEAT_P + colOf(pan)] += e;
   return h;
 }
@@ -267,7 +269,7 @@ test('mapa de calor: se guarda en poco, se lee igual y se va juntando por segund
   const a = packHeat(fakeHeat([[0, 100, 1000, 1]]), 30);
   assert.equal(a.v, HEAT_V);
   assert.equal(a.secs, 30);
-  assert.ok(a.data.length < 16500); // unos 16 KB (va solo en el navegador)
+  assert.ok(a.data.length < 50000); // unos 48 KB, las tres capas (va solo en el navegador)
   assert.deepEqual(parseHeat(JSON.parse(JSON.stringify(a))), a);
   assert.equal(parseHeat({ ...a, v: HEAT_V + 1 }), null, 'otra versión del cálculo: se rehace');
   assert.equal(parseHeat({ ...a, data: 'AAAA' }), null);
@@ -317,14 +319,16 @@ test('el motor apunta en el mapa dónde suena cada cosa', () => {
   const n = 128 * 300, sep = new Sep(SR);
   const g = tone(600, n), z = new Float32Array(n);
   render(sep, g, z); // a la izquierda
-  const left = sep.heat.reduce((t, v, i) => t + (i % HEAT_P === 0 ? v : 0), 0), all = sep.heat.reduce((t, v) => t + v, 0);
+  const dir = sep.heat.subarray(0, FP);
+  assert.ok(dir.reduce((t, v) => t + v, 0) / sep.heat.subarray(0, 2 * FP).reduce((t, v) => t + v, 0) > 0.99, 'un tono: directo');
+  const left = dir.reduce((t, v, i) => t + (i % HEAT_P === 0 ? v : 0), 0), all = dir.reduce((t, v) => t + v, 0);
   assert.ok(left / all > 0.95, 'a la izquierda');
-  assert.ok(sep.heat.reduce((t, v, i) => t + (Math.abs(Math.floor(i / HEAT_P) - rowOf(600)) <= 2 ? v : 0), 0) / all > 0.8, 'en su franja (±1/7 de octava: lo que da la FFT)');
+  assert.ok(dir.reduce((t, v, i) => t + (Math.abs(Math.floor(i / HEAT_P) - rowOf(600)) <= 2 ? v : 0), 0) / all > 0.8, 'en su franja (±1/7 de octava: lo que da la FFT)');
   assert.ok(sep.heatFrames > 0);
   sep.heatReset();
   render(sep, tone(1000, n), tone(1000, n)); // en el centro
-  const mid = sep.heat.reduce((t, v, i) => t + (Math.abs(i % HEAT_P - HEAT_P / 2) <= 1 ? v : 0), 0);
-  assert.ok(mid / sep.heat.reduce((t, v) => t + v, 0) > 0.95, 'en el centro');
+  const d2 = sep.heat.subarray(0, FP), mid = d2.reduce((t, v, i) => t + (Math.abs(i % HEAT_P - HEAT_P / 2) <= 1 ? v : 0), 0);
+  assert.ok(mid / d2.reduce((t, v) => t + v, 0) > 0.95, 'en el centro');
 });
 
 test('en los graves, más finos que la FFT, no quedan filas vacías en el mapa', () => {
@@ -335,4 +339,76 @@ test('en los graves, más finos que la FFT, no quedan filas vacías en el mapa',
   const rows = Array.from({ length: HEAT_F }, (_, f) => sep.heat.slice(f * HEAT_P, (f + 1) * HEAT_P).reduce((t, v) => t + v, 0));
   const empty = rows.flatMap((v, f) => (v > 0 ? [] : [f]));
   assert.deepEqual(empty, [], 'todas las filas con algo');
+});
+
+// ---------- Capas: directo / ambiente, golpes / sostenido ----------
+/** Ruido de semilla fija. */
+const noise = (n, seed, g = 0.2) => { let x = seed; return Float32Array.from({ length: n }, () => { x = (x * 16807) % 2147483647; return (x / 2147483647 - 0.5) * g; }); };
+/** Golpes: un chasquido (ruido corto que se apaga) cada cuarto de segundo. */
+const clicks = (n, g = 0.6) => { const a = noise(n, 7, 2 * g); for (let i = 0; i < n; i++) a[i] *= Math.exp(-(i % 11025) / 150); return a; };
+const ALL = [-1, 1, 30, 16000];
+const runL = (L, R, layer) => { const s = new Sep(SR); s.set({ zones: [{ rects: [ALL], g: 1, layer }] }); return render(s, L, R); };
+
+test('capas: lo abierto (distinto en cada lado) es ambiente; lo que suena igual, directo', () => {
+  const n = 128 * 400, from = 12000;
+  const c = tone(700, n, 0.2), nl = noise(n, 11), nr = noise(n, 23);
+  const L = c.map((v, i) => v + nl[i]), R = c.map((v, i) => v + nr[i]);
+  const at = (o, f) => { // nivel de una frecuencia (por correlación con el tono) en la salida
+    let a = 0, b = 0; for (let i = from; i < o.length; i++) { a += o[i] * Math.sin(2 * Math.PI * f * i / SR); b += o[i] * Math.cos(2 * Math.PI * f * i / SR); }
+    return Math.hypot(a, b) / (o.length - from) * 2;
+  };
+  const d = new Sep(SR).delay, shift = (o) => o.subarray(d);
+  const [dl] = runL(L, R, 'dir'), [al] = runL(L, R, 'amb'), [tl] = runL(L, R, 'all');
+  assert.ok(at(shift(dl), 700) > 0.15, `directo: el tono (${at(shift(dl), 700)})`);
+  assert.ok(at(shift(al), 700) < 0.04, `ambiente: sin el tono (${at(shift(al), 700)})`);
+  const noiseLeft = (o) => rms(o, from) ** 2 - at(shift(o), 700) ** 2 / 2;
+  assert.ok(noiseLeft(al) > 4 * noiseLeft(dl), `el ruido abierto, más en el ambiente (${noiseLeft(al)} frente a ${noiseLeft(dl)})`);
+  assert.ok(Math.abs(rms(tl, from) / rms(L, from) - 1) < 0.03, 'las dos: todo');
+  // En el mapa: el ruido, en la capa de ambiente
+  const s = new Sep(SR); render(s, nl, nr);
+  const D = s.heat.subarray(0, FP).reduce((t, v) => t + v, 0), A = s.heat.subarray(FP, 2 * FP).reduce((t, v) => t + v, 0);
+  assert.ok(A > D, `ruido abierto: más ambiente (${A}) que directo (${D})`);
+});
+
+test('capas: los golpes, aparte de lo que se sostiene', () => {
+  const n = 128 * 500, from = 16000;
+  const k = clicks(n), c = tone(440, n, 0.2), x = k.map((v, i) => v + c[i]);
+  const d = new Sep(SR).delay;
+  const parts = (o) => { // lo que queda del tono y de los golpes en la salida
+    const t = o.subarray(d), cc = c.subarray(0, n - d), kk = k.subarray(0, n - d);
+    let tc = 0, cn = 0, tk = 0, kn = 0;
+    for (let i = from; i < t.length; i++) { tc += t[i] * cc[i]; cn += cc[i] * cc[i]; tk += t[i] * kk[i]; kn += kk[i] * kk[i]; }
+    return [tc / cn, tk / kn];
+  };
+  const [pc, pk] = parts(runL(x, x, 'perc')[0]), [hc, hk] = parts(runL(x, x, 'harm')[0]);
+  assert.ok(pk > 0.5 && pc < 0.15, `golpes: los chasquidos (${pk.toFixed(2)}) sin el tono (${pc.toFixed(2)})`);
+  assert.ok(hc > 0.85 && hk < 0.5, `sin golpes: el tono (${hc.toFixed(2)}), menos chasquidos (${hk.toFixed(2)})`);
+  // En el mapa, la capa de golpes
+  const s = new Sep(SR); render(s, k, k);
+  const P = s.heat.subarray(2 * FP).reduce((t, v) => t + v, 0), all = s.heat.subarray(0, 2 * FP).reduce((t, v) => t + v, 0);
+  const s2 = new Sep(SR); render(s2, c, c);
+  const P2 = s2.heat.subarray(2 * FP).reduce((t, v) => t + v, 0), all2 = s2.heat.subarray(0, 2 * FP).reduce((t, v) => t + v, 0);
+  assert.ok(P / all > 0.5 && P2 / all2 < 0.1, `golpes en su capa (${(P / all).toFixed(2)}), un tono no (${(P2 / all2).toFixed(2)})`);
+});
+
+test('capas: cada zona la suya (se guarda, se cambia, va al motor); mapas de antes, como lo directo', () => {
+  let m = addZone(newMix(), VOZ, 'Voz');
+  assert.equal(m.zones[0].layer, undefined, 'de entrada, lo directo (no se guarda)');
+  m = setLayer(m, 0, 'amb');
+  assert.equal(m.zones[0].layer, 'amb');
+  assert.equal(setLayer(m, 0, 'xx'), m);
+  assert.deepEqual(engineParams(m).zones[0].layer, 'amb');
+  const back = mixFrom(JSON.parse(JSON.stringify(savedOf(m))));
+  assert.equal(back.zones[0].layer, 'amb');
+  assert.equal(setLayer(m, 0, 'dir').zones[0].layer, undefined);
+  assert.equal(parseSaved({ fc: [180], pc: [], zones: [{ name: 'A', rects: [VOZ], layer: 'raro' }] }).zones[0].layer, undefined);
+  assert.deepEqual(LAYERS, ['dir', 'all', 'amb', 'perc', 'harm']);
+  // Un mapa de la versión 3 (una capa): pasa a lo directo
+  const q = new Uint8Array(FP); q[50 * HEAT_P + 40] = 255;
+  const h = parseHeat({ v: 3, secs: 12, data: Buffer.from(q).toString('base64') });
+  assert.equal(h.v, HEAT_V);
+  const v = heatValues(h);
+  assert.equal(v.length, HEAT_L * FP);
+  assert.ok(Math.abs(heatLayer(v, 'dir')[50 * HEAT_P + 40] - 1) < 1e-9 && heatLayer(v, 'amb').every((x) => x === 0));
+  assert.equal(heatLayer(v, 'all')[50 * HEAT_P + 40], 1);
 });

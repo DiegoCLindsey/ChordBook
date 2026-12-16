@@ -23,15 +23,20 @@
  * Se guarda solo en el navegador (lo guarda la app aparte, por enlace de audio; no va con la
  * canción a la nube): solo se hace en el ordenador y no hace falta en ningún otro sitio.
  */
-export const HEAT_F = 128, HEAT_P = 96, HEAT_V = 3;
-/** Las rejillas de antes (versión → [franjas, posiciones]): se pasan a la de ahora al leerlas. */
-const HEAT_OLD = { 1: [40, 32], 2: [64, 48] };
+export const HEAT_F = 128, HEAT_P = 96, HEAT_V = 4;
+/** Capas del mapa, una detrás de otra: lo directo, el ambiente y los golpes (parte de lo otro). */
+export const HEAT_L = 3;
+/**
+ * Los mapas de antes (versión → [franjas, posiciones]), de una sola capa (lo directo y, en los
+ * extremos, el ambiente): se pasan a la rejilla de ahora, como lo directo, al leerlos.
+ */
+const HEAT_OLD = { 1: [40, 32], 2: [64, 48], 3: [128, 96] };
 /**
  * Versión de lo que se cuentan la app y la ventana (y del formato de song.mix). Si no coinciden,
  * la ventana más vieja se recarga (o avisa, si la vieja es la app) y no se guarda nada entre medias:
  * una versión no entiende lo de la otra y lo borraría.
  */
-export const MIX_V = 4;
+export const MIX_V = 5;
 export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 16, NAMELEN = 40;
 export const GMIN = -18, GMAX = 12; // volumen de cada zona, en dB
 export const FSEP = 2 ** (1 / 3); // la rejilla de antes (fc, pc), que se sigue leyendo: dos cortes de frecuencia, a 1/3 de octava como poco
@@ -62,8 +67,8 @@ export function parseSaved(x) {
   const zones = (Array.isArray(x.zones) ? x.zones : tagsToZones(x)).flatMap((z) => {
     const name = String(z?.name ?? '').trim().slice(0, NAMELEN);
     const rects = (Array.isArray(z?.rects) ? z.rects : []).map(normRect).filter(Boolean).slice(0, MAXRECTS);
-    const gain = gainOf(z?.gain);
-    return name && rects.length ? [{ name, rects, ...(gain ? { gain } : {}) }] : [];
+    const gain = gainOf(z?.gain), layer = LAYERS.includes(z?.layer) && z.layer !== 'dir' ? z.layer : null;
+    return name && rects.length ? [{ name, rects, ...(gain ? { gain } : {}), ...(layer ? { layer } : {}) }] : [];
   }).slice(0, MAXZONES);
   const heat = parseHeat(x.heat);
   return { fc: [...x.fc], pc: [...x.pc], zones, ...(heat ? { heat } : {}) };
@@ -105,8 +110,13 @@ export function parseHeat(h) {
   try { q = unb64(h.data); } catch { return null; }
   const secs = Math.round(Number(h.secs));
   const old = HEAT_OLD[h.v];
-  if (old) return q.length === old[0] * old[1] ? packHeat(resample(Float64Array.from(q, (b) => (b / 255) ** 2), old[0], old[1]), secs) : null;
-  if (q.length !== HEAT_F * HEAT_P) return null;
+  if (old) {
+    if (q.length !== old[0] * old[1]) return null;
+    const all = new Float64Array(HEAT_L * HEAT_F * HEAT_P);
+    all.set(resample(Float64Array.from(q, (b) => (b / 255) ** 2), old[0], old[1]));
+    return packHeat(all, secs);
+  }
+  if (q.length !== HEAT_L * HEAT_F * HEAT_P) return null;
   return { v: HEAT_V, secs, data: h.data };
 }
 /** Valores de una rejilla F × P en la de ahora (interpolando entre los centros de las casillas). */
@@ -123,15 +133,23 @@ function resample(v, F, P) {
   }
   return out;
 }
-/** Valores del mapa (suman 1), o null. */
+/** Valores del mapa, las tres capas (lo directo y el ambiente suman 1), o null. */
 export function heatValues(h) {
   if (!h) return null;
-  const q = unb64(h.data), out = new Float64Array(q.length);
+  const q = unb64(h.data), out = new Float64Array(q.length), n = 2 * HEAT_F * HEAT_P;
   let sum = 0;
-  for (let i = 0; i < q.length; i++) sum += (out[i] = (q[i] / 255) ** 2);
+  for (let i = 0; i < q.length; i++) { out[i] = (q[i] / 255) ** 2; if (i < n) sum += out[i]; }
   if (!(sum > 0)) return null;
   for (let i = 0; i < out.length; i++) out[i] /= sum;
   return out;
+}
+/** Lo que se pinta de cada vista del mapa ('all': lo directo y el ambiente; 'dir', 'amb', 'perc'): una capa (F × P). */
+export function heatLayer(vals, view) {
+  const n = HEAT_F * HEAT_P;
+  if (!vals) return null;
+  if (view === 'all') { const out = new Float64Array(n); for (let i = 0; i < n; i++) out[i] = vals[i] + vals[n + i]; return out; }
+  const k = { dir: 0, amb: 1, perc: 2 }[view] ?? 0;
+  return vals.subarray(k * n, (k + 1) * n);
 }
 /** Mapa para guardar a partir de valores (cualquier escala) y segundos. */
 export function packHeat(vals, secs) {
@@ -143,7 +161,7 @@ export function packHeat(vals, secs) {
 /** Junta lo guardado con lo escuchado ahora (sumas en bruto del motor), según los segundos de cada uno. */
 export function mergeHeat(saved, raw, secs) {
   let sum = 0;
-  if (raw) for (const v of raw) sum += v;
+  if (raw) for (let i = 0; i < 2 * HEAT_F * HEAT_P; i++) sum += raw[i];
   if (!raw || !(sum > 0) || !(secs > 0)) return saved;
   const old = heatValues(saved), a = saved ? saved.secs : 0, out = new Float64Array(raw.length);
   for (let i = 0; i < raw.length; i++) out[i] = ((old ? old[i] * a : 0) + (raw[i] / sum) * secs) / (a + secs);
@@ -159,7 +177,7 @@ export function mixFrom(saved) {
 export function savedOf(m) {
   const d = newMix();
   if (!m.zones.length && !m.heat && String(m.fc) === String(d.fc) && String(m.pc) === String(d.pc)) return null;
-  return { fc: [...m.fc], pc: [...m.pc], zones: m.zones.map((z) => ({ name: z.name, rects: z.rects.map((r) => [...r]), ...(z.gain ? { gain: z.gain } : {}) })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
+  return { fc: [...m.fc], pc: [...m.pc], zones: m.zones.map((z) => ({ name: z.name, rects: z.rects.map((r) => [...r]), ...(z.gain ? { gain: z.gain } : {}), ...(z.layer ? { layer: z.layer } : {}) })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
 }
 
 /** Con «Realzar», lo no elegido suena a esto (unos -14 dB); con «Aislar», nada. */
@@ -169,7 +187,7 @@ export const SOFT = 0.2;
  * suena lo demás. Sin nada elegido, suena todo. Al revés, los volúmenes no cuentan.
  */
 export function engineParams(m, soft = false) {
-  const zones = m.zones.flatMap((z, k) => (m.sel[k] ? [{ rects: z.rects, g: 10 ** ((z.gain || 0) / 20) }] : []));
+  const zones = m.zones.flatMap((z, k) => (m.sel[k] ? [{ rects: z.rects, g: 10 ** ((z.gain || 0) / 20), layer: z.layer || 'dir' }] : []));
   return { zones, inv: !!m.inv && zones.length > 0, floor: soft ? SOFT : 0 };
 }
 
@@ -258,6 +276,23 @@ export function presetName(dir, bands = [true, true, true]) {
   const b = names.length === BANDS.length ? '' : names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names[0] || '';
   if (dir == null) return b ? b[0].toUpperCase() + b.slice(1) : 'Todo';
   return b ? `${dir} · ${b}` : dir;
+}
+
+// ---------- Capas ----------
+/**
+ * De qué parte del sonido es cada zona: 'dir' lo directo (de entrada; no se guarda), 'amb' el
+ * ambiente (ecos, reverberación, lo abierto), 'all' las dos, 'perc' los golpes (batería…) y 'harm'
+ * todo menos los golpes. LAYER_PARTS: qué partes deja cada una, en el orden del motor (directo
+ * sostenido, directo golpes, ambiente sostenido, ambiente golpes).
+ */
+export const LAYERS = ['dir', 'all', 'amb', 'perc', 'harm'];
+export const LAYER_PARTS = { dir: [1, 1, 0, 0], all: [1, 1, 1, 1], amb: [0, 0, 1, 1], perc: [0, 1, 0, 1], harm: [1, 0, 1, 0] };
+/** Cambia la capa de una zona. */
+export function setLayer(m, k, layer) {
+  const z = m.zones[k];
+  if (!z || !LAYERS.includes(layer) || (z.layer || 'dir') === layer) return m;
+  const { layer: _old, ...rest } = z;
+  return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...rest, ...(layer !== 'dir' ? { layer } : {}) } : x)) };
 }
 
 // ---------- Zonas ----------

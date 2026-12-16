@@ -12,7 +12,7 @@ import {
   newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
   setGain, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
   presetRects, presetName, DIRS,
-  mergeHeat, heatValues, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
+  mergeHeat, heatValues, heatLayer, setLayer, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
 
 const $ = (s) => document.querySelector(s);
@@ -90,8 +90,16 @@ function sameVersion(v) {
 let live = { heat: null, secs: 0 };
 let heatShown = null; // valores que se pintan (lo guardado más lo de ahora)
 function currentHeat() { return mergeHeat(mix.heat || null, live.heat, live.secs); }
+// Qué capa del mapa se ve (y qué cogen las zonas que se marquen): se recuerda en el navegador.
+let mapView = (() => { try { return ['dir', 'amb', 'perc', 'all'].includes(localStorage.getItem('chordbook.mixer.map')) ? localStorage.getItem('chordbook.mixer.map') : 'dir'; } catch { return 'dir'; } })();
+function setMap(v) {
+  mapView = v;
+  try { localStorage.setItem('chordbook.mixer.map', v); } catch { /* sin recordar */ }
+  document.querySelectorAll('[data-map]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.map === v)));
+  heatChanged();
+}
 function heatChanged() {
-  heatShown = heatImage(heatValues(currentHeat()));
+  heatShown = heatImage(heatLayer(heatValues(currentHeat()), mapView));
   $('#mx-reheat').disabled = !heatShown && !live.secs;
 }
 function resetLive() {
@@ -283,6 +291,8 @@ document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click',
 const COLORS = ['#ff6b4a', '#4ab3ff', '#ffd24a', '#7be07b', '#c78bff', '#ff8fc8', '#4ae0d2', '#ffa64a'];
 const colorOf = (k) => COLORS[k % COLORS.length];
 const dbText = (g) => (g ? `${g > 0 ? '+' : '−'}${Math.abs(g)} dB` : '0 dB');
+/** Qué coge una zona, si no es lo de entrada (lo directo). */
+const LAYER_TXT = { all: 'todo', amb: 'ambiente', perc: 'golpes', harm: 'sin golpes' };
 let edit = null; // { k }: cambiando el nombre de una zona
 let addTo = -1; // zona a la que va el siguiente recuadro (-1: zona nueva)
 let hoverZone = -1;
@@ -290,7 +300,7 @@ let zonesShape = '';
 function renderZones() {
   const el = $('#mx-tags');
   // Si solo cambia lo elegido, se actualiza en su sitio: rehacerlas a cada clic rompería el doble clic.
-  const shape = JSON.stringify([mix.zones.map((z) => z.name), edit, addTo]);
+  const shape = JSON.stringify([mix.zones.map((z) => [z.name, z.layer]), edit, addTo]);
   if (shape === zonesShape) {
     el.querySelectorAll('.mx-tag').forEach((x) => {
       const k = Number(x.dataset.k), z = mix.zones[k], g = x.querySelector('.mx-tag-g');
@@ -304,7 +314,7 @@ function renderZones() {
   zonesShape = shape;
   el.innerHTML = mix.zones.map((z, k) => (edit?.k === k
     ? `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(z.name)}" placeholder="Nombre" aria-label="Nombre de la zona" style="--c:${colorOf(k)}">`
-    : `<span class="mx-tag" data-k="${k}" style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}</button>`
+    : `<span class="mx-tag" data-k="${k}" style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}${z.layer ? ` <span class="mx-tag-l">${LAYER_TXT[z.layer]}</span>` : ''}</button>`
       + `<button type="button" class="mx-tag-g${z.gain ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}" title="Volumen (o la rueda del ratón encima)">${dbText(z.gain)}</button>`
       + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
       + `<button type="button" class="mx-tag-x" aria-label="Quitar la zona «${esc(z.name)}»" title="Quitar">×</button></span>`)).join('');
@@ -325,6 +335,7 @@ function gainPop() {
   $('#mx-gain-v').textContent = dbText(z.gain);
   const r = $('#mx-gain-r');
   if (Number(r.value) !== (z.gain || 0)) r.value = z.gain || 0;
+  $('#mx-layer').value = z.layer || 'dir';
   const cr = chip.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, cr.left + cr.width / 2 - w / 2))}px`;
   pop.style.top = `${Math.max(8, cr.top - h - 8)}px`;
@@ -338,6 +349,11 @@ $('#mx-gain-r').min = GMIN; $('#mx-gain-r').max = GMAX;
 $('#mx-gain-r').addEventListener('input', (e) => gainTo(gainK, Number(e.target.value)));
 $('#mx-gain-r').addEventListener('dblclick', () => gainTo(gainK, 0));
 $('#mx-gain-0').addEventListener('click', () => gainTo(gainK, 0));
+$('#mx-layer').addEventListener('change', (e) => {
+  const before = mix;
+  mix = setLayer(mix, gainK, e.target.value);
+  if (mix !== before) changed(true);
+});
 document.addEventListener('pointerdown', (e) => {
   if (gainK >= 0 && !e.target.closest('#mx-gain, .mx-tag-g')) { gainK = -1; gainPop(); }
 });
@@ -529,6 +545,7 @@ function addRects(rects, name) {
     const n = mix.zones.length;
     mix = addZone(mix, rects[0], name);
     if (mix.zones.length > n) {
+      mix = setLayer(mix, n, mapView); // coge lo que se está viendo
       for (const rc of rects.slice(1)) mix = addRect(mix, n, rc);
       if (!name) edit = { k: n };
     }
@@ -574,7 +591,7 @@ $('#mx-rose').addEventListener('click', (e) => {
   const b = e.target.closest('[data-dir]');
   if (!b) return;
   const dir = presetOf(b), rects = presetRects(dir, bands), key = JSON.stringify(rects);
-  const same = addTo < 0 ? mix.zones.findIndex((z) => JSON.stringify(z.rects) === key) : -1;
+  const same = addTo < 0 ? mix.zones.findIndex((z) => JSON.stringify(z.rects) === key && (z.layer || 'dir') === mapView) : -1;
   if (same >= 0) { mix = toggleZone(mix, same); push(); return; }
   addRects(rects, presetName(dir, bands));
 });
@@ -614,7 +631,7 @@ function zones() {
       g2.strokeStyle = c; g2.lineWidth = on ? 2 : 1.25; g2.setLineDash(on ? [] : [5, 4]);
       shape(rc, 0.5); g2.stroke();
       if (hl) { g2.setLineDash([]); g2.strokeStyle = '#eceef3'; g2.lineWidth = 1; shape(rc, 3); g2.stroke(); }
-      const name = z.gain ? `${z.name} ${dbText(z.gain)}` : z.name;
+      const name = `${z.name}${z.layer ? ` (${LAYER_TXT[z.layer]})` : ''}${z.gain ? ` ${dbText(z.gain)}` : ''}`;
       g2.globalAlpha = 1; g2.fillStyle = on ? '#fff' : c; g2.font = '600 12px system-ui, sans-serif';
       if (!polar && !j && r - l > 30 && b - t > 18) {
         g2.save(); shape(rc); g2.clip(); g2.fillText(name, l + 6, t + 15); g2.restore();
@@ -796,6 +813,8 @@ function setView(radar) {
 }
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view === 'radar')));
 setView(polar);
+document.querySelectorAll('[data-map]').forEach((b) => b.addEventListener('click', () => setMap(b.dataset.map)));
+setMap(mapView);
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, setView, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, setView, setMap, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
