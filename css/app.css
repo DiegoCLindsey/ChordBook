@@ -1868,7 +1868,7 @@ html.song-tinted.lens.lens.lens .tabbar { background: color-mix(in srgb, rgb(var
 body:has(.tabbar) .rc-float { left: 0; right: 0; margin-inline: auto; bottom: calc(5.2rem + env(safe-area-inset-bottom)); }
 body:has(.controls) .rc-float { bottom: calc(66px + 0.5rem + env(safe-area-inset-bottom)); }
 .rc-short { display: none; }
-@media (max-width: 420px) { .rc-long { display: none; } .rc-short { display: inline; } }
+@media (max-width: 420px) { .rc-row:not(.slim) .rc-long { display: none; } .rc-row:not(.slim) .rc-short { display: inline; } }
 /* «Seguir en…»: un icono más en el pie del reproductor, con su lista hacia arriba. */
 .sp-send[hidden] { display: none; }
 .sp-send summary { cursor: pointer; }
@@ -1885,3 +1885,8 @@ body.aid-on .sp-send .menu-pop { top: calc(100% + 6px); bottom: auto; }
 .sp-tools [data-sp=auto] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-tools .sp-send { position: static; }
 .sp-tools .chip-btn:has(> svg:only-child), .sp-tools .sp-send summary { padding-inline: 0.55rem; }
+/* Manejando otro dispositivo: la cabecera es la suya; lo de aquí (el reproductor), apagado. */
+.rc-row.slim .rc-t small { font-size: 0.76rem; }
+.study.remote .sp-frame, .study.remote .sp-none { opacity: 0.4; }
+.study.remote .sp-play { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.study.remote #sp-s { color: var(--accent); }

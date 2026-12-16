@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendTargets, deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, isAlive, otherDevices, cmdDue, liveChanged, GONE, CMD_TTL } from '../js/remote.js';
+import { pickTarget, sendTargets, deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, isAlive, otherDevices, cmdDue, liveChanged, GONE, CMD_TTL } from '../js/remote.js';
 
 test('qué dispositivo es: móvil, tableta u ordenador, con navegador y sistema', () => {
   assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', mobile: true }), { kind: 'phone', name: 'Móvil · Chrome en Android' });
@@ -79,4 +79,15 @@ test('«Seguir en…»: los otros que están ahí (también sin nada sonando), p
   ];
   assert.deepEqual(sendTargets(list, 'yo', now).map((d) => d.id), ['t', 'm']); // «la tableta» < «Pixel»
   assert.equal(cmdDue({ id: 'k', to: 'yo', op: 'take', at: now }, 'yo', null, now), true);
+});
+
+test('qué dispositivo manejan los botones de aquí: el que suena, o el que se tocó después', () => {
+  const now = 50_000_000;
+  const pc = { id: 'pc', st: 'paused', song: 'a', since: now - 60000, at: now };
+  const mv = { id: 'mv', st: 'playing', song: 'b', since: now - 90000, at: now };
+  assert.equal(pickTarget([pc, mv], 'yo', { playing: true }, now), null, 'si aquí suena, los botones son de aquí');
+  assert.equal(pickTarget([pc, mv], 'yo', { since: now - 1000 }, now)?.id, 'mv', 'otro suena: ese');
+  assert.equal(pickTarget([pc], 'yo', { since: now - 1000 }, now), null, 'aquí se tocó después: los de aquí');
+  assert.equal(pickTarget([pc], 'yo', { since: now - 120000 }, now)?.id, 'pc', 'allí se tocó después: ese');
+  assert.equal(pickTarget([pc], 'yo', {}, now)?.id, 'pc', 'sin nada aquí: el que haya');
 });

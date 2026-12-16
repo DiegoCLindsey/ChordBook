@@ -194,7 +194,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     canción y de qué lista, si suena o está en pausa, y por dónde iba con la hora de ese
     momento). Las demás de la misma cuenta lo ven: dentro de su reproductor, una franja
     arriba («Dos · Sonando en el móvil»); si no lo tienen abierto, una barra suelta encima de
-    las pestañas. Desde ahí se para, se sigue, se pasa a la anterior o la siguiente y
+    las pestañas. **Los mismos botones** del reproductor manejan el otro (como Spotify Connect):
+    si aquí no suena nada y allí sí (o allí se tocó después), la cabecera enseña su canción
+    («2/3 · Sonando en el ordenador», el progreso se calcula) y el play, anterior y siguiente
+    son para él; la franja solo dice «Los botones manejan el ordenador» y lleva «Escuchar
+    aquí». Al sonar algo aquí, los botones vuelven a ser de aquí. La barra suelta (sin
+    reproductor aquí) lleva sus propios botones. Desde ahí se para, se sigue, se pasa a la anterior o la siguiente y
     **«Escuchar aquí»**: allí se para (y avisa «Sigue sonando en el ordenador») y aquí se abre
     el reproductor con la misma lista y canción y sigue por donde iba. Funciona igual en los
     dos sentidos. Las órdenes van a `…/live/cmds/{id}` (la última para cada pestaña) y solo se

@@ -83,3 +83,15 @@ export function liveChanged(prev, next, now = Date.now()) {
   for (const k of ['st', 'song', 'audio', 'src', 'title', 'name', 'label', 'kind']) if ((prev[k] ?? null) !== (next[k] ?? null)) return true;
   return Math.abs(estPos(prev, now) - (Number(next.pos) || 0)) > 3;
 }
+
+/**
+ * ¿Qué otro dispositivo maneja el reproductor de aquí? (Como Spotify Connect: los mismos botones
+ * mandan sobre el que «está activo».) Si aquí suena (o va a sonar), ninguno. Si no, el que suena
+ * en otro sitio o, si ninguno suena, el que se tocó después que este (since: cuándo cambió de
+ * estado por última vez; sin nada aquí, cualquiera).
+ */
+export function pickTarget(list, myId, here = {}, now = Date.now()) {
+  if (here.playing) return null;
+  const mine = Number(here.since) || 0;
+  return otherDevices(list, myId, now).find((d) => d.st === 'playing' || (Number(d.since ?? d.at) || 0) > mine) || null;
+}
