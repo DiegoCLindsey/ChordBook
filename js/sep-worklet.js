@@ -31,3 +31,36 @@ class SepProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor('sep', SepProcessor);
+
+// Graba lo capturado tal cual (para separarlo con IA): trozos de 2048 muestras con el instante del
+// audio en que empieza cada uno, para ponerlos en su sitio de la canción.
+class RecProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.on = false;
+    this.L = new Float32Array(2048);
+    this.R = new Float32Array(2048);
+    this.n = 0;
+    this.t = 0;
+    this.port.onmessage = (e) => { this.on = !!e.data?.on; this.n = 0; };
+  }
+
+  process(ins) {
+    const i = ins[0];
+    if (!this.on || !i || !i.length) return true;
+    const L = i[0], R = i[1] || i[0];
+    if (!this.n) this.t = currentTime;
+    for (let j = 0; j < L.length; j++) {
+      this.L[this.n] = L[j]; this.R[this.n] = R[j];
+      if (++this.n === this.L.length) {
+        this.port.postMessage({ t: this.t, L: this.L, R: this.R }, [this.L.buffer, this.R.buffer]);
+        this.L = new Float32Array(2048); this.R = new Float32Array(2048);
+        this.n = 0;
+        this.t = currentTime + (j + 1) / sampleRate;
+      }
+    }
+    return true;
+  }
+}
+
+registerProcessor('rec', RecProcessor);

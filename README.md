@@ -393,6 +393,22 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     Sin zonas elegidas sale el audio tal cual. En los móviles y tabletas no hay captura de
     pestañas: el botón no sale; en Firefox o Safari sale apagado y avisa de que se abra en
     Chrome o Edge.
+    **Pistas IA** (en la ventana del mezclador): separa la canción en batería, bajo, voz,
+    guitarra, piano y otros con un modelo de IA (HTDemucs de 6 pistas, en ONNX, licencia MIT),
+    todo en el navegador, sin mandar el audio a ningún sitio. «Descargar el modelo» se trae una
+    vez unos 151 MB (el modelo, de Hugging Face, y el motor onnxruntime-web, de jsDelivr) y los
+    guarda en la caché del navegador hasta «Borrar el modelo». Con el modelo, lo que suena se
+    graba en su sitio de la canción (por dónde va el reproductor; al volver a un trozo, se encaja
+    con lo ya grabado aunque la posición llegue unas décimas movida); «Separar lo escuchado»
+    pasa lo que falte por el modelo en un worker (en trozos de 7,8 s que se solapan, con el
+    procesador y varios núcleos: más o menos lo que dura la canción, y se puede seguir
+    escuchando). Las pistas se guardan en Opus (unos 3 MB por minuto, las 6), por enlace de
+    audio, y se borran por canción o todas. «Sonar con las pistas»: donde ya están separadas,
+    suenan ellas en vez de lo capturado (al compás del reproductor), cada una con su casilla y
+    su volumen (doble clic o Alt: solo esa); las zonas, la afinación y los acordes van encima,
+    así que sin batería ni voz los acordes salen más limpios. Para usar varios núcleos, la
+    ventana del mezclador va aislada (`Document-Isolation-Policy`, que pone el service worker:
+    GitHub Pages no deja poner cabeceras); sin eso va con uno solo, unas tres veces más lento.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
     canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
     luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas

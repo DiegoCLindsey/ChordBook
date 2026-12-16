@@ -17,6 +17,8 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor } from './music.js';
+import { STEMS, OUT_SR, MODEL_BYTES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, addSeg, sepRuns, missing, mb } from './stems.js';
+import { StemPlayer } from './stem-player.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -35,6 +37,7 @@ const say = (m) => chan?.postMessage(m);
 
 // ---------- Audio ----------
 let ac = null, node = null, stream = null, source = null, inL, inR, outL, outR;
+let inBus = null, liveGain = null, recNode = null, player = null; // lo que entra al motor: lo capturado y las pistas
 
 // La escala para afinar: la de la tonalidad original de la canción (la guardada en ChordBook o, si
 // no, la sacada del audio), en el tono del audio.
@@ -318,6 +321,237 @@ $('#mx-ch-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(text); $('#mx-ch-copy').textContent = 'Copiado'; setTimeout(() => { $('#mx-ch-copy').textContent = 'Copiar'; }, 1500); } catch { /* sin permiso */ }
 });
 
+// ---------- Pistas con IA ----------
+// Con el modelo descargado (stems.js), lo que se oye se graba en su sitio de la canción (la cinta);
+// «Separar lo escuchado» lo pasa por el modelo en un worker (stems-worker.js) y guarda las 6
+// pistas en Opus en este navegador, por enlace de audio. «Sonar con las pistas» las pone en vez de
+// lo capturado donde estén separadas (stem-player.js), con lo que se quiera de cada una.
+let stOpen = false, model = 'unknown', dl = null, sepJob = null, stMsg = '';
+try { stOpen = localStorage.getItem('chordbook.mixer.stems') === '1'; } catch { /* cerrado */ }
+let stUse = false;
+try { stUse = localStorage.getItem('chordbook.mixer.stems.use') === '1'; } catch { /* no */ }
+let vols = STEMS.map(() => ({ on: true, v: 1 }));
+try { const v = JSON.parse(localStorage.getItem('chordbook.mixer.stems.vols')); if (Array.isArray(v) && v.length === STEMS.length) vols = v.map((x) => ({ on: x?.on !== false, v: Number.isFinite(x?.v) ? Math.min(1.5, Math.max(0, x.v)) : 1 })); } catch { /* todas */ }
+let stemKey = null; // de qué audio son las pistas (el enlace de la canción)
+const tapes = new Map(); // enlace → Tape (lo escuchado en esta ventana)
+const stems = new Map(); // enlace → pistas guardadas ({ sr, desc, segs, bytes }) o null
+const stemsOf = () => (stemKey && stems.get(stemKey)) || null;
+
+function stemSong(m) {
+  stemKey = m.audio || m.mix?.track || (m.id ? `song:${m.id}` : null);
+  rec.head = null; rec.pend = null;
+  player?.load(null);
+  if (stemKey && !stems.has(stemKey)) {
+    const k = stemKey;
+    loadStems(k).then((st) => { stems.set(k, st); if (k === stemKey) { player?.load(st); drawStems(); } }).catch(() => stems.set(k, null));
+  } else player?.load(stemsOf());
+  drawStems();
+}
+
+// Grabar: cada trozo de lo capturado, a su sitio de la canción (por dónde va, menos lo que tarda la
+// captura). Al empezar a sonar en otro sitio, lo primero se encaja con lo ya grabado (Tape.align).
+const CAPTURE_LAG = 0.05;
+const rec = { head: null, pend: null };
+function recState() { recNode?.port.postMessage({ on: model === 'ready' || model === 'downloading' }); }
+function tapeOf(key) {
+  if (!tapes.has(key)) {
+    tapes.set(key, new Tape(ac.sampleRate));
+    while (tapes.size > 3) tapes.delete(tapes.keys().next().value); // la memoria: las tres últimas canciones
+  }
+  return tapes.get(key);
+}
+function onRec({ t, L, R }) {
+  if (!stream || !stemKey || local() || !posState.playing) { rec.head = rec.pend = null; return; }
+  const sr = ac.sampleRate, tape = tapeOf(stemKey);
+  const want = Math.round((songPos() - (ac.currentTime - t) - CAPTURE_LAG) * sr);
+  if (rec.head !== null && Math.abs(want - rec.head) <= 0.3 * sr) { tape.write(rec.head, L, R); rec.head += L.length; return; }
+  rec.head = null;
+  if (!rec.pend || Math.abs(want - (rec.pend.pos + rec.pend.n)) > 0.3 * sr) rec.pend = { pos: want, L: [], R: [], n: 0 };
+  rec.pend.L.push(L); rec.pend.R.push(R); rec.pend.n += L.length;
+  if (rec.pend.n < 0.6 * sr) return;
+  const cat = (xs) => { const o = new Float32Array(rec.pend.n); let i = 0; for (const x of xs) { o.set(x, i); i += x.length; } return o; };
+  const cL = cat(rec.pend.L), cR = cat(rec.pend.R);
+  rec.head = rec.pend.pos + tape.align(rec.pend.pos, cL, cR, Math.round(0.4 * sr));
+  rec.pend = null;
+  tape.write(rec.head, cL, cR);
+  rec.head += cL.length;
+}
+
+// Sonar con las pistas: al compás de la canción
+setInterval(() => { player?.sync(stUse && stream && !local() && posState.playing ? songPos() : null); }, 100);
+function stemVols() { player?.setGains(vols.map((x) => (x.on ? x.v : 0))); }
+
+async function checkModel() {
+  try { model = (await modelReady()) ? 'ready' : 'none'; } catch { model = 'none'; }
+  recState(); drawStems();
+}
+
+function drawStems() {
+  const box = $('#mx-st');
+  box.hidden = !stOpen;
+  $('#mx-st-btn').setAttribute('aria-pressed', String(stOpen));
+  if (!stOpen) return;
+  const ready = model === 'ready';
+  $('#mx-st-model').textContent = model === 'ready' ? `modelo guardado en este navegador (${mb(MODEL_BYTES)})` : model === 'downloading' ? 'descargando el modelo…' : model === 'none' ? '' : '…';
+  const get = $('#mx-st-get');
+  get.hidden = ready;
+  get.textContent = dl ? 'Cancelar la descarga' : `Descargar el modelo (${mb(MODEL_BYTES)})`;
+  get.disabled = model === 'unknown';
+  $('#mx-st-del').hidden = !ready || !!sepJob;
+  const prog = $('#mx-st-prog');
+  prog.hidden = !dl && !sepJob;
+  if (dl) prog.value = dl.frac;
+  else if (sepJob) prog.value = sepJob.total ? sepJob.done / sepJob.total : 0;
+  let msg = stMsg;
+  if (!msg && model === 'none') msg = `Separa la canción en ${STEMS.map((x) => x.name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' y $1')} con un modelo de IA (HTDemucs). Se descarga una vez y se queda en este navegador hasta que lo borres; todo se hace aquí, sin mandar el audio a ningún sitio.`;
+  if (dl) msg = `Descargando… ${mb(dl.got)} de ${mb(MODEL_BYTES)}`;
+  $('#mx-st-msg').textContent = msg;
+  // Lo escuchado y lo separado de esta canción
+  $('#mx-st-run').hidden = !ready || !stemKey;
+  if (ready && stemKey) {
+    const tape = tapes.get(stemKey), st = stemsOf(), heard = tape?.runs(0.2) || [], done = sepRuns(st);
+    const sep = done.reduce((a, [x, y]) => a + y - x, 0), todo = missing(heard, done);
+    const h = heard.reduce((a, [x, y]) => a + y - x, 0);
+    $('#mx-st-heard').textContent = local() ? 'ChordBook no dice por dónde va la canción: no se puede grabar (recarga la pestaña de ChordBook).'
+      : !stream ? 'Pulsa «Empezar» y pon la canción: lo que se oiga se graba para separarlo.'
+        : `Grabado: ${clock(h)}${sep ? ` · separado: ${clock(sep)}` : ''}`;
+    const b = $('#mx-st-sep');
+    b.hidden = !!sepJob;
+    const left = todo.reduce((a, [x, y]) => a + y - x, 0);
+    b.disabled = !todo.length;
+    b.textContent = left ? `Separar lo escuchado (${clock(left)})` : 'Separar lo escuchado';
+    b.title = todo.length ? 'Pasar lo grabado que falta por el modelo (puedes seguir escuchando mientras)' : 'Pon la canción: lo que suene se graba y luego se separa';
+    $('#mx-st-cancel').hidden = !sepJob;
+  }
+  const st = stemsOf();
+  $('#mx-st-play').hidden = !st;
+  if (st) {
+    $('#mx-st-use').checked = stUse;
+    const grid = $('#mx-st-grid');
+    if (!grid.children.length) grid.innerHTML = STEMS.map((x, i) => `<div class="mx-st-s"><button type="button" data-stem="${i}" aria-pressed="true">${esc(x.name)}</button><input type="range" data-vol="${i}" min="0" max="150" step="5" value="100" aria-label="Volumen de ${esc(x.name.toLowerCase())}"></div>`).join('');
+    grid.querySelectorAll('[data-stem]').forEach((el) => el.setAttribute('aria-pressed', String(vols[el.dataset.stem].on)));
+    grid.querySelectorAll('[data-vol]').forEach((el) => { el.value = String(Math.round(vols[el.dataset.vol].v * 100)); el.title = `${el.value} %`; });
+    $('#mx-st-size').textContent = `Lo separado de esta canción ocupa ${mb(st.bytes || 0)}`;
+  }
+}
+setInterval(() => { if (stOpen) drawStems(); }, 1000);
+
+$('#mx-st-btn').addEventListener('click', () => {
+  stOpen = !stOpen;
+  try { localStorage.setItem('chordbook.mixer.stems', stOpen ? '1' : '0'); } catch { /* da igual */ }
+  drawStems();
+});
+$('#mx-st-get').addEventListener('click', async () => {
+  if (dl) { dl.ctrl.abort(); return; }
+  dl = { ctrl: new AbortController(), got: 0, frac: 0 };
+  model = 'downloading'; stMsg = ''; recState(); drawStems();
+  try {
+    await downloadModel((got, total) => { dl.got = got; dl.frac = got / total; $('#mx-st-prog').value = dl.frac; $('#mx-st-msg').textContent = `Descargando… ${mb(got)} de ${mb(total)}`; }, dl.ctrl.signal);
+    stMsg = '';
+  } catch (e) {
+    stMsg = e?.name === 'AbortError' ? 'Descarga cancelada (lo ya bajado se guarda: al volver a pulsar, sigue).' : `No se ha podido descargar el modelo (${e?.message || e}). Mira la conexión y vuelve a intentarlo.`;
+  }
+  dl = null;
+  await checkModel();
+});
+$('#mx-st-del').addEventListener('click', async () => {
+  if (!confirm('¿Borrar el modelo de este navegador? Las pistas ya separadas se quedan; para separar más, habrá que descargarlo otra vez.')) return;
+  await deleteModel();
+  stMsg = 'Modelo borrado.';
+  await checkModel();
+});
+$('#mx-st-sep').addEventListener('click', separate);
+$('#mx-st-cancel').addEventListener('click', () => { sepJob?.worker.terminate(); sepJob = null; stMsg = 'Separación cancelada: lo ya separado se queda.'; drawStems(); });
+$('#mx-st-use').addEventListener('change', (e) => {
+  stUse = e.target.checked;
+  try { localStorage.setItem('chordbook.mixer.stems.use', stUse ? '1' : '0'); } catch { /* da igual */ }
+});
+$('#mx-st-grid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-stem]');
+  if (!b) return;
+  const i = Number(b.dataset.stem);
+  // Pulsar con Alt (o doble clic): solo esa
+  if (e.altKey) vols.forEach((x, j) => { x.on = j === i; });
+  else vols[i].on = !vols[i].on;
+  saveVols(); drawStems();
+});
+$('#mx-st-grid').addEventListener('dblclick', (e) => {
+  const b = e.target.closest('[data-stem]');
+  if (!b) return;
+  const i = Number(b.dataset.stem);
+  vols.forEach((x, j) => { x.on = j === i; });
+  saveVols(); drawStems();
+});
+$('#mx-st-grid').addEventListener('input', (e) => {
+  const r = e.target.closest('[data-vol]');
+  if (!r) return;
+  vols[r.dataset.vol].v = Number(r.value) / 100;
+  r.title = `${r.value} %`;
+  saveVols();
+});
+function saveVols() {
+  stemVols();
+  try { localStorage.setItem('chordbook.mixer.stems.vols', JSON.stringify(vols)); } catch { /* da igual */ }
+}
+$('#mx-st-drop').addEventListener('click', async () => {
+  if (!stemKey || !confirm('¿Borrar lo separado de esta canción?')) return;
+  await deleteStems(stemKey);
+  stems.set(stemKey, null); player?.load(null); stMsg = '';
+  drawStems();
+});
+$('#mx-st-dropall').addEventListener('click', async () => {
+  const u = await stemsUsage();
+  if (!confirm(`¿Borrar lo separado de todas las canciones (${u.songs}, ${mb(u.bytes)})?`)) return;
+  await deleteAllStems();
+  stems.clear(); player?.load(null); stMsg = '';
+  drawStems();
+});
+
+/** Pasa por el modelo lo escuchado que falta de esta canción. */
+function separate() {
+  const key = stemKey, tape = tapes.get(key);
+  if (sepJob || !tape) return;
+  const todo = missing(tape.runs(0.2), sepRuns(stems.get(key)));
+  if (!todo.length) return;
+  const segs = todo.map(([a, b]) => {
+    const p0 = Math.round(a * tape.sr), [L, R] = tape.read(p0, Math.round(b * tape.sr));
+    return { t0: p0 / tape.sr, sr: tape.sr, L, R };
+  });
+  const worker = new Worker(new URL('./stems-worker.js', import.meta.url), { type: 'module' });
+  sepJob = { worker, key, done: 0, total: 0, times: [] };
+  stMsg = 'Cargando el modelo…';
+  drawStems();
+  // En orden: lo de guardar un tramo tarda, y «terminado» no puede adelantarse
+  let queue = Promise.resolve();
+  worker.onmessage = (e) => { queue = queue.then(() => onSep(e.data || {})).catch(() => {}); };
+  const onSep = async (m) => {
+    const job = sepJob;
+    if (!job || job.worker !== worker) return;
+    if (m.type === 'status') stMsg = m.text;
+    else if (m.type === 'progress') {
+      job.done = m.done; job.total = m.total;
+      if (m.secs) job.times.push(m.secs);
+      const per = job.times.length ? job.times.slice(-4).reduce((x, y) => x + y, 0) / Math.min(4, job.times.length) : 0;
+      const left = per * (job.total - job.done);
+      stMsg = `Separando… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
+      if (!self.crossOriginIsolated) stMsg += ' (Va con un solo núcleo: cierra esta ventana y vuelve a abrirla desde ChordBook para que vaya más rápido.)';
+    } else if (m.type === 'seg') {
+      const st = addSeg(stems.get(job.key), m.seg, OUT_SR, m.desc);
+      try { st.bytes = await saveStems(job.key, st); } catch (err) { stMsg = `No se han podido guardar las pistas (${err?.message || err}): ¿falta sitio?`; }
+      stems.set(job.key, st);
+      if (job.key === stemKey) player?.load(st);
+    } else if (m.type === 'done' || m.type === 'error') {
+      worker.terminate();
+      sepJob = null;
+      stMsg = m.type === 'done' ? 'Separado. Marca «Sonar con las pistas» y elige qué oír.' : `No se ha podido separar: ${m.text}`;
+    }
+    drawStems();
+  };
+  worker.onerror = (e) => { worker.terminate(); if (sepJob?.worker === worker) { sepJob = null; stMsg = `No se ha podido separar: ${e.message || 'error en el worker'}`; drawStems(); } };
+  worker.postMessage({ cmd: 'sep', segs }, segs.flatMap((s) => [s.L.buffer, s.R.buffer]));
+}
+checkModel();
+
 // ---------- Mapa de calor ----------
 // El motor suma lo que oye y lo manda dos veces por segundo (live); se junta con lo guardado de la
 // canción y se guarda (en este navegador, ver localHeat en app.js) al cambiar de canción, al parar, al cerrar y, escuchando, cada minuto.
@@ -407,6 +641,7 @@ function useSong(m) {
     heatChanged();
     autoState();
     chordSong();
+    stemSong(m);
   } else if (incoming !== lastSaved) {
     // Cambiada fuera (otro dispositivo, o la app no la pudo guardar): se coge; lo marcado sigue si encaja.
     const next = mixFrom(m.mix);
@@ -429,6 +664,20 @@ async function engine() {
   sOut.connect(outL, 0); sOut.connect(outR, 1);
   node.connect(sOut);
   node.connect(ac.destination);
+  // Lo que entra: lo capturado (que se calla donde suenan las pistas) más las pistas separadas
+  inBus = ac.createGain();
+  liveGain = ac.createGain();
+  liveGain.connect(inBus);
+  inBus.connect(node);
+  const sIn = ac.createChannelSplitter(2);
+  inL = an(); inR = an();
+  inBus.connect(sIn); sIn.connect(inL, 0); sIn.connect(inR, 1);
+  player = new StemPlayer(ac, inBus, liveGain);
+  player.load(stemsOf());
+  stemVols();
+  recNode = new AudioWorkletNode(ac, 'rec', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
+  recNode.port.onmessage = (e) => onRec(e.data);
+  recState();
   node.port.postMessage(params());
   node.port.onmessage = (e) => {
     if (e.data?.heat) { live = e.data; heatChanged(); }
@@ -443,11 +692,8 @@ async function listen(s) {
   source?.disconnect();
   stream = s;
   source = ac.createMediaStreamSource(s);
-  const an = () => { const x = ac.createAnalyser(); x.fftSize = 4096; x.smoothingTimeConstant = 0.6; return x; };
-  const sIn = ac.createChannelSplitter(2);
-  inL = an(); inR = an();
-  source.connect(sIn); sIn.connect(inL, 0); sIn.connect(inR, 1);
-  source.connect(node);
+  source.connect(liveGain);
+  source.connect(recNode);
   for (const t of s.getAudioTracks()) t.addEventListener('ended', stop);
   status();
 }
@@ -455,7 +701,8 @@ async function listen(s) {
 function stop() {
   for (const t of stream?.getTracks() || []) t.stop();
   source?.disconnect();
-  stream = null; source = null; inL = inR = null;
+  stream = null; source = null;
+  player?.sync(null);
   flushHeat();
   status();
 }
@@ -1124,7 +1371,7 @@ function draw() {
   if (heatShown && polar) { const c = radarHeat(); if (c) g2.drawImage(c, cx() - c.width / 2, cy() - c.height / 2); }
   else if (heatShown) { g2.imageSmoothingEnabled = true; g2.drawImage(heatShown, x0(), y0(), x1() - x0(), y1() - y0()); }
   zones();
-  if (inL) { dots(inL, inR, 'rgba(180,186,204,.45)'); dots(outL, outR, '#ff6b4a'); }
+  if (inL && stream) { dots(inL, inR, 'rgba(180,186,204,.45)'); dots(outL, outR, '#ff6b4a'); }
   axes();
 }
 requestAnimationFrame(draw);
@@ -1145,4 +1392,4 @@ document.querySelectorAll('[data-map]').forEach((b) => b.addEventListener('click
 setMap(mapView);
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, setView, setMap, get chords() { return chordsShown; }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, get tape() { return tapes.get(stemKey); }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };

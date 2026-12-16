@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Resampler, resample, chunkStarts, OverlapAdd, Tape, packStems, unpackStems, addSeg, sepRuns, missing, STEMS, SEG } from '../js/stems.js';
+
+const sine = (n, f, sr, a = 0.5, ph = 0) => Float32Array.from({ length: n }, (_, i) => a * Math.sin(2 * Math.PI * f * i / sr + ph));
+// Amplitud y frecuencia de un seno (por correlación con seno y coseno a f)
+const amp = (x, f, sr, from = 200, to = x.length - 200) => {
+  let s = 0, c = 0;
+  for (let i = from; i < to; i++) { s += x[i] * Math.sin(2 * Math.PI * f * i / sr); c += x[i] * Math.cos(2 * Math.PI * f * i / sr); }
+  return 2 * Math.hypot(s, c) / (to - from);
+};
+
+test('remuestrear: 48 kHz ↔ 44,1 kHz, con el tono y el volumen de antes y el largo que toca', () => {
+  const x = sine(48000, 1000, 48000);
+  const [y] = resample([x], 48000, 44100);
+  assert.equal(y.length, 44100);
+  assert.ok(Math.abs(amp(y, 1000, 44100) - 0.5) < 0.01);
+  const [z] = resample([y], 44100, 48000);
+  assert.equal(z.length, 48000);
+  assert.ok(Math.abs(amp(z, 1000, 48000) - 0.5) < 0.01);
+  // Ni se corre: lo de vuelta, igual que lo de ida
+  let e = 0;
+  for (let i = 500; i < 47500; i++) e = Math.max(e, Math.abs(z[i] - x[i]));
+  assert.ok(e < 0.01, `error ${e}`);
+  // Al bajar, lo que no cabe (21 kHz > 22,05 kHz… no; 23 kHz) desaparece en vez de volver como otra nota
+  const [hi] = resample([sine(48000, 23500, 48000)], 48000, 44100);
+  assert.ok(amp(hi, 44100 - 23500, 44100) < 0.02);
+});
+
+test('remuestrear por trozos da lo mismo que de una vez', () => {
+  const x = sine(30000, 440, 48000, 0.5), y = sine(30000, 660, 48000, 0.3);
+  const whole = resample([x, y], 48000, 44100);
+  const r = new Resampler(48000, 44100, 2), parts = [];
+  for (let i = 0; i < x.length; i += 4097) parts.push(r.push([x.subarray(i, i + 4097), y.subarray(i, i + 4097)]));
+  parts.push(r.flush());
+  for (let c = 0; c < 2; c++) {
+    const got = Float32Array.from(parts.flatMap((p) => [...p[c]]));
+    assert.equal(got.length, whole[c].length);
+    let e = 0;
+    for (let i = 0; i < got.length; i++) e = Math.max(e, Math.abs(got[i] - whole[c][i]));
+    assert.ok(e < 1e-5);
+  }
+});
+
+test('trozos con solape: lo que sale, juntado, es lo que entró (con un modelo que no toca nada)', () => {
+  const N = 1000, total = 3456, x = Float32Array.from({ length: total }, (_, i) => Math.sin(i / 7) + 0.1 * (i % 13));
+  const starts = chunkStarts(total, N);
+  assert.deepEqual(starts, [0, 750, 1500, 2250, 3000]);
+  const ola = new OverlapAdd(total, N, 2), out = [new Float32Array(total), new Float32Array(total)];
+  starts.forEach((s, i) => {
+    const ch = new Float32Array(N); ch.set(x.subarray(s, s + N));
+    const fin = ola.add(i, [ch, ch.map((v) => -v)]);
+    assert.equal(fin.start, s);
+    out[0].set(fin.planes[0], fin.start); out[1].set(fin.planes[1], fin.start);
+  });
+  for (let i = 0; i < total; i++) { assert.ok(Math.abs(out[0][i] - x[i]) < 1e-5); assert.ok(Math.abs(out[1][i] + x[i]) < 1e-5); }
+  assert.deepEqual(chunkStarts(10, SEG), [0]);
+});
+
+test('la cinta: cada cosa en su segundo, lo escuchado en tramos y sin huecos de mentira', () => {
+  const sr = 1000, t = new Tape(sr);
+  const a = sine(2500, 3, sr);
+  t.write(500, a, a); // de 0,5 s a 3 s
+  t.write(5000, a.subarray(0, 1000), a.subarray(0, 1000)); // de 5 s a 6 s
+  assert.deepEqual(t.runs(), [[0.5, 3], [5, 6]]);
+  assert.deepEqual(t.runs(1.5), [[0.5, 3]]);
+  assert.ok(Math.abs(t.secs() - 3.5) < 1e-9);
+  const [L] = t.read(400, 3100);
+  assert.equal(L[50], 0);
+  assert.ok(Math.abs(L[100 + 1234] - a[1234]) < 1e-4);
+  assert.equal(L[2650], 0);
+});
+
+test('la cinta encaja lo que vuelve a sonar aunque la posición venga movida', () => {
+  const sr = 8000, t = new Tape(sr);
+  const song = Float32Array.from({ length: sr * 6 }, (_, i) => Math.sin(i * 0.05) * Math.sin(i * 0.0011) + 0.3 * Math.sin(i * 0.31 + Math.sin(i * 0.0007) * 9));
+  t.write(0, song.subarray(0, sr * 4), song.subarray(0, sr * 4));
+  // Vuelve a sonar desde el segundo 2, pero la posición de la canción dice 2,23 s
+  const piece = song.subarray(sr * 2, sr * 3);
+  const off = t.align(Math.round(sr * 2.23), piece, piece, Math.round(sr * 0.4));
+  assert.equal(Math.round(sr * 2.23) + off, sr * 2);
+  // Sin nada con qué comparar: tal cual
+  assert.equal(t.align(sr * 10, piece, piece, 3000), 0);
+});
+
+test('lo guardado: los paquetes de cada pista, tal cual, y lo que falta por separar', () => {
+  const p = (n, v) => new Uint8Array(n).fill(v);
+  const seg = (t0, v) => ({ t0, n: 96000, stems: STEMS.map((_, s) => [p(3, v + s), p(5, v + s), p(1, v)]) });
+  let st = addSeg(null, seg(10, 1), 48000, new Uint8Array([9, 8, 7]));
+  st = addSeg(st, seg(0, 50), 48000, new Uint8Array([1]));
+  assert.deepEqual(st.segs.map((s) => s.t0), [0, 10]);
+  const back = unpackStems(packStems(st));
+  assert.deepEqual([...back.desc], [9, 8, 7]);
+  assert.equal(back.sr, 48000);
+  assert.deepEqual(back.segs.map((s) => [s.t0, s.n]), [[0, 96000], [10, 96000]]);
+  assert.deepEqual([...back.segs[1].stems[3][1]], [4, 4, 4, 4, 4]);
+  assert.deepEqual([...back.segs[0].stems[5][2]], [50]);
+  assert.equal(unpackStems(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), null);
+  assert.deepEqual(sepRuns(back), [[0, 2], [10, 12]]);
+  // Escuchado de 0 a 20: falta de 2 a 10 y de 12 a 20; lo de menos de 2 s, no
+  assert.deepEqual(missing([[0, 20]], sepRuns(back)), [[2, 10], [12, 20]]);
+  assert.deepEqual(missing([[1, 3.5], [11, 12]], [[0, 2]], 1), [[2, 3.5], [11, 12]]);
+  assert.deepEqual(missing([[1, 3.5], [11, 12]], [[0, 2]]), []);
+});
