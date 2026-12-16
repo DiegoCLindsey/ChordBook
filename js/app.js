@@ -17,7 +17,7 @@ import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortO
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, MIX_V } from './mixer.js';
-import { deviceInfo, deviceWhere, estPos, otherDevices, cmdDue, liveChanged, BEAT } from './remote.js';
+import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, otherDevices, cmdDue, liveChanged, BEAT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -1360,8 +1360,23 @@ const device = (() => {
     id = sessionStorage.getItem('chordbook.device');
     if (!id) sessionStorage.setItem('chordbook.device', (id = uid()));
   } catch { id = uid(); }
-  return { id, ...deviceInfo({ ua: navigator.userAgent, mobile: IS_MOBILE, touch: navigator.maxTouchPoints || 0, platform: navigator.platform || '' }) };
+  const mq = (q) => !!window.matchMedia?.(q).matches;
+  return {
+    id,
+    model: '', // el modelo, si el navegador lo dice (Chrome en Android: «Pixel 7»)
+    ...deviceInfo({
+      ua: navigator.userAgent, mobile: IS_MOBILE, touch: navigator.maxTouchPoints || 0, platform: navigator.platform || '',
+      coarse: mq('(any-pointer: coarse)'), fine: mq('(any-pointer: fine)'), screenMin: Math.min(screen.width, screen.height),
+    }),
+  };
 })();
+/** El nombre de este dispositivo (se pone en Ajustes y vale para todas sus pestañas); sin él, el modelo. */
+const DEVICE_NAME_KEY = 'chordbook.deviceName';
+const myLabel = () => cleanLabel(kv.get(DEVICE_NAME_KEY)) || device.model;
+navigator.userAgentData?.getHighEntropyValues?.(['model']).then((v) => {
+  device.model = cleanLabel(v?.model);
+  if (device.model) remotePublish();
+}).catch(() => {});
 const remote = { devices: [], stop: null, last: undefined, sentAt: 0, seen: null, html: null };
 const remoteLive = () => cloud.provider?.id === 'firebase' && providers.firebase.configured && providers.firebase.isConnected();
 /** Lo que se publica de aquí: null si el reproductor no tiene nada. */
@@ -1371,7 +1386,7 @@ function remoteState() {
   return {
     st: study.playing ? 'playing' : 'paused', song: song.id, title: song.title || '', artist: song.artist || '',
     audio: study.loaded, src: study.view.src || null, pos: Math.round(studyNow() * 10) / 10, dur: Math.round(study.dur / 1000),
-    name: device.name, kind: device.kind,
+    name: device.name, kind: device.kind, label: myLabel(),
   };
 }
 /** Publica el estado si ha cambiado de verdad (o toca decir que sigue ahí). No cuesta nada llamarla a menudo. */
@@ -1404,6 +1419,16 @@ function watchRemote() {
     remoteDraw();
   }
 }
+/** Ajustes: el nombre con el que los demás dispositivos de la cuenta ven a este (vacío: el de antes). */
+async function renameDevice() {
+  const r = await formDialog({
+    title: 'Nombre de este dispositivo',
+    fields: [{ name: 'label', label: 'Con este nombre lo ves desde tus otros dispositivos (mando a distancia)', value: cleanLabel(kv.get(DEVICE_NAME_KEY)) || device.model, placeholder: { phone: 'Mi móvil', tablet: 'Mi tableta' }[device.kind] || 'Ordenador de casa' }],
+  });
+  if (!r) return;
+  await kv.set(DEVICE_NAME_KEY, cleanLabel(r.label)).catch(() => {});
+  remotePublish(true);
+}
 /** Llega una orden de otro de mis dispositivos. */
 function remoteCmd(cmd) {
   const due = cmdDue(cmd, device.id, remote.seen);
@@ -1412,7 +1437,7 @@ function remoteCmd(cmd) {
   plog('orden', cmd.op, 'desde', cmd.name || '?');
   if (cmd.op === 'pause') {
     studyPause(`desde ${cmd.name}`);
-    if (cmd.handoff) toast(`Sigue sonando en ${deviceWhere(cmd.kind)}`);
+    if (cmd.handoff) toast(`Sigue sonando en ${deviceLabel(cmd)}`);
   } else if (cmd.op === 'play') {
     // Sigue por donde estaba (como su botón: play() de Spotify podría empezarla de nuevo).
     if (study.view && study.ctrl && study.loaded && !study.playing) study.ctrl.toggle();
@@ -1422,7 +1447,7 @@ function remoteCmd(cmd) {
 /** Manda una orden a otro dispositivo (y lo pinta ya como quedará). */
 function remoteSend(dev, op, extra = {}) {
   const now = Date.now();
-  providers.firebase.live.send({ id: uid(), to: dev.id, op, from: device.id, name: device.name, kind: device.kind, at: now, ...extra })
+  providers.firebase.live.send({ id: uid(), to: dev.id, op, from: device.id, name: device.name, kind: device.kind, label: myLabel(), at: now, ...extra })
     .catch(() => toast('No se ha podido mandar la orden al otro dispositivo'));
   if (op === 'pause' && dev.st === 'playing') Object.assign(dev, { st: 'paused', pos: estPos(dev, now), at: now });
   else if (op === 'play' && dev.st === 'paused') Object.assign(dev, { st: 'playing', at: now });
@@ -1479,7 +1504,7 @@ function remoteDraw() {
   if (study.playing) list = list.filter((d) => d.st === 'playing');
   const html = list.slice(0, 3).map((d) => {
     const on = d.st === 'playing';
-    const where = esc(deviceWhere(d.kind));
+    const where = esc(deviceLabel(d));
     return `<div class="rc-row" data-dev="${esc(d.id)}" title="${esc(d.name || '')}">
       <span class="rc-ic${on ? ' on' : ''}" aria-hidden="true">${ICON.radio}</span>
       <div class="rc-t"><b>${esc(d.title || 'Canción')}</b><small>${on ? 'Sonando' : 'En pausa'} en ${where}</small></div>
@@ -6823,6 +6848,7 @@ function showSettings() {
         <div class="set-card">
           ${setRow(ICON.cloud, 'Copia en la nube', esc(cloud.provider ? `${cloud.provider.name} · ${cloudStatusText(cloud.status)}` : 'Sin conectar: todo se queda en este dispositivo'), `<span class="cloud-dot" data-cloud="${cloud.status.state}"></span>`, '#/sync')}
           <div id="admin-slot">${adminRow()}</div>
+          ${providers.firebase.configured ? setRow(ICON.headphones, 'Nombre de este dispositivo', esc(myLabel() ? `«${myLabel()}»` : `Sin nombre: en los demás sale como «${deviceWhere(device.kind)}»`), '', '', 'devname') : ''}
         </div></section>
       <section class="set-group"><h2>Apariencia</h2>
         <div class="set-card">
@@ -6874,6 +6900,7 @@ function showSettings() {
     else if (act === 'bm') { e.preventDefault(); toast('Arrástralo a la barra de marcadores (si no se ve: Ctrl+Mayús+B)'); }
     else if (act === 'export') exportBackup();
     else if (act === 'install') offerInstall();
+    else if (act === 'devname') renameDevice().then(draw);
   };
   app.onchange = (e) => {
     if (e.target.dataset.act === 'bigui') setBig(e.target.checked);

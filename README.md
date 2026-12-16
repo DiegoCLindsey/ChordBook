@@ -203,6 +203,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     los demás lo calculan con la hora; aparte, cada 2 min, que la pestaña sigue ahí (sin
     señales en 5 min, o al cerrarla, desaparece). Si aquí suena algo, solo salen los otros que
     también suenan. Cada pestaña es un dispositivo (su id va en `sessionStorage`).
+    **Nombre**: en Ajustes → «Nombre de este dispositivo» (vale para todas sus pestañas;
+    «Sonando en Pixel de Diego»). Sin nombre, el modelo si el navegador lo dice (Chrome en
+    Android) y, si no, «el móvil», «la tableta» o «el ordenador»: lo que se toca con el dedo y
+    no tiene ratón es un móvil o una tableta (por el tamaño de la pantalla) aunque el navegador
+    diga que es un ordenador («Sitio de ordenador»).
     Pasa a la siguiente solo cuando el reproductor avisa de que la canción ha acabado (Spotify
     se para al final, o se para y vuelve al principio justo al acabar; YouTube avisa de que ha
     terminado): ni por tiempo ni por suposiciones. Lo que llega en los 3 primeros segundos tras
