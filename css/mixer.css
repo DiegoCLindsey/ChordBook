@@ -107,3 +107,14 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #
 .mx-ch-note { margin: 0; font-size: 12px; color: #e8c170; }
 .mx-ch-note[hidden] { display: none; }
 .mx-ch-empty { font-size: 13px; color: var(--muted); }
+.mx-ch-h .mx-seg button { min-height: 28px; padding: 0 10px; font-size: 12px; }
+.mx-ch-text { width: 100%; box-sizing: border-box; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #12141b; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; resize: vertical; }
+.mx-ch-err { margin: 0; min-height: 0; font-size: 12px; color: #ff8f7a; }
+.mx-ch-err:empty { display: none; }
+.mx-ch-tab { margin: 0; font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; background: #12141b; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; overflow-x: auto; }
+.mx-ch-tab[hidden] { display: none; }
+.mx-ch-f { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mx-ch-f button { min-height: 32px; font-size: 12px; padding: 0 10px; }
+.mx-ch-f button[hidden] { display: none; }
+.mx-ch-f button:disabled { opacity: 0.45; cursor: default; }
+.mx-ch-f input { flex: 1 1 120px; min-height: 32px; font: 13px system-ui, sans-serif; background: #12141b; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; }

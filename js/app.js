@@ -1,3 +1,4 @@
+import { cleanTrack, cleanTracks, trackText, parseTrack, bassTab, playTrack } from './tracks.js';
 import { makeCtx, chordParts, hue, transposeLines, keyLabel, detectKey, spellingFor, noteName, mod12, suggestTransitions, firstChord, lastChord, transposeChord } from './music.js';
 import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration, splitPause } from './chordpro.js';
 import { load, persist, uid } from './store.js';
@@ -438,6 +439,13 @@ function mixerChannel() {
     const m = e.data || {};
     // Contesta la pestaña con el reproductor abierto (las demás también escuchan, pero callan).
     if (m.type === 'hello') { if (studySong()) { mixer.song = ''; mixerSong(studySong()); } mixer.pos = null; mixer.tone = null; mixerPos(); }
+    // Una pista sacada en la ventana (acordes o bajo), con la canción
+    else if (m.type === 'track' && findSong(m.id) && cleanTrack(m.track)) {
+      const song = findSong(m.id), t = cleanTrack(m.track);
+      song.tracks = cleanTracks([...(song.tracks || []), t]);
+      save(song);
+      toast(`Pista «${t.name}» guardada en «${song.title}»`);
+    }
     // La tonalidad sacada del audio, como tono original de la canción
     else if (m.type === 'key' && m.key && Number.isInteger(m.key.pc) && findSong(m.id)) {
       const song = findSong(m.id);
@@ -2507,6 +2515,74 @@ function keyDialog({ detected, current }) {
     dlg.addEventListener('close', () => { dlg.remove(); resolve(result); });
     dlg.showModal();
   });
+}
+
+/**
+ * Pistas de la canción (acordes y bajo sacados del audio en el mezclador): se oyen sintetizadas en el
+ * tono en que se ve la canción, el bajo con su tablatura, y se corrigen o se quitan.
+ */
+function tracksDialog(song, off) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'confirm tracks-dlg';
+  const latin = state.settings.notation === 'latin', edit = !noEdit(song);
+  let ac = null, playing = null, open = -1;
+  const stop = () => { playing?.play.stop(); playing = null; ac?.close().catch(() => {}); ac = null; };
+  const kindTxt = (t) => (t.kind === 'bass' ? 'Bajo' : 'Acordes');
+  const draw = () => {
+    const list = song.tracks || [];
+    dlg.innerHTML = `
+      <h2>Pistas</h2>
+      <p>Sacadas del audio en el mezclador${off ? `; suenan en el tono en que ves la canción (${off > 0 ? '+' : ''}${off})` : ''}. Una línea por nota o acorde: minuto, ${latin ? 'La1' : 'A1'} o Am, y duración.</p>
+      ${list.length ? '' : '<p>No queda ninguna.</p>'}
+      ${list.map((t, i) => `
+        <section class="trk" data-i="${i}">
+          <div class="trk-h"><b>${esc(t.name)}</b><small>${kindTxt(t)} · ${t.ev.length} ${t.kind === 'bass' ? 'notas' : 'acordes'}</small>
+            <button class="btn sm" type="button" data-t="play">${playing?.i === i ? '■ Parar' : '▶ Oír'}</button>
+            <button class="btn sm" type="button" data-t="open" aria-expanded="${open === i}">${open === i ? 'Cerrar' : edit ? 'Ver y corregir' : 'Ver'}</button>
+            ${edit ? '<button class="btn sm danger-text" type="button" data-t="del">Quitar</button>' : ''}
+          </div>
+          ${open === i ? `
+            <textarea class="trk-text" rows="8" spellcheck="false"${edit ? '' : ' readonly'} aria-label="${esc(t.name)}">${esc(trackText(t, { latin, off }))}</textarea>
+            <p class="trk-err" role="status"></p>
+            ${t.kind === 'bass' ? `<pre class="trk-tab" aria-label="Tablatura de bajo">${esc(bassTab(t.ev, { off, latin }))}</pre>` : ''}
+            ${edit ? '<button class="btn sm primary" type="button" data-t="save">Guardar cambios</button>' : ''}` : ''}
+        </section>`).join('')}
+      <div class="confirm-actions"><button class="btn" type="button" data-r="close">Cerrar</button></div>`;
+  };
+  dlg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-t], [data-r]');
+    if (!b) { if (e.target === dlg) dlg.close(); return; }
+    if (b.dataset.r) { dlg.close(); return; }
+    const i = Number(b.closest('[data-i]').dataset.i), t = song.tracks[i];
+    if (!t) return;
+    if (b.dataset.t === 'play') {
+      const was = playing?.i;
+      stop();
+      if (was !== i) {
+        ac = new AudioContext();
+        playing = { i, play: playTrack(ac, t, { off, onAt: (k) => { if (k < 0) { stop(); draw(); } } }) };
+      }
+      draw();
+    } else if (b.dataset.t === 'open') { open = open === i ? -1 : i; draw(); }
+    else if (b.dataset.t === 'del') {
+      stop();
+      song.tracks = song.tracks.filter((_, k) => k !== i);
+      if (!song.tracks.length) delete song.tracks;
+      save(song); open = -1; draw();
+      toast(`Pista «${t.name}» quitada`);
+    } else if (b.dataset.t === 'save') {
+      const box = b.closest('.trk'), r = parseTrack(box.querySelector('.trk-text').value, t.kind, { off });
+      if (r.errors.length || !r.ev.length) { box.querySelector('.trk-err').textContent = r.ev.length ? `No se entiende${r.errors.length > 1 ? 'n las líneas' : ' la línea'} ${r.errors.join(', ')}.` : 'No queda nada que guardar.'; return; }
+      stop();
+      song.tracks[i] = { ...t, ev: r.ev };
+      save(song); draw();
+      toast(`Pista «${t.name}» guardada`);
+    }
+  });
+  dlg.addEventListener('close', () => { stop(); dlg.remove(); });
+  draw();
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 const syncNote = () =>
@@ -5297,6 +5373,7 @@ function sanitizeSong(s) {
     ...(audioOf(s) ? { audio: audioOf(s) } : {}),
     ...(sanitizeSync(s.sync) ? { sync: sanitizeSync(s.sync) } : {}),
     ...(sanitizeMix(s.mix) ? { mix: sanitizeMix(s.mix) } : {}),
+    ...(cleanTracks(s.tracks).length ? { tracks: cleanTracks(s.tracks) } : {}),
     ...(sanitizeComments(s.comments).length ? { comments: sanitizeComments(s.comments) } : {}),
     ...(s.scale && SCALES[s.scale.type] ? { scale: { type: s.scale.type, ...(Number.isInteger(s.scale.root) && s.scale.root >= 0 && s.scale.root < 12 ? { root: s.scale.root } : {}) } } : {}),
     createdAt: Number(s.createdAt) || now,
@@ -5912,6 +5989,7 @@ function showViewer(id, seq = null, pos = -1) {
         : `<button class="icon-btn" data-act="books" aria-label="Añadir a cancioneros" title="Añadir a cancioneros">${ICON.bookAdd}</button>`}
       ${seq?.kind === 'gig' ? `<button class="icon-btn" data-act="tuner" aria-label="Afinador" title="Afinador">${ICON.fork}</button>` : ''}
       <span class="hdr-listen">${listenBtn(true)}</span>
+      ${song.tracks?.length ? `<button class="icon-btn" data-act="tracks" aria-label="Pistas (${song.tracks.length}): acordes y bajo sacados del audio" title="Pistas">${ICON.note}</button>` : ''}
       <a class="icon-btn" href="${editHref}" aria-label="Editar canción">${ICON.edit}</a>
       <button class="icon-btn cont-btn" data-act="cont" aria-label="Modo continuo (teleprompter) desde aquí" title="Modo continuo desde aquí">${ICON.scroll}</button>
     </header>
@@ -6020,6 +6098,7 @@ function showViewer(id, seq = null, pos = -1) {
       return;
     }
     switch (b.dataset.act) {
+      case 'tracks': tracksDialog(song, stepOffset(tstep)); break;
       case 'comments':
         commenting = !commenting;
         if (commenting) { voicing = false; editingSections = false; $('#secbar').hidden = true; }

@@ -5,7 +5,7 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = '685b2a77824e';
+const VERSION = '525a2410707e';
 const FILES = [
   './',
   'index.html',
@@ -54,6 +54,7 @@ const FILES = [
   'js/sep-worklet.js',
   'js/groups.js',
   'js/harmony.js',
+  'js/tracks.js',
 ];
 
 const CACHE = `chordbook-${VERSION}`;
