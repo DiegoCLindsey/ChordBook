@@ -1,0 +1,67 @@
+// Mando a distancia entre los dispositivos de una misma cuenta (con la nube de ChordBook en Google):
+// cada pestaña con algo en el reproductor publica su estado (qué suena, si suena y por dónde va) y
+// las demás de la cuenta lo ven y pueden pararla, seguirla, pasar de canción o «Escuchar aquí»
+// (que se calle allí y siga aquí por el mismo sitio). Aquí, la parte sin pantalla ni red.
+
+/**
+ * Por dónde va no se manda cada segundo: solo al dar al play o a la pausa, al cambiar de canción o
+ * al saltar a otro sitio, con la hora; los demás lo calculan (estPos). Aparte, cada BEAT, que la
+ * pestaña sigue ahí; sin saber de ella en GONE, se da por ida.
+ */
+export const BEAT = 2 * 60000;
+export const GONE = 5 * 60000;
+/** Una orden vale poco rato: si llega tarde (la pestaña estaba dormida), ya no se hace. */
+export const CMD_TTL = 30000;
+export const OPS = ['pause', 'play', 'next', 'prev'];
+
+/** Qué es este dispositivo: { kind: 'phone'|'tablet'|'desktop', name } («Móvil · Chrome», …). */
+export function deviceInfo({ ua = '', mobile = false, touch = 0, platform = '' } = {}) {
+  const ipad = /iPad/.test(ua) || (/Mac/.test(platform) && touch > 1);
+  const tablet = ipad || (/Android/.test(ua) && !/Mobile/.test(ua));
+  const kind = tablet ? 'tablet' : mobile || /iPhone|iPod|Android.*Mobile|Mobile/.test(ua) ? 'phone' : 'desktop';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+    : /SamsungBrowser/.test(ua) ? 'Samsung' : /Chrome\/|CriOS/.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  const os = ipad ? 'iPad' : /iPhone|iPod/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+    : /Mac/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+  const base = kind === 'phone' ? 'Móvil' : kind === 'tablet' ? 'Tableta' : 'Ordenador';
+  const extra = [browser, os].filter(Boolean).join(' en ');
+  return { kind, name: extra ? `${base} · ${extra}` : base };
+}
+/** Para las frases: «Sonando en el móvil», «Sigue sonando en el ordenador». */
+export const deviceWhere = (kind) => (kind === 'phone' ? 'el móvil' : kind === 'tablet' ? 'la tableta' : 'el ordenador');
+
+/** Por dónde irá ahora (s) lo que publicó un dispositivo (si suena, cuenta el tiempo desde entonces). */
+export function estPos(dev, now = Date.now()) {
+  const pos = Number(dev?.pos) || 0;
+  if (dev?.st !== 'playing') return pos;
+  const t = pos + Math.max(0, now - (Number(dev.at) || now)) / 1000;
+  const dur = Number(dev.dur) || 0;
+  return dur ? Math.min(t, dur) : t;
+}
+
+/** ¿Sigue ahí? Lo que no da señales en GONE (o se ha ido) no cuenta. */
+export const isAlive = (dev, now = Date.now()) => !!dev && dev.st !== 'gone' && now - (Number(dev.at) || 0) < GONE;
+
+/**
+ * Los otros dispositivos de la cuenta con algo en el reproductor, lo que suena primero y después
+ * lo más reciente.
+ */
+export function otherDevices(list, myId, now = Date.now()) {
+  return (list || [])
+    .filter((d) => d && d.id !== myId && isAlive(d, now) && typeof d.song === 'string' && (d.st === 'playing' || d.st === 'paused'))
+    .sort((a, b) => (b.st === 'playing') - (a.st === 'playing') || (Number(b.at) || 0) - (Number(a.at) || 0));
+}
+
+/** ¿Hay que hacer esta orden? Para mí, conocida, no hecha ya y reciente. */
+export function cmdDue(cmd, myId, seen, now = Date.now()) {
+  if (!cmd || cmd.to !== myId || !cmd.id || cmd.id === seen || !OPS.includes(cmd.op)) return false;
+  const at = Number(cmd.at) || 0;
+  return now - at < CMD_TTL && at - now < CMD_TTL;
+}
+
+/** Lo que cambia de verdad en el estado publicado (la posición, solo si se sale de lo previsto). */
+export function liveChanged(prev, next, now = Date.now()) {
+  if (!prev) return true;
+  for (const k of ['st', 'song', 'audio', 'src', 'title', 'name']) if ((prev[k] ?? null) !== (next[k] ?? null)) return true;
+  return Math.abs(estPos(prev, now) - (Number(next.pos) || 0)) > 3;
+}

@@ -1841,3 +1841,31 @@ html.song-tinted.song-tinted .tabbar {
   border-color: color-mix(in srgb, rgb(var(--song-tint)) 40%, transparent);
 }
 html.song-tinted.lens.lens.lens .tabbar { background: color-mix(in srgb, rgb(var(--song-tint)) var(--song-mix), transparent); border-color: transparent; }
+
+/* ---- Mando a distancia: lo que suena en mis otros dispositivos ---- */
+.rc[hidden] { display: none; }
+.rc { display: flex; flex-direction: column; gap: 0.25rem; }
+.rc-row { display: flex; align-items: center; gap: 0.25rem; min-width: 0; }
+.rc-ic { flex: none; display: grid; place-items: center; width: 28px; height: 28px; color: var(--muted); }
+.rc-ic svg { width: 18px; height: 18px; }
+.rc-ic.on { color: var(--accent); }
+.rc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.rc-t b, .rc-t small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-t b { font-size: 0.86rem; }
+.rc-t small { color: var(--muted); font-size: 0.72rem; }
+.rc-row .icon-btn.sm { flex: none; width: 30px; height: 30px; min-width: 0; padding: 0; }
+.rc-row .icon-btn.sm svg { width: 16px; height: 16px; }
+.rc-here { flex: none; gap: 0.3rem; padding: 0.25rem 0.55rem; font-size: 0.78rem; }
+.rc-here svg { width: 15px; height: 15px; }
+/* Dentro del reproductor: una franja arriba, separada de lo de aquí. */
+.rc-in { padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); }
+/* Sin reproductor aquí: suelta, donde iría él (abajo a la derecha; con pestañas, encima de ellas). */
+.rc-float {
+  position: fixed; z-index: 13; right: 1rem; bottom: 1rem; box-sizing: border-box;
+  width: min(440px, calc(100vw / var(--k, 1) - 1.4rem)); padding: 0.4rem 0.5rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 18px; box-shadow: 0 14px 40px rgb(0 0 0 / 0.18);
+}
+body:has(.tabbar) .rc-float { left: 0; right: 0; margin-inline: auto; bottom: calc(5.2rem + env(safe-area-inset-bottom)); }
+body:has(.controls) .rc-float { bottom: calc(66px + 0.5rem + env(safe-area-inset-bottom)); }
+.rc-short { display: none; }
+@media (max-width: 420px) { .rc-long { display: none; } .rc-short { display: inline; } }

@@ -189,6 +189,20 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     cuando cambia de verdad (otra canción, una pausa, al cerrarlo o al salir de la app), no cada
     segundo; manda lo último que se hizo en cualquiera de ellos. Si en un dispositivo está
     sonando algo, no se lo cambia otro.
+    **Mando a distancia** (con la nube de ChordBook en Google; `js/remote.js`): cada pestaña con
+    algo en el reproductor publica su estado en `users/{uid}/data/live/devices/{id}` (qué
+    canción y de qué lista, si suena o está en pausa, y por dónde iba con la hora de ese
+    momento). Las demás de la misma cuenta lo ven: dentro de su reproductor, una franja
+    arriba («Dos · Sonando en el móvil»); si no lo tienen abierto, una barra suelta encima de
+    las pestañas. Desde ahí se para, se sigue, se pasa a la anterior o la siguiente y
+    **«Escuchar aquí»**: allí se para (y avisa «Sigue sonando en el ordenador») y aquí se abre
+    el reproductor con la misma lista y canción y sigue por donde iba. Funciona igual en los
+    dos sentidos. Las órdenes van a `…/live/cmds/{id}` (la última para cada pestaña) y solo se
+    hacen si son recientes (30 s). Por dónde va **no se manda cada segundo**: solo al dar al
+    play o a la pausa, al cambiar de canción o al saltar (más de 3 s fuera de lo previsto), y
+    los demás lo calculan con la hora; aparte, cada 2 min, que la pestaña sigue ahí (sin
+    señales en 5 min, o al cerrarla, desaparece). Si aquí suena algo, solo salen los otros que
+    también suenan. Cada pestaña es un dispositivo (su id va en `sessionStorage`).
     Pasa a la siguiente solo cuando el reproductor avisa de que la canción ha acabado (Spotify
     se para al final, o se para y vuelve al principio justo al acabar; YouTube avisa de que ha
     terminado): ni por tiempo ni por suposiciones. Lo que llega en los 3 primeros segundos tras

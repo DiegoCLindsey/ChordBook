@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { deviceInfo, deviceWhere, estPos, isAlive, otherDevices, cmdDue, liveChanged, GONE, CMD_TTL } from '../js/remote.js';
+
+test('qué dispositivo es: móvil, tableta u ordenador, con navegador y sistema', () => {
+  assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36', mobile: true }), { kind: 'phone', name: 'Móvil · Chrome en Android' });
+  assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36 Edg/130' }), { kind: 'desktop', name: 'Ordenador · Edge en Windows' });
+  assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605 Version/17 Safari/605.1', platform: 'MacIntel', touch: 5 }), { kind: 'tablet', name: 'Tableta · Safari en iPad' });
+  assert.deepEqual(deviceInfo({ ua: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605 Version/17 Mobile/15E Safari/604.1' }), { kind: 'phone', name: 'Móvil · Safari en iPhone' });
+  assert.equal(deviceInfo({}).name, 'Ordenador');
+  assert.deepEqual(['phone', 'tablet', 'desktop', undefined].map(deviceWhere), ['el móvil', 'la tableta', 'el ordenador', 'el ordenador']);
+});
+
+test('posición estimada: si suena, cuenta el tiempo; sin pasarse del final', () => {
+  const now = 1_000_000;
+  assert.equal(estPos({ st: 'paused', pos: 42, at: now - 10000 }, now), 42);
+  assert.equal(estPos({ st: 'playing', pos: 42, at: now - 10000 }, now), 52);
+  assert.equal(estPos({ st: 'playing', pos: 42, at: now - 10000, dur: 45 }, now), 45);
+  assert.equal(estPos({ st: 'playing', pos: 42, at: now + 5000 }, now), 42); // reloj adelantado
+});
+
+test('otros dispositivos: vivos, con canción, lo que suena primero', () => {
+  const now = 10_000_000;
+  const list = [
+    { id: 'yo', st: 'playing', song: 'a', at: now },
+    { id: 'pc', st: 'paused', song: 'b', at: now - 1000 },
+    { id: 'movil', st: 'playing', song: 'c', at: now - 5000 },
+    { id: 'viejo', st: 'playing', song: 'd', at: now - GONE - 1 },
+    { id: 'ido', st: 'gone', song: 'e', at: now },
+    { id: 'vacio', st: 'idle', at: now },
+  ];
+  assert.deepEqual(otherDevices(list, 'yo', now).map((d) => d.id), ['movil', 'pc']);
+  assert.equal(isAlive(null), false);
+});
+
+test('órdenes: solo las mías, nuevas, conocidas y recientes', () => {
+  const now = 5_000_000;
+  const c = { id: 'x1', to: 'yo', op: 'pause', at: now - 1000 };
+  assert.equal(cmdDue(c, 'yo', null, now), true);
+  assert.equal(cmdDue(c, 'otro', null, now), false);
+  assert.equal(cmdDue(c, 'yo', 'x1', now), false);
+  assert.equal(cmdDue({ ...c, op: 'borrar' }, 'yo', null, now), false);
+  assert.equal(cmdDue({ ...c, at: now - CMD_TTL - 1 }, 'yo', null, now), false);
+  assert.equal(cmdDue(null, 'yo', null, now), false);
+});
+
+test('cuándo publicar: cambios de estado o de canción, o un salto en la posición', () => {
+  const now = 2_000_000;
+  const prev = { st: 'playing', song: 'a', audio: 'spotify:1', src: null, title: 'A', name: 'PC', pos: 10, at: now - 5000 };
+  assert.equal(liveChanged(null, prev, now), true);
+  assert.equal(liveChanged(prev, { ...prev, pos: 15 }, now), false);
+  assert.equal(liveChanged(prev, { ...prev, pos: 60 }, now), true);
+  assert.equal(liveChanged(prev, { ...prev, pos: 15, st: 'paused' }, now), true);
+  assert.equal(liveChanged(prev, { ...prev, pos: 15, song: 'b' }, now), true);
+});
