@@ -306,7 +306,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     panel dice también qué falta si aún no hay ninguno. **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
-    callar; las elegidas se suman (sin ninguna, suena todo). Un recuadro se mueve
+    callar; las elegidas se suman (sin ninguna, suena todo). Con el **−** de su botón, en cambio,
+    **resta**: lo suyo, en su capa, se quita de lo que suena (una zona de todo y otra de golpes
+    encima que resta: eso sin la batería); si solo hay zonas que restan, se quitan de todo. Cada
+    zona, pues: suena (1), no cuenta (0) o resta (−1); la que resta va rayada en el mapa y
+    tachada abajo, y pulsarla la deja en 0. Un recuadro se mueve
     arrastrándolo, se estira por sus bordes y esquinas y se quita sacándolo del plano (o con el
     botón derecho); todo va de casilla en casilla (una como poco). En el radar, lo que se
     marca dando la vuelta por detrás se parte en dos recuadros de la misma zona. **Rumbos**:

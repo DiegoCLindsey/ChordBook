@@ -196,8 +196,11 @@ export const SOFT = 0.2;
  * suena lo demás. Sin nada elegido, suena todo. Al revés, los volúmenes no cuentan.
  */
 export function engineParams(m, soft = false) {
-  const zones = m.zones.flatMap((z, k) => (m.sel[k] ? [{ rects: z.rects, g: 10 ** ((z.gain || 0) / 20), layer: z.layer || 'dir' }] : []));
-  return { zones, inv: !!m.inv && zones.length > 0, floor: soft ? SOFT : 0 };
+  const zones = m.zones.flatMap((z, k) => {
+    const st = stateOf(m, k);
+    return st ? [{ rects: z.rects, g: 10 ** ((z.gain || 0) / 20), layer: z.layer || 'dir', ...(st < 0 ? { neg: true } : {}) }] : [];
+  });
+  return { zones, inv: !!m.inv && zones.some((z) => !z.neg), floor: soft ? SOFT : 0 };
 }
 
 // ---------- Cuadrícula ----------
@@ -353,9 +356,17 @@ export function renameZone(m, k, name) {
   if (!n || !m.zones[k]) return m;
   return { ...m, zones: m.zones.map((z, i) => (i === k ? { ...z, name: n } : z)) };
 }
+/** Estado de una zona en la ventana: 1 suena, 0 no cuenta, -1 resta (lo suyo se quita de lo demás). */
+export const stateOf = (m, k) => (m.sel[k] === -1 ? -1 : m.sel[k] ? 1 : 0);
+/** Pulsar una zona: suena o deja de contar (si restaba, deja de restar). */
 export function toggleZone(m, k) {
   if (!m.zones[k]) return m;
-  return { ...m, sel: m.sel.map((s, i) => (i === k ? !s : s)) };
+  return { ...m, sel: m.sel.map((s, i) => (i === k ? stateOf(m, k) === 0 : s)) };
+}
+/** Restar una zona (o dejar de restarla). */
+export function subtractZone(m, k) {
+  if (!m.zones[k]) return m;
+  return { ...m, sel: m.sel.map((s, i) => (i === k ? (stateOf(m, k) === -1 ? false : -1) : s)) };
 }
 /** Cambia el volumen de una zona (dB). */
 export function setGain(m, k, db) {
@@ -381,7 +392,9 @@ export function mergeZones(m, ks) {
   return { ...m, zones, sel };
 }
 /** Zonas elegidas (sus posiciones). */
-export const chosen = (m) => m.sel.flatMap((s, k) => (s && m.zones[k] ? [k] : []));
+export const chosen = (m) => m.sel.flatMap((s, k) => (stateOf(m, k) === 1 && m.zones[k] ? [k] : []));
+/** Zonas que restan. */
+export const subtracted = (m) => m.sel.flatMap((s, k) => (stateOf(m, k) === -1 && m.zones[k] ? [k] : []));
 export const invert = (m) => ({ ...m, inv: !m.inv });
 export const clearSel = (m) => ({ ...m, sel: m.sel.map(() => false), inv: false });
 

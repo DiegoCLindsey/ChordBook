@@ -32,6 +32,13 @@ button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .mx-tag-g { border: 0; background: transparent; min-height: 34px; padding: 0 6px; border-radius: 0; color: var(--muted); font: 600 12px system-ui, sans-serif; opacity: 0; font-variant-numeric: tabular-nums; }
 .mx-tag-g.on { opacity: 1; color: var(--ink); }
 .mx-tag:hover .mx-tag-g, .mx-tag-g:focus-visible { opacity: 1; }
+.mx-tag-n { border: 0; background: transparent; min-height: 34px; padding: 0 6px; border-radius: 0; color: var(--muted); font-size: 16px; opacity: 0; }
+.mx-tag:hover .mx-tag-n, .mx-tag-n:focus-visible, .mx-tag-n[aria-pressed=true] { opacity: 1; }
+.mx-tag-n:hover { color: var(--ink); }
+.mx-tag-n[aria-pressed=true] { color: #fff; background: color-mix(in srgb, var(--c) 45%, transparent); }
+.mx-tag.neg { border-color: var(--c); border-style: dashed; background: repeating-linear-gradient(135deg, #1d2029 0 6px, color-mix(in srgb, var(--c) 16%, #1d2029) 6px 9px); }
+.mx-tag.neg .mx-tag-b { text-decoration: line-through; text-decoration-color: var(--c); }
+.mx-tag.neg .mx-tag-b::before { background: linear-gradient(var(--c), var(--c)) center / 6px 2px no-repeat; }
 .mx-tag-r, .mx-tag-x { border: 0; background: transparent; min-height: 34px; padding: 0 7px; border-radius: 0; color: var(--muted); font-size: 16px; opacity: 0; }
 .mx-tag-x { padding-right: 10px; }
 .mx-tag:hover :is(.mx-tag-r, .mx-tag-x), :is(.mx-tag-r, .mx-tag-x):focus-visible, .mx-tag-r[aria-pressed=true] { opacity: 1; }

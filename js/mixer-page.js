@@ -9,7 +9,7 @@
  * con la canción. Lo elegido (lo que suena) es de esta ventana y no se guarda.
  */
 import {
-  newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
+  newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, subtractZone, stateOf, subtracted, invert, clearSel,
   setGain, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
   presetRects, presetName, DIRS,
   mergeHeat, heatValues, heatLayer, setLayer, inMap, TICK_HOPS, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
@@ -168,7 +168,7 @@ function chordsWait(res) {
   if (!stream) return 'Pulsa «Empezar» y dale al play: los acordes salen mientras suena.';
   if (!songId) return 'Abre una canción en ChordBook y dale al play.';
   if (!local() && !posState.playing) return 'La canción está parada: dale al play en ChordBook.';
-  if (res?.secs) return `Escuchando${chosen(mix).length ? ' lo elegido' : ''}… salen en unos segundos (cada selección tiene los suyos).`;
+  if (res?.secs) return `Escuchando${chosen(mix).length || subtracted(mix).length ? ' lo elegido' : ''}… salen en unos segundos (cada selección tiene los suyos).`;
   return 'Dale al play: los acordes salen mientras suena (de lo que tengas elegido; cada selección tiene los suyos).';
 }
 function chordName(c, key) {
@@ -185,7 +185,7 @@ function drawChords(force = false) {
     chordsAt = now; chordsDirty = false;
     const g = gram();
     chordsShown = g ? { ...g.detect(), secs: g.secs() } : null;
-    const any = chosen(mix).length > 0;
+    const any = chosen(mix).length + subtracted(mix).length > 0;
     $('#mx-ch-of').textContent = any ? 'Acordes de lo elegido' : 'Acordes de toda la canción';
     const res = chordsShown, key = res?.key;
     $('#mx-ch-key').textContent = key ? `Tonalidad: ${noteName(key.pc, { notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(key.pc, key.minor) })} ${key.minor ? 'menor' : 'mayor'}` : '';
@@ -466,7 +466,10 @@ function renderZones() {
   if (shape === zonesShape) {
     el.querySelectorAll('.mx-tag').forEach((x) => {
       const k = Number(x.dataset.k), z = mix.zones[k], g = x.querySelector('.mx-tag-g');
-      x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(!!mix.sel[k]));
+      const st = stateOf(mix, k);
+      x.querySelector('.mx-tag-b').setAttribute('aria-pressed', String(st === 1));
+      x.querySelector('.mx-tag-n').setAttribute('aria-pressed', String(st === -1));
+      x.classList.toggle('neg', st === -1);
       g.textContent = dbText(z.gain); g.classList.toggle('on', !!z.gain);
       g.setAttribute('aria-label', `Volumen de «${z.name}»: ${dbText(z.gain)}`);
     });
@@ -476,7 +479,8 @@ function renderZones() {
   zonesShape = shape;
   el.innerHTML = mix.zones.map((z, k) => (edit?.k === k
     ? `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(z.name)}" placeholder="Nombre" aria-label="Nombre de la zona" style="--c:${colorOf(k)}">`
-    : `<span class="mx-tag${shown(k) ? '' : ' hid'}" data-k="${k}"${shown(k) ? '' : ' title="En otra capa del mapa: no se ve en él (pasa el ratón para verla)"'} style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}</button>`
+    : `<span class="mx-tag${shown(k) ? '' : ' hid'}${stateOf(mix, k) === -1 ? ' neg' : ''}" data-k="${k}"${shown(k) ? '' : ' title="En otra capa del mapa: no se ve en él (pasa el ratón para verla)"'} style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${stateOf(mix, k) === 1}" title="Pulsar: suena o no. Doble clic: cambiar el nombre">${esc(z.name)}</button>`
+      + `<button type="button" class="mx-tag-n" aria-pressed="${stateOf(mix, k) === -1}" aria-label="Restar «${esc(z.name)}» de lo demás" title="Restar: lo de esta zona (en su capa) se quita de lo que suena">−</button>`
       + `<button type="button" class="mx-tag-l${z.layer ? ' on' : ''}" aria-haspopup="menu" aria-expanded="${layK === k}" aria-label="Qué coge «${esc(z.name)}»: ${LAYER_TXT[z.layer || 'dir']}" title="Qué parte del sonido coge">${LAYER_TXT[z.layer || 'dir']}</button>`
       + `<button type="button" class="mx-tag-g${z.gain ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}" title="Volumen (o la rueda del ratón encima)">${dbText(z.gain)}</button>`
       + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
@@ -578,6 +582,7 @@ $('#mx-tags').addEventListener('click', (e) => {
     renderZones(); layPop(layK >= 0 && e.detail === 0);
   }
   else if (e.target.closest('.mx-tag-r')) { addTo = addTo === k ? -1 : k; renderZones(); }
+  else if (e.target.closest('.mx-tag-n')) { mix = subtractZone(mix, k); push(); }
   else if (e.target.closest('.mx-tag-b')) { mix = toggleZone(mix, k); push(); }
 });
 $('#mx-tags').addEventListener('dblclick', (e) => {
@@ -826,9 +831,9 @@ function shape(rc, inset = 0) {
   g2.closePath();
 }
 function zones() {
-  const any = mix.sel.some(Boolean);
+  const any = chosen(mix).length > 0;
   mix.zones.forEach((z, k) => {
-    const c = colorOf(k), on = !!mix.sel[k], hl = hoverZone === k || ((hover?.kind === 'rect' || hover?.kind === 'edge') && hover.k === k);
+    const c = colorOf(k), on = stateOf(mix, k) === 1, neg = stateOf(mix, k) === -1, hl = hoverZone === k || ((hover?.kind === 'rect' || hover?.kind === 'edge') && hover.k === k);
     if (!shown(k)) {
       // De otra capa: no se pinta; con el ratón en su chip, solo su contorno, para encontrarla.
       if (hoverZone !== k) return;
@@ -840,14 +845,23 @@ function zones() {
     g2.save();
     z.rects.forEach((rc, j) => {
       const [l, r, t, b] = box(rc);
-      g2.globalAlpha = on ? (mix.inv ? 0.12 : 0.3) : any ? 0.07 : 0.14;
-      g2.fillStyle = c; shape(rc); g2.fill();
-      g2.globalAlpha = on || hl ? 1 : 0.7;
-      g2.strokeStyle = c; g2.lineWidth = on ? 2 : 1.25; g2.setLineDash(on ? [] : [5, 4]);
+      g2.globalAlpha = on ? (mix.inv ? 0.12 : 0.3) : neg ? 0.5 : any ? 0.07 : 0.14;
+      g2.fillStyle = neg ? '#0b0c10' : c; shape(rc); g2.fill();
+      if (neg) {
+        // Resta: rayado (lo de debajo se quita)
+        g2.save(); shape(rc); g2.clip();
+        g2.globalAlpha = 0.55; g2.strokeStyle = c; g2.lineWidth = 1.5; g2.setLineDash([]);
+        const W = cv.width, H = cv.height;
+        g2.beginPath();
+        for (let x = -H; x < W; x += 9) { g2.moveTo(x, H); g2.lineTo(x + H, 0); }
+        g2.stroke(); g2.restore();
+      }
+      g2.globalAlpha = on || neg || hl ? 1 : 0.7;
+      g2.strokeStyle = c; g2.lineWidth = on || neg ? 2 : 1.25; g2.setLineDash(on ? [] : neg ? [2, 3] : [5, 4]);
       shape(rc, 0.5); g2.stroke();
       if (hl) { g2.setLineDash([]); g2.strokeStyle = '#eceef3'; g2.lineWidth = 1; shape(rc, 3); g2.stroke(); }
-      const name = `${z.name}${z.layer ? ` (${LAYER_TXT[z.layer]})` : ''}${z.gain ? ` ${dbText(z.gain)}` : ''}`;
-      g2.globalAlpha = 1; g2.fillStyle = on ? '#fff' : c; g2.font = '600 12px system-ui, sans-serif';
+      const name = `${neg ? '− ' : ''}${z.name}${z.layer ? ` (${LAYER_TXT[z.layer]})` : ''}${z.gain ? ` ${dbText(z.gain)}` : ''}`;
+      g2.globalAlpha = 1; g2.fillStyle = on || neg ? '#fff' : c; g2.font = '600 12px system-ui, sans-serif';
       if (!polar && !j && r - l > 30 && b - t > 18) {
         g2.save(); shape(rc); g2.clip(); g2.fillText(name, l + 6, t + 15); g2.restore();
       } else if (polar && !j) {
