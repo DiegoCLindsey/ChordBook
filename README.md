@@ -268,7 +268,18 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     detrás) y la frecuencia como distancia (graves en el centro, agudos fuera), donde cada
     recuadro es un sector; y **Plano**, con la posición a lo ancho y la frecuencia hacia
     arriba. Arriba a la izquierda se ve qué hay debajo del ratón (rumbo, notas y Hz) o lo que
-    se está marcando. **Zonas**: se recuadran arrastrando en un
+    se está marcando. **Capas**: el sonido de cada sitio se parte en **directo** (lo que suena
+    igual en los dos lados: cada instrumento en su sitio) y **ambiente** (ecos, reverberación y
+    sonidos abiertos, que suenan distinto en cada lado; también en su posición), y aparte, en
+    **golpes** (batería y ataques: lo que dura poco y suena en muchas frecuencias a la vez) y lo
+    que se sostiene (separación armónico-percusiva: la mediana de cada frecuencia en el tiempo
+    frente a la de cada momento a lo largo de las frecuencias; para eso el motor mira unos 70 ms
+    hacia delante). Encima del mapa se elige qué capa se ve (**Directo**, de entrada;
+    **Ambiente**; **Golpes**; **Todo**; se recuerda en el navegador), y las zonas que se marcan
+    cogen esa misma capa: con el mapa de golpes se marca la batería aunque esté por todas
+    partes, y con el de ambiente, los ecos. En el botón de dB de cada zona se cambia lo que
+    coge (lo directo, el ambiente, los golpes, todo menos golpes o todo); si no es lo directo,
+    lo dice su botón. **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
     callar; las elegidas se suman (sin ninguna, suena todo). Un recuadro se mueve
@@ -294,28 +305,31 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     bajo (al 20 %, unos -14 dB; se recuerda en el navegador).
     **Cada canción tiene sus zonas** (en `song.mix`, con su enlace de audio como las marcas de
     secciones: cada zona es un nombre, sus rectángulos `[izq, der, desde Hz, hasta Hz]` y su
-    volumen si no es 0; también los cortes `fc`/`pc` de la rejilla de ayuda de antes, que ya
+    volumen si no es 0 y su capa si no es lo directo (`layer`: `amb`, `perc`, `harm`, `all`);
+    también los cortes `fc`/`pc` de la rejilla de ayuda de antes, que ya
     no se usan pero se conservan): se guarda con la canción y se sincroniza; lo
     elegido es de la ventana. Las etiquetas de casillas de la versión anterior se leen como
     zonas (cada casilla, un rectángulo; las de una columna seguidas, juntas). El motor hace con
-    los recuadros elegidos una máscara de frecuencia por posición (1025 × 64), con bordes
-    suaves (1/6 de octava, 0,06 de posición) que, entre dos recuadros que se tocan, suman
+    los recuadros elegidos cuatro máscaras de frecuencia por posición (1025 × 64: directo
+    sostenido, directo golpes, ambiente sostenido, ambiente golpes; cada zona, en las de su
+    capa), con bordes suaves (1/6 de octava, 0,06 de posición) que, entre dos recuadros que se tocan, suman
     justo 1: sin agujero. **Mapa de calor**: mientras se escucha, el plano se va tiñendo por
     donde pasa el sonido (como una foto de larga exposición): salen las «manchas» de cada
     instrumento, que es lo que se recuadra. Lo calcula el motor con el mismo reparto que la
-    separación, en una rejilla fina de 128 franjas (unas 14 por octava) por 96 posiciones (en los graves, donde una
+    separación, en tres capas (directo, ambiente y golpes) de 128 franjas (unas 14 por octava) por 96 posiciones (en los graves, donde una
     frecuencia de la FFT abarca varias franjas, se reparte entre ellas para que no queden
     vacías), y se guarda **solo en este navegador**, por enlace de audio (`chordbook.heat.…`,
-    unos 16 KB: versión del cálculo, segundos escuchados y valores en base64): solo se hace en
+    unos 48 KB: versión del cálculo, segundos escuchados y valores en base64): solo se hace en
     el ordenador y no va con la canción a la nube. Los de antes (dentro de la canción, 40 × 32)
     pasan al navegador al abrir la app, y la canción se sube sin ellos; los de rejillas más
-    gruesas (40 × 32, 64 × 48) se pasan a la de ahora al leerlos.
+    gruesas o de una sola capa (40 × 32, 64 × 48, 128 × 96) se pasan a la de ahora al leerlos,
+    como lo directo.
     Se va juntando con lo de otras escuchas según los segundos de cada una; se guarda al cambiar
     de canción, al parar, al cerrar la ventana y, escuchando, como mucho una vez por minuto.
     «Rehacer mapa» lo borra para hacerlo de nuevo, y si cambia el cálculo (otra versión), el
     guardado no vale y se rehace solo. Al pulsar «Empezar», Chrome pide elegir la pestaña de ChordBook con su
     audio: ChordBook se queda en silencio y suena la ventana del mezclador, filtrado en tiempo
-    real (unos 46 ms de retardo); al parar o cerrar la ventana, todo vuelve a sonar como
+    real (unos 120 ms de retardo); al parar o cerrar la ventana, todo vuelve a sonar como
     siempre. El audio se pide sin los retoques de micrófono (cancelación de eco y ruido): con
     ellos, Chrome lo pasa a mono y chisporrotea; si aun así llega en mono, la ventana avisa.
     Tiene que ser otra ventana: si la pestaña se capturase a sí misma, se acoplaría. La app y la
