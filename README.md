@@ -286,9 +286,13 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     justo 1: sin agujero. **Mapa de calor**: mientras se escucha, el plano se va tiñendo por
     donde pasa el sonido (como una foto de larga exposición): salen las «manchas» de cada
     instrumento, que es lo que se recuadra. Lo calcula el motor con el mismo reparto que la
-    separación, en una rejilla fina de 40 franjas por 32 posiciones, y se guarda con la
-    canción (unos 2 KB: versión del cálculo, segundos escuchados y valores en base64),
-    juntándose con lo de otras escuchas según los segundos de cada una; se guarda al cambiar
+    separación, en una rejilla fina de 64 franjas por 48 posiciones (en los graves, donde una
+    frecuencia de la FFT abarca varias franjas, se reparte entre ellas para que no queden
+    vacías), y se guarda **solo en este navegador**, por enlace de audio (`chordbook.heat.…`,
+    unos 4 KB: versión del cálculo, segundos escuchados y valores en base64): solo se hace en
+    el ordenador y no va con la canción a la nube. Los de antes (dentro de la canción, 40 × 32)
+    pasan al navegador al abrir la app, a la rejilla nueva, y la canción se sube sin ellos.
+    Se va juntando con lo de otras escuchas según los segundos de cada una; se guarda al cambiar
     de canción, al parar, al cerrar la ventana y, escuchando, como mucho una vez por minuto.
     «Rehacer mapa» lo borra para hacerlo de nuevo, y si cambia el cálculo (otra versión), el
     guardado no vale y se rehace solo. **Proponer cortes** coloca la rejilla de ayuda según el

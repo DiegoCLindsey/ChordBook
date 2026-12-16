@@ -87,7 +87,7 @@ function sameVersion(v) {
 
 // ---------- Mapa de calor ----------
 // El motor suma lo que oye y lo manda dos veces por segundo (live); se junta con lo guardado de la
-// canción y se guarda con ella al cambiar de canción, al parar, al cerrar y, escuchando, cada minuto.
+// canción y se guarda (en este navegador, ver localHeat en app.js) al cambiar de canción, al parar, al cerrar y, escuchando, cada minuto.
 let live = { heat: null, secs: 0 };
 let heatShown = null; // valores que se pintan (lo guardado más lo de ahora)
 let undo = null; // la mezcla de antes de «Proponer cortes»

@@ -16,7 +16,7 @@ import { buildTimeline, positionAt, pointOf, clockAt, makeCode, normCode, CODE_R
 import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortOptions, DATE_RE, TIME_RE, AWAY_RID, awayRanges, awayOn } from './calendar.js';
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
-import { mixerSupport, parseSaved as parseMix, MIX_V } from './mixer.js';
+import { mixerSupport, parseSaved as parseMix, parseHeat, savedOf, mixFrom, newMix, MIX_V } from './mixer.js';
 import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, otherDevices, sendTargets, cmdDue, liveChanged, BEAT, TAKE_WAIT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
@@ -447,31 +447,64 @@ function mixerChannel() {
   return mixer.chan;
 }
 
-/** Zonas del mezclador de la canción ({ fc, pc, zones, heat? }); null si no tiene o es de otro enlace. */
+/** Zonas del mezclador de la canción ({ fc, pc, zones }); null si no tiene o es de otro enlace. */
 function mixOf(song) {
   const a = audioOf(song);
-  return a && song?.mix?.track === a ? parseMix(song.mix) : null;
+  if (!a || song?.mix?.track !== a) return null;
+  const g = parseMix(song.mix);
+  if (!g) return null;
+  const { heat, ...rest } = g; // el mapa va aparte (localHeat)
+  return rest;
 }
+/**
+ * El mapa de calor del mezclador va solo en este navegador (por enlace de audio), no con la
+ * canción: solo se hace en el ordenador y en la nube no sirve de nada (y pesa).
+ */
+const heatKey = (a) => `chordbook.heat.${a}`;
+function localHeat(a) {
+  try { return a ? parseHeat(JSON.parse(kv.get(heatKey(a)))) : null; } catch { return null; }
+}
+function setLocalHeat(a, h) {
+  if (!a) return;
+  if (h) kv.set(heatKey(a), JSON.stringify(h)).catch(() => {});
+  else if (kv.get(heatKey(a)) != null) kv.remove(heatKey(a))?.catch?.(() => {});
+}
+let heatMoved = false; // había mapas en las canciones (de antes): hay que subirlas sin ellos
 function sanitizeMix(x) {
   const track = parseAudio(x?.track), g = parseMix(x);
-  return track && g ? { track, ...g } : null;
+  if (!track || !g) return null;
+  const { heat, ...rest } = g;
+  if (heat) {
+    // El de antes iba con la canción: pasa a este navegador (si tiene más escuchado que el de aquí).
+    if ((localHeat(track)?.secs || 0) < heat.secs) setLocalHeat(track, heat);
+    heatMoved = true;
+  }
+  const kept = savedOf(mixFrom(rest));
+  return kept ? { track, ...kept } : null;
 }
-/** Guarda las zonas que manda la ventana del mezclador (va con la canción y su enlace). */
+/** Guarda lo que manda la ventana del mezclador: las zonas con la canción y su enlace; el mapa, aquí. */
 function saveMix(song, mix) {
   const a = audioOf(song);
   if (!song || !a) return;
   const g = parseMix(mix);
-  if (JSON.stringify(g) === JSON.stringify(mixOf(song))) return;
-  if (g) song.mix = { track: a, ...g };
-  else delete song.mix;
-  save(song);
+  const { heat = null, ...rest } = g || {};
+  if (JSON.stringify(heat) !== JSON.stringify(localHeat(a))) setLocalHeat(a, heat);
+  const kept = g ? savedOf(mixFrom(rest)) : null;
+  if (JSON.stringify(kept) !== JSON.stringify(mixOf(song))) {
+    if (kept) song.mix = { track: a, ...kept };
+    else delete song.mix;
+    save(song);
+  }
   mixerSong(studySong()); // la que suena (la guardada puede ser la de antes, al cambiar de canción)
 }
 
 /** Cuenta a la ventana del mezclador qué canción suena y su rejilla (solo si está abierta y ha cambiado). */
 function mixerSong(song) {
   if (!mixer.chan) return;
-  const mix = mixOf(song);
+  // Lo de la canción y el mapa de este navegador, juntos (la ventana los trata como una cosa).
+  const heat = localHeat(audioOf(song));
+  const base = mixOf(song);
+  const mix = heat ? { ...(base || { fc: newMix().fc, pc: newMix().pc, zones: [] }), heat } : base;
   const key = JSON.stringify([song?.id, song?.title, song?.artist, mix]);
   if (key === mixer.song) return;
   mixer.song = key;
@@ -7391,6 +7424,15 @@ try {
 watchShared();
 route();
 setTimeout(studyBoot, 0);
+// Canciones con el mapa de calor dentro (de antes): pasa a este navegador y se suben ya sin él.
+for (const song of state.songs) {
+  if (!song.mix?.heat) continue;
+  const m = sanitizeMix(song.mix);
+  if (m) song.mix = m;
+  else delete song.mix;
+  heatMoved = true;
+}
+if (heatMoved) { persistLocal(); cloud.changed(); }
 initLens(app);
 initPwa({ toast, updateReady: showUpdateBar });
 if (mixerSupport().ok) mixerChannel(); // desde el principio: una ventana del mezclador abierta de antes sigue guardando
