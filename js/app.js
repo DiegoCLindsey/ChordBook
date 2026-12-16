@@ -17,6 +17,7 @@ import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortO
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, MIX_V } from './mixer.js';
+import { deviceInfo, deviceWhere, estPos, otherDevices, cmdDue, liveChanged, BEAT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -502,6 +503,7 @@ function studyPanel() {
     aside.setAttribute('aria-label', 'Modo estudio');
     aside.innerHTML = `
       <section class="study" id="study" aria-label="Reproductor">
+        <div class="rc rc-in" id="rc-in" aria-label="Mis otros dispositivos" hidden></div>
         <div class="sp-head">
           <button class="icon-btn sm" data-sp="prev" aria-label="Canción anterior">${ICON.back}</button>
           <button class="icon-btn sp-play" data-sp="toggle" id="sp-play" aria-label="Reproducir">${ICON.play}</button>
@@ -528,6 +530,7 @@ function studyPanel() {
       <div class="aid-main"></div>`;
     document.body.append(aside);
     aside.querySelector('#study').addEventListener('click', studyClick);
+    aside.querySelector('#rc-in').addEventListener('click', remoteClick);
     aside.querySelector('#sp-vol input').addEventListener('input', (e) => setStudyVolume(Number(e.target.value)));
     // Abajo (pantalla estrecha), el contenido deja sitio al reproductor.
     // Y la lente del reproductor se ajusta a su tamaño.
@@ -961,7 +964,7 @@ function studyUpdate(d) {
     const t = study.resumeAt;
     study.resumeAt = 0;
     study.resumeSong = null;
-    if (study.pos / 1000 < t - 2) {
+    if (Math.abs(study.pos / 1000 - t) > 2) {
       study.fresh = 0;
       study.ctrl.seek(t);
       study.pos = t * 1000;
@@ -1053,6 +1056,8 @@ function studyHead() {
     pb.innerHTML = study.playing ? ICON.pause : ICON.play;
     pb.setAttribute('aria-label', study.playing ? 'Pausa' : 'Reproducir');
   }
+  remotePublish();
+  remoteDraw();
   const n = song ? groupSections(song.lines).length : 0;
   const m = song ? Object.keys(syncOf(song) || {}).length : 0;
   const mb = document.getElementById('sp-marks');
@@ -1121,6 +1126,8 @@ function studyShow(panel, on, float = false) {
   panel.hidden = !on;
   if (float) panel.querySelector('.aid-main').hidden = true;
   if (!on) { studyStop(); studyTint(null); }
+  remotePublish();
+  remoteDraw();
   return on;
 }
 
@@ -1276,16 +1283,8 @@ async function studyClick(e) {
   switch (b.dataset.sp) {
     case 'toggle':
       study.kick = null;
-      // Al parar, la posición se congela ya (sin esperar al aviso del reproductor).
-      if (study.playing) {
-        study.pos = studyNow() * 1000;
-        study.at = performance.now();
-        study.playing = false;
-        plog('parada a mano');
-        study.ctrl?.pause();
-        savePlayer(true);
-        studyHead();
-      } else study.ctrl?.toggle();
+      if (study.playing) studyPause('a mano');
+      else study.ctrl?.toggle();
       break;
     case 'aid': study.aid?.(); break;
     case 'mixer': openMixer(); break;
@@ -1337,6 +1336,193 @@ async function studyClick(e) {
       break;
   }
 }
+
+/** Para (a mano o por orden de otro dispositivo): la posición se congela ya, sin esperar al aviso del reproductor. */
+function studyPause(why) {
+  study.kick = null;
+  study.wantPlay = false;
+  if (!study.playing) return;
+  study.pos = studyNow() * 1000;
+  study.at = performance.now();
+  study.playing = false;
+  plog('parada', why);
+  study.ctrl?.pause();
+  savePlayer(true);
+  studyHead();
+}
+
+// ---------- Mando a distancia: el reproductor de mis otros dispositivos (ver remote.js) ----------
+// Con la nube de ChordBook en Google, cada pestaña con algo en el reproductor dice qué tiene y si
+// suena; desde las demás de la cuenta se puede parar, seguir, pasar de canción o «Escuchar aquí».
+const device = (() => {
+  let id = null;
+  try {
+    id = sessionStorage.getItem('chordbook.device');
+    if (!id) sessionStorage.setItem('chordbook.device', (id = uid()));
+  } catch { id = uid(); }
+  return { id, ...deviceInfo({ ua: navigator.userAgent, mobile: IS_MOBILE, touch: navigator.maxTouchPoints || 0, platform: navigator.platform || '' }) };
+})();
+const remote = { devices: [], stop: null, last: undefined, sentAt: 0, seen: null, html: null };
+const remoteLive = () => cloud.provider?.id === 'firebase' && providers.firebase.configured && providers.firebase.isConnected();
+/** Lo que se publica de aquí: null si el reproductor no tiene nada. */
+function remoteState() {
+  const song = study.view && study.songId && study.loaded ? findSong(study.songId) || studySong() : null;
+  if (!song) return null;
+  return {
+    st: study.playing ? 'playing' : 'paused', song: song.id, title: song.title || '', artist: song.artist || '',
+    audio: study.loaded, src: study.view.src || null, pos: Math.round(studyNow() * 10) / 10, dur: Math.round(study.dur / 1000),
+    name: device.name, kind: device.kind,
+  };
+}
+/** Publica el estado si ha cambiado de verdad (o toca decir que sigue ahí). No cuesta nada llamarla a menudo. */
+function remotePublish(force = false) {
+  if (!remoteLive()) return;
+  const fb = providers.firebase;
+  const s = remoteState();
+  const now = Date.now();
+  if (!s) {
+    if (remote.last !== null) { remote.last = null; fb.live.remove(device.id).catch(() => {}); }
+    return;
+  }
+  if (!force && !liveChanged(remote.last, s, now) && now - remote.sentAt < BEAT) return;
+  remote.last = { ...s, at: now };
+  remote.sentAt = now;
+  fb.live.set(device.id, remote.last).catch(() => { remote.last = undefined; });
+}
+/** Escucha mis dispositivos y las órdenes para este (o deja de hacerlo si no hay nube de Google). */
+function watchRemote() {
+  const on = cloud.provider?.id === 'firebase' && providers.firebase.configured;
+  if (on && !remote.stop) {
+    const fb = providers.firebase;
+    const a = fb.live.watch((list) => { remote.devices = list; remoteDraw(); });
+    const b = fb.live.watchCmd(device.id, remoteCmd);
+    remote.stop = () => { a(); b(); };
+  } else if (!on && remote.stop) {
+    remote.stop();
+    remote.stop = null;
+    remote.devices = [];
+    remoteDraw();
+  }
+}
+/** Llega una orden de otro de mis dispositivos. */
+function remoteCmd(cmd) {
+  const due = cmdDue(cmd, device.id, remote.seen);
+  if (cmd?.id) remote.seen = cmd.id;
+  if (!due) return;
+  plog('orden', cmd.op, 'desde', cmd.name || '?');
+  if (cmd.op === 'pause') {
+    studyPause(`desde ${cmd.name}`);
+    if (cmd.handoff) toast(`Sigue sonando en ${deviceWhere(cmd.kind)}`);
+  } else if (cmd.op === 'play') {
+    // Sigue por donde estaba (como su botón: play() de Spotify podría empezarla de nuevo).
+    if (study.view && study.ctrl && study.loaded && !study.playing) study.ctrl.toggle();
+  } else if (study.view) studyStep(cmd.op === 'next' ? 1 : -1);
+  remotePublish(true);
+}
+/** Manda una orden a otro dispositivo (y lo pinta ya como quedará). */
+function remoteSend(dev, op, extra = {}) {
+  const now = Date.now();
+  providers.firebase.live.send({ id: uid(), to: dev.id, op, from: device.id, name: device.name, kind: device.kind, at: now, ...extra })
+    .catch(() => toast('No se ha podido mandar la orden al otro dispositivo'));
+  if (op === 'pause' && dev.st === 'playing') Object.assign(dev, { st: 'paused', pos: estPos(dev, now), at: now });
+  else if (op === 'play' && dev.st === 'paused') Object.assign(dev, { st: 'playing', at: now });
+  remoteDraw();
+}
+/** «Escuchar aquí»: allí se para y aquí sigue la misma canción (con su lista) por donde iba. */
+function remoteHere(dev) {
+  const song = findSong(dev.song);
+  if (!song || !audioOf(song)) return toast('Esa canción no está (aún) en este dispositivo.');
+  const pos = estPos(dev);
+  remoteSend(dev, 'pause', { handoff: true });
+  plog('escuchar aquí', dev.name, song.id, Math.round(pos));
+  if (!listenOn()) { state.settings.listen = true; persistLocal(); syncPanelBtns(); }
+  const panel = studyPanel();
+  if (panel.hidden && study.mounted) studyRefresh?.();
+  if (panel.hidden) studyShow(panel, true, true);
+  // Ya está aquí esa canción: suena y va a ese punto (si está parada, al empezar a sonar).
+  if (study.view && study.ctrl && study.songId === song.id && study.loaded === audioOf(song)) {
+    study.fresh = 0;
+    if (study.playing) {
+      study.ctrl.seek(pos);
+      study.pos = pos * 1000;
+      study.at = performance.now();
+    } else {
+      study.resumeAt = pos;
+      study.resumeSong = song.id;
+      study.ctrl.toggle();
+    }
+    studyHead();
+    return;
+  }
+  study.restore = null; // que no vuelva a lo guardado
+  study.resumeAt = pos > 3 ? pos : 0;
+  study.resumeSong = song.id;
+  study.force = song.id;
+  study.wantPlay = true;
+  const v = study.view;
+  const j = v && (v.src || null) === (dev.src || null) ? v.queue.findIndex((x) => x.id === song.id) : -1;
+  if (j >= 0) { v.goTo(j); studySync(v, true); return; }
+  const seq = seqOfKey(dev.src);
+  const k = seq ? seq.steps.findIndex((st) => st.song.id === song.id) : -1;
+  study.view = k >= 0
+    ? looseView(seq.steps.map((st) => st.song), k, dev.src, (n) => seq.steps[n]?.entry?.sections)
+    : looseView([song], 0, null);
+  studyRefresh = null;
+  studySync(study.view, true);
+}
+/**
+ * Mis otros dispositivos con algo en el reproductor: una fila en el reproductor de aquí o, si no
+ * está abierto, suelta (abajo). Si aquí suena algo, solo los que también suenan.
+ */
+function remoteDraw() {
+  let list = remoteLive() ? otherDevices(remote.devices, device.id) : [];
+  if (study.playing) list = list.filter((d) => d.st === 'playing');
+  const html = list.slice(0, 3).map((d) => {
+    const on = d.st === 'playing';
+    const where = esc(deviceWhere(d.kind));
+    return `<div class="rc-row" data-dev="${esc(d.id)}" title="${esc(d.name || '')}">
+      <span class="rc-ic${on ? ' on' : ''}" aria-hidden="true">${ICON.radio}</span>
+      <div class="rc-t"><b>${esc(d.title || 'Canción')}</b><small>${on ? 'Sonando' : 'En pausa'} en ${where}</small></div>
+      <button class="icon-btn sm" data-rc="prev" aria-label="Anterior en ${where}">${ICON.back}</button>
+      <button class="icon-btn sm rc-play" data-rc="toggle" aria-label="${on ? 'Pausa' : 'Seguir'} en ${where}">${on ? ICON.pause : ICON.play}</button>
+      <button class="icon-btn sm" data-rc="next" aria-label="Siguiente en ${where}">${ICON.next}</button>
+      <button class="chip-btn rc-here" data-rc="here" aria-label="Escuchar aquí" title="Que deje de sonar en ${where} y siga aquí, por donde va">${ICON.headphones}<span class="rc-long">Escuchar aquí</span><span class="rc-short">Aquí</span></button>
+    </div>`;
+  }).join('');
+  const panel = document.getElementById('aid');
+  const inPanel = !!panel && !panel.hidden;
+  const inner = document.getElementById('rc-in');
+  let float = document.getElementById('rc');
+  if (!float && html && !inPanel) {
+    float = document.createElement('div');
+    float.id = 'rc';
+    float.className = 'rc rc-float';
+    float.setAttribute('aria-label', 'Mis otros dispositivos');
+    float.addEventListener('click', remoteClick);
+    document.body.append(float);
+  }
+  const put = (el, show) => {
+    if (!el) return;
+    el.hidden = !show;
+    if (show && el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  };
+  put(inner, inPanel && !!html);
+  put(float, !inPanel && !!html);
+}
+function remoteClick(e) {
+  const b = e.target.closest('[data-rc]');
+  const dev = b && remote.devices.find((d) => d.id === b.closest('[data-dev]')?.dataset.dev);
+  if (!dev) return;
+  if (e.detail > 0) b.blur();
+  const op = b.dataset.rc;
+  if (op === 'here') remoteHere(dev);
+  else if (op === 'toggle') remoteSend(dev, dev.st === 'playing' ? 'pause' : 'play');
+  else remoteSend(dev, op);
+}
+// Cada poco: si ha cambiado algo, se publica (si no, nada) y se repinta (los que se han ido desaparecen).
+steadyTick(() => { remotePublish(); remoteDraw(); }, 2000);
+// Al cerrar la pestaña, deja de estar.
+window.addEventListener('pagehide', () => { if (remote.last && remoteLive()) providers.firebase.live.remove(device.id).catch(() => {}); });
 
 /**
  * El reproductor en la lista de un bolo o cancionero, sin pasar al modo continuo. seq() da
@@ -2880,6 +3066,7 @@ function meId(g) {
 let stopShared = null;
 /** Escucha los grupos online de la cuenta conectada (o deja de hacerlo y los quita si se desconecta). */
 function watchShared() {
+  watchRemote();
   const on = cloud.provider?.id === 'firebase' && providers.firebase.configured;
   if (on && !stopShared) {
     stopShared = providers.firebase.groups.watch((list) => { if (list) applyShared(list); });

@@ -5,7 +5,7 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = 'f7df63115cea';
+const VERSION = 'fa9390230457';
 const FILES = [
   './',
   'index.html',
@@ -48,6 +48,7 @@ const FILES = [
   'js/tuner.js',
   'js/zip.js',
   'js/mixer.js',
+  'js/remote.js',
   'js/mixer-page.js',
   'js/sep.js',
   'js/sep-worklet.js',

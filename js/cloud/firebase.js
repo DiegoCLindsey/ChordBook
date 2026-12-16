@@ -342,6 +342,39 @@ export function firebaseProvider() {
     },
   };
 
+  /**
+   * Mando a distancia entre mis dispositivos (ver js/remote.js), en users/{uid}/data/live: en
+   * devices/{id} el estado del reproductor de cada pestaña y en cmds/{id} la última orden para ella.
+   */
+  const liveRef = () => {
+    if (!user) throw new AuthError('Hay que iniciar sesión con Google.');
+    return db().collection('users').doc(user.uid).collection('data').doc('live');
+  };
+  /** Escucha (con la sesión que haya en cada momento) lo que da query(liveRef()). */
+  const liveWatch = (query, cb) => {
+    let stopped = false;
+    let unsubAuth = null;
+    let unsubSnap = null;
+    prepare().then((ok) => {
+      if (!ok || stopped) return;
+      unsubAuth = app.auth().onAuthStateChanged((u) => {
+        unsubSnap?.();
+        unsubSnap = null;
+        if (u && !stopped) unsubSnap = query(liveRef()).onSnapshot((snap) => cb(snap), () => {});
+      });
+    }).catch(() => {});
+    return () => { stopped = true; unsubSnap?.(); unsubAuth?.(); };
+  };
+  const live = {
+    /** cb(lista de dispositivos, cada uno con su id) cada vez que cambian. */
+    watch: (cb) => liveWatch((r) => r.collection('devices'), (snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id })))),
+    /** cb(orden o null) cuando cambia la de este dispositivo. */
+    watchCmd: (id, cb) => liveWatch((r) => r.collection('cmds').doc(id), (snap) => cb(snap.exists ? snap.data() : null)),
+    set: (id, data) => liveRef().collection('devices').doc(id).set(data),
+    remove: (id) => liveRef().collection('devices').doc(id).delete(),
+    send: (cmd) => liveRef().collection('cmds').doc(cmd.to).set(cmd),
+  };
+
   return {
     id: 'firebase',
     name: 'Google (ChordBook)',
@@ -358,6 +391,7 @@ export function firebaseProvider() {
     votes,
     notes,
     sessions,
+    live,
     millis,
     isConnected: () => !!user,
 
