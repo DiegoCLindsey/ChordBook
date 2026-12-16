@@ -297,22 +297,23 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     principal (cada mancha que llena al menos la mitad de lo que ocupa, un recuadro; los restos
     sueltos, fuera). Son puntos de partida, no instrumentos perfectos: se renombran, se
     retocan o se quitan; al volver a proponer, las propuestas sin renombrar se cambian por las
-    nuevas. **Acordes**: abre un panel con los acordes de lo que suena, de lo elegido (o de
-    toda la canción, sin nada elegido): la tonalidad, el que suena ahora en grande (y el
-    siguiente, si ya se conoce) y la lista con su minuto; pulsar uno lleva la canción ahí y
-    «Copiar» los copia en texto. Se ven en el tono en que está la canción en ChordBook (el
-    del bolo o cancionero si va en uno; la tonalidad dice en cuál se toca). **▶ Tocar** los
-    toca sintetizados (cada uno lo que dura, entre 0,6 y 4 s, con su bajo); la × de cada uno lo
-    quita («Recuperar quitados» los devuelve); y **Usar como tono original** guarda la
-    tonalidad sacada del audio como el tono de la canción. Salen del croma de lo que sale del motor (la nota de cada
-    frecuencia, por cómo gira su fase de un tramo al siguiente: exacta también en los graves),
-    puesto en su segundo de la canción (la app le dice a la ventana por dónde va) y comparado
-    con las plantillas de mayor, menor, séptima y menor séptima; para que no salte por una
-    nota de paso, se elige el camino más probable en el tiempo (Viterbi) y la tonalidad, con
-    los perfiles de Krumhansl (`js/harmony.js`). Cada selección tiene los suyos y se suman las
-    escuchas (en esta ventana). Si la app no dice por dónde va (una pestaña de antes de
-    actualizar), salen igual, con el tiempo que lleva sonando en la ventana (y un aviso); el
-    panel dice también qué falta si aún no hay ninguno. **Zonas**: se recuadran arrastrando en un
+    nuevas. **Acordes**: abre un panel que saca, de lo que suena (lo elegido, o toda la canción
+    sin nada elegido), los **acordes** o, en modo **Bajo (tónica)**, la nota grave de cada momento
+    (la línea de bajo: el motor apunta los graves con su octava, de Do1 a Mi4, y por cada décima
+    de segundo manda la nota que más pesa sumando sus armónicos, suavizada; `js/tracks.js`). Sale
+    como texto corregible, una línea por nota o acorde («0:01.5  La1  0.5»: minuto, nota con su
+    octava o acorde, duración), en el tono en que se ve la canción; el bajo, también en
+    tablatura (4 cuerdas, Mi La Re Sol). Lo corregido a mano ya no sigue a lo que se oye
+    («Volver a lo sacado» lo deshace). **▶ Tocar** lo toca sintetizado; **Guardar en la
+    canción** lo guarda con un nombre como una **pista** de la canción (`tracks`, se sincroniza):
+    en la canción, el botón de pistas las deja oír, ver (con la tablatura) y corregir en
+    cualquier dispositivo, en el tono en que se ve. Los acordes salen del croma (la nota de cada
+    frecuencia por cómo gira su fase de un tramo al siguiente), comparado con plantillas de
+    mayor, menor, séptima y menor séptima y elegido el camino más probable (Viterbi), con la
+    tonalidad por los perfiles de Krumhansl (`js/harmony.js`); **Usar como tono original** la
+    guarda como el tono de la canción. Cada selección tiene lo suyo y se suman las escuchas (en
+    esta ventana); si la app no dice por dónde va, sale igual con el tiempo que lleva sonando
+    aquí (con un aviso, y sin poder guardarlo). **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Pulsar una zona (su recuadro o su botón de abajo, con su color) la hace sonar o
     callar; las elegidas se suman (sin ninguna, suena todo). Con el **−** de su botón, en cambio,

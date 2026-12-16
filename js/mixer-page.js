@@ -16,7 +16,8 @@ import {
 } from './mixer.js';
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, clock } from './harmony.js';
-import { chordText, noteName, spellingFor } from './music.js';
+import { noteName, spellingFor } from './music.js';
+import { trackText, parseTrack, bassTab, LowGram, playTrack, noteText, pcText } from './tracks.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -143,145 +144,119 @@ let localT = 0;
 const local = () => !(posState && posState.id === songId);
 // Lo que va por detrás el croma: el motor (2048 + 6 × 512 muestras), medio tramo y la captura (a ojo).
 const lagSecs = () => (2048 + 6 * 512 + (TICK_HOPS * 512) / 2) / (ac?.sampleRate || 48000) + 0.05;
-const grams = new Map(); // canción y selección → Chromagram
-const selSig = () => { const e = engineParams(mix, soft); return e.zones.length ? JSON.stringify([e.zones.map((z) => [z.rects, z.layer]), e.inv, e.floor]) : 'todo'; };
+const grams = new Map(); // canción y selección → { chroma: Chromagram, low: LowGram }
+const selSig = () => { const e = engineParams(mix, soft); return e.zones.length ? JSON.stringify([e.zones.map((z) => [z.rects, z.layer, !!z.neg]), e.inv, e.floor]) : 'todo'; };
+const gramKey = () => `${songId}|${local() ? 'aquí|' : ''}${selSig()}`;
 function gram(make = false) {
-  const key = `${songId}|${local() ? 'aquí|' : ''}${selSig()}`;
-  if (!grams.has(key) && make) grams.set(key, new Chromagram());
+  const key = gramKey();
+  if (!grams.has(key) && make) grams.set(key, { chroma: new Chromagram(), low: new LowGram() });
   return grams.get(key) || null;
 }
 let chordsDirty = true, chordsAt = 0, chordsShown = null, chordsOpen = false;
 try { chordsOpen = localStorage.getItem('chordbook.mixer.chords') === '1'; } catch { /* cerrado */ }
+// Qué se saca: los acordes o la tónica (la nota grave: la línea de bajo)
+let chMode = 'chords';
+try { if (localStorage.getItem('chordbook.mixer.chmode') === 'bass') chMode = 'bass'; } catch { /* acordes */ }
 function chordTick(t) {
-  if (local()) {
-    localT += (t.hops * 512) / (ac?.sampleRate || 48000);
-    gram(true).add(localT - lagSecs(), t.chroma);
-  } else {
-    if (!posState.playing) return;
-    gram(true).add(songPos() - lagSecs(), t.chroma);
-  }
+  let at;
+  if (local()) { localT += (t.hops * 512) / (ac?.sampleRate || 48000); at = localT - lagSecs(); }
+  else { if (!posState.playing) return; at = songPos() - lagSecs(); }
+  const g = gram(true);
+  g.chroma.add(at, t.chroma);
+  if (t.low) g.low.add(at, t.low);
   chordsDirty = true;
 }
 function chordSong() { stopSynth(); localT = 0; chordsDirty = true; chordsShown = null; drawChords(true); }
-/** Qué pasa, si aún no hay acordes. */
-function chordsWait(res) {
-  if (!stream) return 'Pulsa «Empezar» y dale al play: los acordes salen mientras suena.';
-  if (!songId) return 'Abre una canción en ChordBook y dale al play.';
-  if (!local() && !posState.playing) return 'La canción está parada: dale al play en ChordBook.';
-  if (res?.secs) return `Escuchando${chosen(mix).length || subtracted(mix).length ? ' lo elegido' : ''}… salen en unos segundos (cada selección tiene los suyos).`;
-  return 'Dale al play: los acordes salen mientras suena (de lo que tengas elegido; cada selección tiene los suyos).';
-}
-// El tono de la app: cuánto se transpone la canción (los acordes se ven así) y su tonalidad guardada.
+// El tono de la app: cuánto se transpone la canción (todo se ve y se oye así) y su tonalidad guardada.
 let tone = null;
 const songOff = () => (tone && tone.id === songId ? tone.off || 0 : 0);
 const mod12 = (n) => ((n % 12) + 12) % 12;
-function chordName(c, key) {
-  const off = songOff();
-  return chordText({ root: c.root, suffix: c.suffix, bass: null }, { offset: off, notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(mod12((key?.pc ?? 0) + off), !!key?.minor) });
-}
 const keyText = (pc, minor) => `${noteName(pc, { notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(pc, minor) })} ${minor ? 'menor' : 'mayor'}`;
-// Acordes quitados a mano (de cada canción y selección): por su medio segundo y su nombre.
-const removed = new Map();
-const segId = (c) => `${Math.round(c.t0 * 2)}|${c.root}|${c.suffix}`;
-const gone = () => removed.get(`${songId}|${local() ? 'aquí|' : ''}${selSig()}`);
+const evName = (e) => (chMode === 'bass' ? noteText(e[2] + songOff(), latin) : `${pcText(e[2] + songOff(), latin)}${e[3]}`);
+/** Qué pasa, si aún no hay nada. */
+function chordsWait(res) {
+  if (!stream) return 'Pulsa «Empezar» y dale al play: sale mientras suena.';
+  if (!songId) return 'Abre una canción en ChordBook y dale al play.';
+  if (!local() && !posState.playing) return 'La canción está parada: dale al play en ChordBook.';
+  if (res?.secs) return `Escuchando${chosen(mix).length || subtracted(mix).length ? ' lo elegido' : ''}… sale en unos segundos (cada selección tiene lo suyo).`;
+  return 'Dale al play: sale mientras suena (de lo que tengas elegido; cada selección tiene lo suyo).';
+}
+// Lo corregido a mano (por canción, selección y modo): { ev, text, off }; ya no sigue a lo que se oye.
+const edited = new Map();
+const editKey = () => `${gramKey()}|${chMode}`;
+/** Lo que vale ahora: lo corregido o lo sacado. */
+const currentEv = () => edited.get(editKey())?.ev || chordsShown?.ev || [];
 
-// Tocar la progresión (sintetizada, en el tono en que se ve la canción): cada acorde lo que dura
-// en la canción (entre 0,6 y 4 s), con su bajo.
-const IV = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10] };
-let synth = null; // { ctx, timers, i }
+// Oír lo que hay (sintetizado, en el tono en que se ve la canción).
+let synth = null; // { ctx, play }
 function stopSynth() {
   if (!synth) return;
-  synth.timers.forEach(clearTimeout);
+  synth.play.stop();
   synth.ctx.close().catch(() => {});
   synth = null;
   $('#mx-ch-play').textContent = '▶ Tocar';
-  document.querySelectorAll('.mx-ch-c.play').forEach((x) => x.classList.remove('play'));
 }
 function playChords() {
   if (synth) { stopSynth(); return; }
-  const segs = chordsShown?.segs || [];
-  if (!segs.length) return;
-  const ctx = new AudioContext(), out = ctx.createGain(), off = songOff();
-  out.gain.value = 0.16; out.connect(ctx.destination);
-  const hzOf = (m) => 440 * 2 ** ((m - 69) / 12);
-  const note = (m, t, d, type, g) => {
-    const o = ctx.createOscillator(), e = ctx.createGain();
-    o.type = type; o.frequency.value = hzOf(m);
-    e.gain.setValueAtTime(0, t); e.gain.linearRampToValueAtTime(g, t + 0.02);
-    e.gain.exponentialRampToValueAtTime(g * 0.5, t + 0.4); e.gain.setValueAtTime(g * 0.5, t + d - 0.12);
-    e.gain.linearRampToValueAtTime(0, t + d);
-    o.connect(e).connect(out); o.start(t); o.stop(t + d + 0.05);
-  };
-  synth = { ctx, timers: [], i: -1 };
-  let t = ctx.currentTime + 0.1;
-  segs.forEach((c, i) => {
-    const d = Math.min(4, Math.max(0.6, c.t1 - c.t0)), root = mod12(c.root + off);
-    for (const x of IV[c.suffix] || IV['']) note(57 + mod12(root + x - 9), t, d, 'triangle', 0.25);
-    note(36 + root, t, d, 'sine', 0.5);
-    synth.timers.push(setTimeout(() => {
-      if (!synth) return;
-      synth.i = i;
-      document.querySelectorAll('.mx-ch-c.play').forEach((x) => x.classList.remove('play'));
-      document.querySelector(`.mx-ch-c[data-i="${i}"]`)?.classList.add('play');
-    }, (t - ctx.currentTime) * 1000));
-    t += d;
-  });
-  synth.timers.push(setTimeout(stopSynth, (t - ctx.currentTime) * 1000 + 100));
+  const ev = currentEv();
+  if (!ev.length) return;
+  const ctx = new AudioContext();
+  synth = { ctx, play: playTrack(ctx, { kind: chMode, ev }, { off: songOff(), onAt: (i) => {
+    if (i < 0) { stopSynth(); return; }
+    $('#mx-ch-cur').textContent = evName(ev[i]);
+    $('#mx-ch-next').textContent = ev[i + 1] ? `→ ${evName(ev[i + 1])}` : '';
+  } }) };
   $('#mx-ch-play').textContent = '■ Parar';
 }
-/** Rehace la lista (como mucho una vez por segundo) y marca el que suena. */
+/** Rehace lo sacado (como mucho una vez por segundo), el texto (si no se está corrigiendo) y lo que suena. */
 function drawChords(force = false) {
   const box = $('#mx-ch');
   box.hidden = !chordsOpen;
   $('#mx-ch-btn').setAttribute('aria-pressed', String(chordsOpen));
   if (!chordsOpen) return;
-  const now = Date.now();
+  document.querySelectorAll('[data-chmode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.chmode === chMode)));
+  const now = Date.now(), bass = chMode === 'bass', off = songOff();
   if (force || (chordsDirty && now - chordsAt > 1000)) {
     chordsAt = now; chordsDirty = false;
     const g = gram();
-    chordsShown = g ? { ...g.detect(), secs: g.secs() } : null;
-    const out = gone();
-    if (chordsShown && out?.size) chordsShown.segs = chordsShown.segs.filter((c) => !out.has(segId(c)));
-    $('#mx-ch-undo').hidden = !out?.size;
-    $('#mx-ch-play').disabled = !chordsShown?.segs.length;
+    if (!g) chordsShown = null;
+    else if (bass) chordsShown = { ev: g.low.detect(), key: null, secs: g.low.secs() };
+    else { const r = g.chroma.detect(); chordsShown = { ev: r.segs.map((c) => [c.t0, Math.round((c.t1 - c.t0) * 100) / 100, c.root, c.suffix]), key: r.key, secs: g.chroma.secs() }; }
     const any = chosen(mix).length + subtracted(mix).length > 0;
-    $('#mx-ch-of').textContent = any ? 'Acordes de lo elegido' : 'Acordes de toda la canción';
-    const res = chordsShown, key = res?.key;
-    const off = songOff();
-    $('#mx-ch-key').textContent = key ? `Tonalidad: ${keyText(key.pc, key.minor)}${off ? ` (se toca en ${keyText(mod12(key.pc + off), key.minor)})` : ''}` : '';
+    $('#mx-ch-of').textContent = `${bass ? 'Bajo' : 'Acordes'} de ${any ? 'lo elegido' : 'toda la canción'}`;
+    const key = chordsShown?.key;
+    $('#mx-ch-key').textContent = key ? `Tonalidad: ${keyText(key.pc, key.minor)}${off ? ` (se toca en ${keyText(mod12(key.pc + off), key.minor)})` : ''}` : off ? `Tono de la canción: ${off > 0 ? '+' : ''}${off}` : '';
     // La tonalidad del audio es la original de la canción: se puede guardar como tal
     const saved = tone && tone.id === songId ? tone.key : undefined;
-    $('#mx-ch-setkey').hidden = !key || !songId || saved === undefined || (saved && saved.pc === key.pc && !!saved.minor === key.minor);
-    $('#mx-ch-secs').textContent = res?.secs ? `escuchado ${clock(res.secs)}` : '';
-    $('#mx-ch-copy').disabled = !res?.segs.length;
-    const here = local();
-    $('#mx-ch-note').hidden = !(here && songId && stream);
-    $('#mx-ch-list').innerHTML = res?.segs.length
-      ? res.segs.map((c, i) => (here
-        ? `<span class="mx-ch-c" data-i="${i}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</span>`
-        : `<button type="button" class="mx-ch-c" data-i="${i}" data-t="${c.t0}" title="Ir a ${clock(c.t0)}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</button>`)
-        + `<button type="button" class="mx-ch-del" data-del="${i}" aria-label="Quitar ${esc(chordName(c, key))} (${clock(c.t0)})" title="Quitar">×</button>`).join('')
-      : `<p class="mx-ch-empty">${chordsWait(res)}</p>`;
-    $('#mx-ch-now').hidden = !res?.segs.length;
+    $('#mx-ch-setkey').hidden = bass || !key || !songId || saved === undefined || (saved && saved.pc === key.pc && !!saved.minor === key.minor);
+    $('#mx-ch-secs').textContent = chordsShown?.secs ? `escuchado ${clock(chordsShown.secs)}` : '';
+    const ed = edited.get(editKey()), ta = $('#mx-ch-text');
+    if (document.activeElement !== ta) {
+      const txt = ed ? (ed.off === off ? ed.text : trackText({ kind: chMode, ev: ed.ev }, { latin, off })) : trackText({ kind: chMode, ev: chordsShown?.ev || [] }, { latin, off });
+      if (ta.value !== txt) ta.value = txt;
+    }
+    ta.placeholder = chordsWait(chordsShown);
+    $('#mx-ch-edited').hidden = !ed;
+    const ev = currentEv();
+    $('#mx-ch-tab').hidden = !bass || !ev.length;
+    if (bass) $('#mx-ch-tab').textContent = ev.length ? bassTab(ev, { off, latin }) : '';
+    $('#mx-ch-play').disabled = $('#mx-ch-copy').disabled = !ev.length;
+    $('#mx-ch-save').disabled = !ev.length || !songId || local();
+    $('#mx-ch-save').title = local() ? 'Sin saber por dónde va la canción, los tiempos no son los suyos: recarga ChordBook' : 'Guardar con la canción (se oye en cualquier dispositivo)';
+    if (!$('#mx-ch-name').value || $('#mx-ch-name').dataset.auto === '1') { $('#mx-ch-name').value = bass ? 'Bajo' : 'Acordes'; $('#mx-ch-name').dataset.auto = '1'; }
+    $('#mx-ch-now').hidden = !ev.length;
   }
-  // Sin acordes aún: qué pasa (puede cambiar sin que haya nada nuevo que sacar)
-  const em = $('#mx-ch-list .mx-ch-empty');
-  if (em) { const w = chordsWait(chordsShown); if (em.textContent !== w) em.textContent = w; }
   $('#mx-ch-note').hidden = !(local() && songId && stream);
-  // El que suena ahora y el siguiente
-  const t = local() ? localT : songPos(), segs = chordsShown?.segs || [];
-  if (t === null || !segs.length) return;
-  let i = segs.findIndex((c) => t >= c.t0 && t < c.t1);
-  // Escuchando por primera vez, lo último sacado va un poco por detrás: sigue siendo ese.
-  if (i < 0 && t >= segs.at(-1).t0 && t - segs.at(-1).t1 < 2.5) i = segs.length - 1;
-  const nxt = segs.find((c) => c.t0 > t);
-  $('#mx-ch-cur').textContent = i >= 0 ? chordName(segs[i], chordsShown.key) : '–';
-  $('#mx-ch-next').textContent = nxt ? `→ ${chordName(nxt, chordsShown.key)}` : '';
-  const list = $('#mx-ch-list'), was = list.querySelector('.on'), el = i >= 0 ? list.querySelector(`[data-i="${i}"]`) : null;
-  if (was !== el) {
-    was?.classList.remove('on');
-    if (el) { el.classList.add('on'); el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
-  }
+  if (synth) return; // lo marca lo que se toca
+  // Lo que suena ahora y lo siguiente
+  const t = local() ? localT : songPos(), ev = currentEv();
+  if (t === null || !ev.length) return;
+  let i = ev.findIndex((e) => t >= e[0] && t < e[0] + e[1]);
+  // Escuchando por primera vez, lo último sacado va un poco por detrás: sigue siendo eso.
+  if (i < 0 && t >= ev.at(-1)[0] && t - ev.at(-1)[0] - ev.at(-1)[1] < 2.5) i = ev.length - 1;
+  const nxt = ev.find((e) => e[0] > t);
+  $('#mx-ch-cur').textContent = i >= 0 ? evName(ev[i]) : '–';
+  $('#mx-ch-next').textContent = nxt ? `→ ${evName(nxt)}` : '';
 }
 setInterval(() => drawChords(), 250);
 $('#mx-ch-btn').addEventListener('click', () => {
@@ -289,21 +264,29 @@ $('#mx-ch-btn').addEventListener('click', () => {
   try { localStorage.setItem('chordbook.mixer.chords', chordsOpen ? '1' : '0'); } catch { /* da igual */ }
   drawChords(true);
 });
-$('#mx-ch-list').addEventListener('click', (e) => {
-  const del = e.target.closest('[data-del]');
-  if (del) {
-    const c = chordsShown?.segs[Number(del.dataset.del)], k = `${songId}|${local() ? 'aquí|' : ''}${selSig()}`;
-    if (!c) return;
-    if (!removed.has(k)) removed.set(k, new Set());
-    removed.get(k).add(segId(c));
-    drawChords(true);
-    return;
-  }
-  const b = e.target.closest('[data-t]');
-  if (b && songId) say({ type: 'seek', id: songId, pos: Number(b.dataset.t) });
+document.querySelectorAll('[data-chmode]').forEach((b) => b.addEventListener('click', () => {
+  chMode = b.dataset.chmode;
+  try { localStorage.setItem('chordbook.mixer.chmode', chMode); } catch { /* da igual */ }
+  stopSynth(); $('#mx-ch-err').textContent = '';
+  drawChords(true);
+}));
+// Corregir a mano: lo escrito vale (si se entiende) y deja de seguir a lo que se oye
+$('#mx-ch-text').addEventListener('input', (e) => {
+  const off = songOff(), r = parseTrack(e.target.value, chMode, { off });
+  edited.set(editKey(), { ev: r.ev, text: e.target.value, off });
+  $('#mx-ch-err').textContent = r.errors.length ? `No se entiende${r.errors.length > 1 ? 'n las líneas' : ' la línea'} ${r.errors.join(', ')} (minuto, ${chMode === 'bass' ? 'nota con su octava' : 'acorde'} y duración: «0:01.5 ${chMode === 'bass' ? (latin ? 'La1' : 'A1') : 'Am'} 0.5»)` : '';
+  chordsDirty = true; drawChords(true);
+});
+$('#mx-ch-edited').addEventListener('click', () => { edited.delete(editKey()); $('#mx-ch-err').textContent = ''; drawChords(true); });
+$('#mx-ch-name').addEventListener('input', (e) => { e.target.dataset.auto = '0'; });
+$('#mx-ch-save').addEventListener('click', () => {
+  const ev = currentEv(), name = $('#mx-ch-name').value.trim() || (chMode === 'bass' ? 'Bajo' : 'Acordes');
+  if (!ev.length || !songId || local()) return;
+  say({ type: 'track', id: songId, track: { name, kind: chMode, ev } });
+  $('#mx-ch-save').textContent = 'Guardada';
+  setTimeout(() => { $('#mx-ch-save').textContent = 'Guardar en la canción'; }, 1500);
 });
 $('#mx-ch-play').addEventListener('click', playChords);
-$('#mx-ch-undo').addEventListener('click', () => { removed.delete(`${songId}|${local() ? 'aquí|' : ''}${selSig()}`); drawChords(true); });
 $('#mx-ch-setkey').addEventListener('click', () => {
   const key = chordsShown?.key;
   if (!key || !songId) return;
@@ -312,8 +295,7 @@ $('#mx-ch-setkey').addEventListener('click', () => {
   drawChords(true);
 });
 $('#mx-ch-copy').addEventListener('click', async () => {
-  const segs = chordsShown?.segs || [];
-  const text = segs.map((c) => `${clock(c.t0)} ${chordName(c, chordsShown.key)}`).join('\n');
+  const text = $('#mx-ch-text').value + (chMode === 'bass' && !$('#mx-ch-tab').hidden ? `\n\n${$('#mx-ch-tab').textContent}` : '');
   try { await navigator.clipboard.writeText(text); $('#mx-ch-copy').textContent = 'Copiado'; setTimeout(() => { $('#mx-ch-copy').textContent = 'Copiar'; }, 1500); } catch { /* sin permiso */ }
 });
 

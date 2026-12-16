@@ -26,7 +26,7 @@
  *
  * Lo usan el AudioWorklet (sep-worklet.js) y las pruebas.
  */
-import { HEAT_F, HEAT_P, HEAT_L, FMIN, FMAX, LAYER_PARTS, CELL_P, CELL_B, CELL_F, CELLS } from './mixer.js';
+import { HEAT_F, HEAT_P, HEAT_L, FMIN, FMAX, LAYER_PARTS, CELL_P, CELL_B, CELL_F, CELLS, LOW0, LOW_N } from './mixer.js';
 
 export const PB = 64; // posiciones de la máscara, de -1 a 1 (los extremos incluidos)
 const LIM = 0.95; // techo del limitador (con zonas subidas)
@@ -59,9 +59,9 @@ export class Sep {
       const f = k * sr / N;
       if (f >= FMIN && f < FMAX) { let b = 0; while (b < CELL_B - 1 && f >= CELL_F[b + 1]) b++; this.cellBand[k] = b; }
     }
-    this.kc0 = Math.ceil(50 * N / sr); this.kc1 = Math.floor(2200 * N / sr);
+    this.kc0 = 1; this.kc1 = Math.floor(2200 * N / sr);
     this.prevPh = new Float32Array(K);
-    this.cells = new Float32Array(CELLS); this.chroma = new Float32Array(12); this.tickHops = 0;
+    this.cells = new Float32Array(CELLS); this.chroma = new Float32Array(12); this.low = new Float32Array(LOW_N); this.tickHops = 0;
     this.gs = new Float32Array(K).fill(1); // ganancia de cada frecuencia, suavizada en el tiempo
     this.rev = new Uint32Array(N);
     for (let i = 0, j = 0; i < N; i++) { this.rev[i] = j; let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; }
@@ -86,8 +86,8 @@ export class Sep {
   heatReset() { this.heat.fill(0); this.heatFrames = 0; }
   /** Lo del último tramo (celdas y croma) y a empezar otro. */
   takeTick() {
-    const t = { cells: this.cells.slice(), chroma: this.chroma.slice(), hops: this.tickHops };
-    this.cells.fill(0); this.chroma.fill(0); this.tickHops = 0;
+    const t = { cells: this.cells.slice(), chroma: this.chroma.slice(), low: this.low.slice(), hops: this.tickHops };
+    this.cells.fill(0); this.chroma.fill(0); this.low.fill(0); this.tickHops = 0;
     return t;
   }
 
@@ -255,9 +255,10 @@ export class Sep {
         this.prevPh[k] = ph;
         dp -= 2 * Math.PI * Math.round(dp / (2 * Math.PI));
         const f = (k + dp * N / (2 * Math.PI * H)) * this.sr / N, e = gk * gk * tot;
-        if (f > 45 && e > 1e-14) {
+        if (f > 25 && e > 1e-14) {
           const m = 12 * Math.log2(f / 440) + 69, n = Math.round(m), w = 1 - Math.min(1, Math.abs(m - n) * 2); // lejos de una nota, cuenta menos
-          chroma[((n % 12) + 12) % 12] += e * w;
+          if (f > 45) chroma[((n % 12) + 12) % 12] += e * w;
+          if (n >= LOW0 && n < LOW0 + LOW_N) this.low[n - LOW0] += e * w; // los graves, con su octava (para el bajo)
         }
       }
       // La misma ganancia real en k y en N-k: L y R siguen siendo reales al volver.
