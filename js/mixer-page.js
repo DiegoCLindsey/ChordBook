@@ -424,7 +424,8 @@ const COLORS = ['#ff6b4a', '#4ab3ff', '#ffd24a', '#7be07b', '#c78bff', '#ff8fc8'
 const colorOf = (k) => COLORS[k % COLORS.length];
 const dbText = (g) => (g ? `${g > 0 ? '+' : '−'}${Math.abs(g)} dB` : '0 dB');
 /** Qué coge una zona, si no es lo de entrada (lo directo). */
-const LAYER_TXT = { all: 'todo', amb: 'ambiente', perc: 'golpes', harm: 'sin golpes' };
+const LAYER_TXT = { dir: 'directo', all: 'todo', amb: 'ambiente', perc: 'golpes', harm: 'sin golpes' };
+let layK = -1; // zona con el menú de capa abierto
 let edit = null; // { k }: cambiando el nombre de una zona
 let addTo = -1; // zona a la que va el siguiente recuadro (-1: zona nueva)
 let hoverZone = -1;
@@ -432,7 +433,7 @@ let zonesShape = '';
 function renderZones() {
   const el = $('#mx-tags');
   // Si solo cambia lo elegido, se actualiza en su sitio: rehacerlas a cada clic rompería el doble clic.
-  const shape = JSON.stringify([mix.zones.map((z) => [z.name, z.layer]), edit, addTo]);
+  const shape = JSON.stringify([mix.zones.map((z) => [z.name, z.layer]), edit, addTo, layK]);
   if (shape === zonesShape) {
     el.querySelectorAll('.mx-tag').forEach((x) => {
       const k = Number(x.dataset.k), z = mix.zones[k], g = x.querySelector('.mx-tag-g');
@@ -446,14 +447,55 @@ function renderZones() {
   zonesShape = shape;
   el.innerHTML = mix.zones.map((z, k) => (edit?.k === k
     ? `<input id="mx-name" class="mx-name" maxlength="40" value="${esc(z.name)}" placeholder="Nombre" aria-label="Nombre de la zona" style="--c:${colorOf(k)}">`
-    : `<span class="mx-tag" data-k="${k}" style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}${z.layer ? ` <span class="mx-tag-l">${LAYER_TXT[z.layer]}</span>` : ''}</button>`
+    : `<span class="mx-tag" data-k="${k}" style="--c:${colorOf(k)}"><button type="button" class="mx-tag-b" aria-pressed="${!!mix.sel[k]}" title="Doble clic para cambiar el nombre">${esc(z.name)}</button>`
+      + `<button type="button" class="mx-tag-l${z.layer ? ' on' : ''}" aria-haspopup="menu" aria-expanded="${layK === k}" aria-label="Qué coge «${esc(z.name)}»: ${LAYER_TXT[z.layer || 'dir']}" title="Qué parte del sonido coge">${LAYER_TXT[z.layer || 'dir']}</button>`
       + `<button type="button" class="mx-tag-g${z.gain ? ' on' : ''}" aria-label="Volumen de «${esc(z.name)}»: ${dbText(z.gain)}" title="Volumen (o la rueda del ratón encima)">${dbText(z.gain)}</button>`
       + `<button type="button" class="mx-tag-r" aria-pressed="${addTo === k}" aria-label="Añadir otro recuadro a «${esc(z.name)}»" title="Añadir otro recuadro">+</button>`
       + `<button type="button" class="mx-tag-x" aria-label="Quitar la zona «${esc(z.name)}»" title="Quitar">×</button></span>`)).join('');
   const inp = $('#mx-name');
   if (inp) { inp.focus(); inp.select(); }
   gainPop();
+  layPop();
 }
+
+// Capa de una zona (lo directo, el ambiente, los golpes…): su botón en el chip abre un menú.
+function layPop(focus) {
+  const pop = $('#mx-lay'), z = mix.zones[layK], chip = document.querySelector(`.mx-tag[data-k="${layK}"]`);
+  if (!z || !chip) { pop.hidden = true; layK = -1; return; }
+  pop.hidden = false;
+  pop.style.setProperty('--c', colorOf(layK));
+  const cur = z.layer || 'dir';
+  pop.querySelectorAll('[data-layer]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.layer === cur)));
+  const cr = chip.querySelector('.mx-tag-l').getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+  pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, cr.left + cr.width / 2 - w / 2))}px`;
+  pop.style.top = `${cr.top - h - 8 >= 8 ? cr.top - h - 8 : cr.bottom + 8}px`;
+  if (focus) pop.querySelector('[aria-checked=true]')?.focus();
+}
+function layClose(back) {
+  const k = layK;
+  layK = -1; zonesShape = ''; renderZones();
+  if (back) document.querySelector(`.mx-tag[data-k="${k}"] .mx-tag-l`)?.focus();
+}
+$('#mx-lay').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-layer]');
+  if (!b || layK < 0) return;
+  const k = layK, before = mix;
+  mix = setLayer(mix, k, b.dataset.layer);
+  layK = -1;
+  if (mix !== before) changed(true); else { zonesShape = ''; renderZones(); }
+  document.querySelector(`.mx-tag[data-k="${k}"] .mx-tag-l`)?.focus();
+});
+$('#mx-lay').addEventListener('keydown', (e) => {
+  const items = [...$('#mx-lay').querySelectorAll('[data-layer]')], i = items.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+  } else if (e.key === 'Escape') { e.stopPropagation(); layClose(true); }
+});
+document.addEventListener('pointerdown', (e) => {
+  if (layK >= 0 && !e.target.closest('#mx-lay, .mx-tag-l')) layClose(false);
+});
+addEventListener('resize', () => layPop());
 
 // Volumen de una zona: el botón de dB abre un deslizador; la rueda del ratón (encima del botón o
 // del recuadro) sube o baja de 1 en 1; doble clic en el deslizador lo deja a 0.
@@ -467,7 +509,6 @@ function gainPop() {
   $('#mx-gain-v').textContent = dbText(z.gain);
   const r = $('#mx-gain-r');
   if (Number(r.value) !== (z.gain || 0)) r.value = z.gain || 0;
-  $('#mx-layer').value = z.layer || 'dir';
   const cr = chip.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
   pop.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, cr.left + cr.width / 2 - w / 2))}px`;
   pop.style.top = `${Math.max(8, cr.top - h - 8)}px`;
@@ -481,11 +522,6 @@ $('#mx-gain-r').min = GMIN; $('#mx-gain-r').max = GMAX;
 $('#mx-gain-r').addEventListener('input', (e) => gainTo(gainK, Number(e.target.value)));
 $('#mx-gain-r').addEventListener('dblclick', () => gainTo(gainK, 0));
 $('#mx-gain-0').addEventListener('click', () => gainTo(gainK, 0));
-$('#mx-layer').addEventListener('change', (e) => {
-  const before = mix;
-  mix = setLayer(mix, gainK, e.target.value);
-  if (mix !== before) changed(true);
-});
 document.addEventListener('pointerdown', (e) => {
   if (gainK >= 0 && !e.target.closest('#mx-gain, .mx-tag-g')) { gainK = -1; gainPop(); }
 });
@@ -508,6 +544,10 @@ $('#mx-tags').addEventListener('click', (e) => {
   const k = Number(e.target.closest('[data-k]')?.dataset.k);
   if (e.target.closest('.mx-tag-x')) { mix = removeZone(mix, k); hoverZone = addTo = gainK = -1; changed(true); }
   else if (e.target.closest('.mx-tag-g')) { gainK = gainK === k ? -1 : k; gainPop(); }
+  else if (e.target.closest('.mx-tag-l')) {
+    layK = layK === k ? -1 : k; gainK = -1;
+    renderZones(); layPop(layK >= 0 && e.detail === 0);
+  }
   else if (e.target.closest('.mx-tag-r')) { addTo = addTo === k ? -1 : k; renderZones(); }
   else if (e.target.closest('.mx-tag-b')) { mix = toggleZone(mix, k); push(); }
 });

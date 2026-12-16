@@ -277,9 +277,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     hacia delante). Encima del mapa se elige qué capa se ve (**Directo**, de entrada;
     **Ambiente**; **Golpes**; **Todo**; se recuerda en el navegador), y las zonas que se marcan
     cogen esa misma capa: con el mapa de golpes se marca la batería aunque esté por todas
-    partes, y con el de ambiente, los ecos. En el botón de dB de cada zona se cambia lo que
-    coge (lo directo, el ambiente, los golpes, todo menos golpes o todo); si no es lo directo,
-    lo dice su botón. **Proponer zonas** (tras unos 20 s escuchando la canción en la ventana):
+    partes, y con el de ambiente, los ecos. Cada zona lleva en su botón lo que coge
+    (directo, ambiente, golpes, sin golpes o todo); al pulsarlo sale un menú para cambiarlo,
+    también en las zonas ya hechas. **Proponer zonas** (tras unos 20 s escuchando la canción en la ventana):
     busca los grupos de sonido que suben y bajan a la vez y hace una zona con cada uno («Grupo 1»,
     «Golpes 1», «Ambiente 1»…, sin elegir, para ir probándolas). El motor manda cada tramo (unos
     85 ms) la energía de celdas gruesas (directo sostenido, ambiente sostenido y golpes × 9

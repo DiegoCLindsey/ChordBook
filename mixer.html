@@ -69,19 +69,19 @@
       <div class="mx-ch-list" id="mx-ch-list"></div>
     </section>
   </main>
-  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen y capa de la zona" hidden>
+  <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen de la zona" hidden>
     <div class="mx-gain-h"><span id="mx-gain-name"></span><output id="mx-gain-v">0 dB</output></div>
     <input type="range" id="mx-gain-r" min="-18" max="12" step="1" value="0" aria-label="Volumen en dB">
     <div class="mx-gain-f">
       <button type="button" id="mx-gain-0">0 dB</button>
-      <label>Coge <select id="mx-layer" aria-label="Qué parte del sonido coge la zona">
-        <option value="dir">lo directo</option>
-        <option value="amb">el ambiente</option>
-        <option value="perc">los golpes</option>
-        <option value="harm">todo menos golpes</option>
-        <option value="all">todo</option>
-      </select></label>
     </div>
+  </div>
+  <div class="mx-lay" id="mx-lay" role="menu" aria-label="Qué parte del sonido coge la zona" hidden>
+    <button type="button" role="menuitemradio" data-layer="dir">Lo directo <small>lo que suena en un sitio</small></button>
+    <button type="button" role="menuitemradio" data-layer="amb">El ambiente <small>ecos y reverberación</small></button>
+    <button type="button" role="menuitemradio" data-layer="perc">Los golpes <small>batería, ataques</small></button>
+    <button type="button" role="menuitemradio" data-layer="harm">Todo menos golpes</button>
+    <button type="button" role="menuitemradio" data-layer="all">Todo</button>
   </div>
   <script type="module" src="js/mixer-page.js"></script>
 </body>
