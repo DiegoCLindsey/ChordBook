@@ -52,7 +52,11 @@ export function cleanTrack(t) {
     if (t.kind === 'bass') return Number.isInteger(e[2]) && e[2] >= 12 && e[2] <= 108 ? [[r2(e[0]), r2(e[1]), e[2]]] : [];
     return Number.isInteger(e[2]) && e[2] >= 0 && e[2] < 12 ? [[r2(e[0]), r2(e[1]), e[2], String(e[3] ?? '').slice(0, 10)]] : [];
   }).sort((a, b) => a[0] - b[0]);
-  return ev.length ? { name, kind: t.kind, ev } : null;
+  if (!ev.length) return null;
+  const out = { name, kind: t.kind, ev };
+  // El pulso de la partitura (score.js), si se fijó: negras por minuto y un tiempo fuerte (s)
+  if (t.bpm >= 40 && t.bpm <= 240 && t.beat >= 0) { out.bpm = Math.round(t.bpm * 10) / 10; out.beat = Math.round(t.beat * 1000) / 1000; }
+  return out;
 }
 /** Las pistas de una canción, válidas y sin nombres repetidos (vale la última). */
 export function cleanTracks(list) {

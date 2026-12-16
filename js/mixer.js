@@ -61,6 +61,9 @@ const cutsOk = (cuts, lo, hi, sep, ratio) => Array.isArray(cuts) && cuts.length 
   && cuts.every((v, i) => Number.isFinite(v) && v >= lo && v <= hi && (!i || (ratio ? v / cuts[i - 1] : v - cuts[i - 1]) >= sep - 1e-9));
 
 /** Volumen en dB, entero y dentro de lo permitido (0 si no vale). */
+/** Puerta de una zona (dB): lo que no llega se calla. null: sin puerta. */
+export const GATE_MIN = -80, GATE_MAX = -10;
+export const gateOf = (g) => (g === null || g === undefined || g === '' || !Number.isFinite(Number(g)) || Number(g) < GATE_MIN ? null : Math.min(GATE_MAX, Math.round(Number(g))));
 export const gainOf = (g) => (Number.isFinite(Number(g)) && g !== null && g !== '' ? Math.max(GMIN, Math.min(GMAX, Math.round(Number(g)))) : 0);
 
 /** Un rectángulo bien puesto (ordenado, dentro del plano, redondeado), o null si es demasiado pequeño. */
@@ -78,8 +81,8 @@ export function parseSaved(x) {
   const zones = (Array.isArray(x.zones) ? x.zones : tagsToZones(x)).flatMap((z) => {
     const name = String(z?.name ?? '').trim().slice(0, NAMELEN);
     const rects = (Array.isArray(z?.rects) ? z.rects : []).map(normRect).filter(Boolean).slice(0, MAXRECTS);
-    const gain = gainOf(z?.gain), layer = LAYERS.includes(z?.layer) && z.layer !== 'dir' ? z.layer : null;
-    return name && rects.length ? [{ name, rects, ...(gain ? { gain } : {}), ...(layer ? { layer } : {}) }] : [];
+    const gain = gainOf(z?.gain), layer = LAYERS.includes(z?.layer) && z.layer !== 'dir' ? z.layer : null, gate = gateOf(z?.gate);
+    return name && rects.length ? [{ name, rects, ...(gain ? { gain } : {}), ...(layer ? { layer } : {}), ...(gate !== null ? { gate } : {}) }] : [];
   }).slice(0, MAXZONES);
   const heat = parseHeat(x.heat);
   return { fc: [...x.fc], pc: [...x.pc], zones, ...(heat ? { heat } : {}) };
@@ -188,7 +191,7 @@ export function mixFrom(saved) {
 export function savedOf(m) {
   const d = newMix();
   if (!m.zones.length && !m.heat && String(m.fc) === String(d.fc) && String(m.pc) === String(d.pc)) return null;
-  return { fc: [...m.fc], pc: [...m.pc], zones: m.zones.map((z) => ({ name: z.name, rects: z.rects.map((r) => [...r]), ...(z.gain ? { gain: z.gain } : {}), ...(z.layer ? { layer: z.layer } : {}) })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
+  return { fc: [...m.fc], pc: [...m.pc], zones: m.zones.map((z) => ({ name: z.name, rects: z.rects.map((r) => [...r]), ...(z.gain ? { gain: z.gain } : {}), ...(z.layer ? { layer: z.layer } : {}), ...(z.gate !== undefined ? { gate: z.gate } : {}) })), ...(m.heat ? { heat: { ...m.heat } } : {}) };
 }
 
 /** Con «Realzar», lo no elegido suena a esto (unos -14 dB); con «Aislar», nada. */
@@ -200,7 +203,7 @@ export const SOFT = 0.2;
 export function engineParams(m, soft = false) {
   const zones = m.zones.flatMap((z, k) => {
     const st = stateOf(m, k);
-    return st ? [{ rects: z.rects, g: 10 ** ((z.gain || 0) / 20), layer: z.layer || 'dir', ...(st < 0 ? { neg: true } : {}) }] : [];
+    return st ? [{ rects: z.rects, g: 10 ** ((z.gain || 0) / 20), layer: z.layer || 'dir', ...(st < 0 ? { neg: true } : {}), ...(st > 0 && z.gate !== undefined ? { gate: z.gate } : {}) }] : [];
   });
   return { zones, inv: !!m.inv && zones.some((z) => !z.neg), floor: soft ? SOFT : 0 };
 }
@@ -378,6 +381,15 @@ export function setGain(m, k, db) {
   if (gain === (z.gain || 0)) return m;
   const { gain: _old, ...rest } = z;
   return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...rest, ...(gain ? { gain } : {}) } : x)) };
+}
+/** Pone (o quita, con null o por debajo de GATE_MIN) la puerta de una zona (dB). */
+export function setGate(m, k, db) {
+  const z = m.zones[k];
+  if (!z) return m;
+  const gate = gateOf(db);
+  if (gate === (z.gate ?? null)) return m;
+  const { gate: _old, ...rest } = z;
+  return { ...m, zones: m.zones.map((x, i) => (i === k ? { ...rest, ...(gate !== null ? { gate } : {}) } : x)) };
 }
 /** Junta varias zonas en la primera (su nombre y su volumen; los recuadros de todas). Queda elegida. */
 export function mergeZones(m, ks) {

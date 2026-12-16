@@ -1,4 +1,5 @@
 import { cleanTrack, cleanTracks, trackText, parseTrack, bassTab, playTrack } from './tracks.js';
+import { guessTempo, scoreSvg, musicXml, midiBytes } from './score.js';
 import { makeCtx, chordParts, hue, transposeLines, keyLabel, detectKey, spellingFor, noteName, mod12, suggestTransitions, firstChord, lastChord, transposeChord } from './music.js';
 import { parse, serialize, convertLineType, groupSections, cleanText, parseDuration, formatDuration, formatLong, estimateDuration, splitPause } from './chordpro.js';
 import { load, persist, uid } from './store.js';
@@ -2525,7 +2526,7 @@ function tracksDialog(song, off) {
   const dlg = document.createElement('dialog');
   dlg.className = 'confirm tracks-dlg';
   const latin = state.settings.notation === 'latin', edit = !noEdit(song);
-  let ac = null, playing = null, open = -1;
+  let ac = null, playing = null, open = -1, view = -1;
   const stop = () => { playing?.play.stop(); playing = null; ac?.close().catch(() => {}); ac = null; };
   const kindTxt = (t) => (t.kind === 'bass' ? 'Bajo' : 'Acordes');
   const draw = () => {
@@ -2539,6 +2540,7 @@ function tracksDialog(song, off) {
           <div class="trk-h"><b>${esc(t.name)}</b><small>${kindTxt(t)} · ${t.ev.length} ${t.kind === 'bass' ? 'notas' : 'acordes'}</small>
             <button class="btn sm" type="button" data-t="play">${playing?.i === i ? '■ Parar' : '▶ Oír'}</button>
             <button class="btn sm" type="button" data-t="open" aria-expanded="${open === i}">${open === i ? 'Cerrar' : edit ? 'Ver y corregir' : 'Ver'}</button>
+            <button class="btn sm" type="button" data-t="score" aria-expanded="${view === i}">${view === i ? 'Cerrar partitura' : 'Partitura'}</button>
             ${edit ? '<button class="btn sm danger-text" type="button" data-t="del">Quitar</button>' : ''}
           </div>
           ${open === i ? `
@@ -2546,9 +2548,29 @@ function tracksDialog(song, off) {
             <p class="trk-err" role="status"></p>
             ${t.kind === 'bass' ? `<pre class="trk-tab" aria-label="Tablatura de bajo">${esc(bassTab(t.ev, { off, latin }))}</pre>` : ''}
             ${edit ? '<button class="btn sm primary" type="button" data-t="save">Guardar cambios</button>' : ''}` : ''}
+          ${view === i ? scoreView(t) : ''}
         </section>`).join('')}
       <div class="confirm-actions"><button class="btn" type="button" data-r="close">Cerrar</button></div>`;
   };
+  // Partitura: el pulso guardado en la pista o el que se deduce de ella
+  const tempoOf = (t) => (t.bpm ? { bpm: t.bpm, beat: t.beat ?? 0 } : guessTempo(t.ev));
+  const scoreView = (t) => {
+    const { bpm, beat } = tempoOf(t);
+    return `<div class="trk-score">
+      <div class="trk-tempo">
+        <label>Pulso <input class="trk-bpm" type="number" min="40" max="240" step="0.5" value="${bpm}"${edit ? '' : ' readonly'}> por minuto</label>
+        <label>1.er tiempo en <input class="trk-beat" type="number" min="0" step="0.01" value="${Math.round(beat * 100) / 100}"${edit ? '' : ' readonly'}> s</label>
+        ${edit ? `<button class="btn sm" type="button" data-t="tempo">Aplicar</button>${t.bpm ? '<button class="btn sm" type="button" data-t="guess">Calcular</button>' : ''}` : ''}
+        <small>${t.bpm ? 'Puesto a mano' : 'Calculado de las notas'}</small>
+      </div>
+      <div class="trk-svg">${scoreSvg(t, { off, bpm, beat, latin, perLine: 4 })}</div>
+      <div class="trk-exp">
+        <button class="btn sm" type="button" data-t="xml" title="Para MuseScore, Guitar Pro, Sibelius…">MusicXML</button>
+        <button class="btn sm" type="button" data-t="midi">MIDI</button>
+      </div>
+    </div>`;
+  };
+  const fileName = (t) => `${song.title || 'cancion'} - ${t.name}`.replace(/[\\/:*?"<>|]+/g, ' ').trim();
   dlg.addEventListener('click', (e) => {
     const b = e.target.closest('[data-t], [data-r]');
     if (!b) { if (e.target === dlg) dlg.close(); return; }
@@ -2564,6 +2586,20 @@ function tracksDialog(song, off) {
       }
       draw();
     } else if (b.dataset.t === 'open') { open = open === i ? -1 : i; draw(); }
+    else if (b.dataset.t === 'score') { view = view === i ? -1 : i; draw(); }
+    else if (b.dataset.t === 'tempo' || b.dataset.t === 'guess') {
+      const box = b.closest('.trk'), nt = { ...t };
+      if (b.dataset.t === 'guess') { delete nt.bpm; delete nt.beat; }
+      else { nt.bpm = Number(box.querySelector('.trk-bpm').value); nt.beat = Number(box.querySelector('.trk-beat').value); }
+      const c = cleanTrack(nt);
+      if (!c || (b.dataset.t === 'tempo' && !c.bpm)) { toast('El pulso va de 40 a 240 por minuto'); return; }
+      song.tracks[i] = c;
+      save(song); draw();
+    } else if (b.dataset.t === 'xml' || b.dataset.t === 'midi') {
+      const tp = { off, ...tempoOf(t) };
+      if (b.dataset.t === 'xml') download(new Blob([musicXml(t, { ...tp, title: song.title })], { type: 'application/vnd.recordare.musicxml+xml' }), `${fileName(t)}.musicxml`);
+      else download(new Blob([midiBytes(t, tp)], { type: 'audio/midi' }), `${fileName(t)}.mid`);
+    }
     else if (b.dataset.t === 'del') {
       stop();
       song.tracks = song.tracks.filter((_, k) => k !== i);
@@ -2574,7 +2610,7 @@ function tracksDialog(song, off) {
       const box = b.closest('.trk'), r = parseTrack(box.querySelector('.trk-text').value, t.kind, { off });
       if (r.errors.length || !r.ev.length) { box.querySelector('.trk-err').textContent = r.ev.length ? `No se entiende${r.errors.length > 1 ? 'n las líneas' : ' la línea'} ${r.errors.join(', ')}.` : 'No queda nada que guardar.'; return; }
       stop();
-      song.tracks[i] = { ...t, ev: r.ev };
+      song.tracks[i] = cleanTrack({ ...t, ev: r.ev }) || { ...t, ev: r.ev };
       save(song); draw();
       toast(`Pista «${t.name}» guardada`);
     }

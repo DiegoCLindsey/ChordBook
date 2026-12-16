@@ -60,6 +60,8 @@ export class Sep {
       if (f >= FMIN && f < FMAX) { let b = 0; while (b < CELL_B - 1 && f >= CELL_F[b + 1]) b++; this.cellBand[k] = b; }
     }
     this.kc0 = 1; this.kc1 = Math.floor(2200 * N / sr);
+    // Nivel de referencia (0 dB): un seno de amplitud 1 en los dos canales
+    { let sw = 0; for (let i = 0; i < N; i++) sw += this.win[i]; this.ref = 10 * Math.log10(2 * (sw / 2) ** 2); }
     this.prevPh = new Float32Array(K);
     this.cells = new Float32Array(CELLS); this.chroma = new Float32Array(12); this.low = new Float32Array(LOW_N); this.tickHops = 0;
     this.gs = new Float32Array(K).fill(1); // ganancia de cada frecuencia, suavizada en el tiempo
@@ -103,6 +105,9 @@ export class Sep {
     const { K, N, sr, targets } = this, zones = (d.zones || []).filter((z) => z.rects?.length), floor = Math.min(1, Math.max(0, d.floor || 0));
     // Con alguna zona subida, limitador a la salida (sin subidas no toca nada: sale tal cual).
     this.boost = !d.inv && zones.some((z) => !z.neg && Number(z.g) > 1.001);
+    this.floor = floor;
+    const gate = this.gate ||= new Float32Array(K * PB);
+    gate.fill(0); this.gated = false;
     if (!zones.length) { for (const t of targets) t.fill(1); this.settling = true; return; }
     const pos = zones.some((z) => !z.neg);
     const n = K * PB, cov = this.cov ||= new Float32Array(n);
@@ -124,6 +129,12 @@ export class Sep {
           if (a <= 0) continue;
           for (let b = 0, i = k * PB; b < PB; b++, i++) cov[i] = Math.min(1, cov[i] + a * sp[b]);
         }
+      }
+      // Puerta: donde cubre la zona, lo que no llega a su nivel se calla (vale la más exigente)
+      if (!z.neg && Number.isFinite(z.gate)) {
+        const thr = 10 ** ((z.gate + this.ref) / 10);
+        for (let i = 0; i < n; i++) if (cov[i] > 0.5 && thr > gate[i]) gate[i] = thr;
+        this.gated = true;
       }
       for (let m = 0; m < 4; m++) {
         if (!parts[m]) continue;
@@ -241,7 +252,12 @@ export class Sep {
       }
       const o = k * PB, x = (p + 1) / 2 * (PB - 1), b = Math.min(PB - 2, Math.floor(x)), u = x - b, i0 = o + b, i1 = i0 + 1;
       const at = (m) => m[i0] * (1 - u) + m[i1] * u;
-      const g = coh * ((1 - q) * at(m0) + q * at(m1)) + (1 - coh) * ((1 - q) * at(m2) + q * at(m3));
+      let g = coh * ((1 - q) * at(m0) + q * at(m1)) + (1 - coh) * ((1 - q) * at(m2) + q * at(m3));
+      if (this.gated) {
+        const thr = Math.max(this.gate[i0], this.gate[i1]);
+        // Rodilla de 6 dB: del todo por encima del umbral, nada 6 dB por debajo
+        if (thr > 0 && tot < thr) { const f = Math.max(0, 1 + Math.log10((tot + 1e-30) / thr) / 0.6); g = this.floor + (g - this.floor) * f; }
+      }
       const gk = gs[k] = gs[k] * 0.4 + g * 0.6;
       const cb = this.cellBand[k];
       if (cb >= 0 && tot > 1e-18) {
