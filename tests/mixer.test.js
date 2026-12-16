@@ -412,3 +412,30 @@ test('capas: cada zona la suya (se guarda, se cambia, va al motor); mapas de ant
   assert.ok(Math.abs(heatLayer(v, 'dir')[50 * HEAT_P + 40] - 1) < 1e-9 && heatLayer(v, 'amb').every((x) => x === 0));
   assert.equal(heatLayer(v, 'all')[50 * HEAT_P + 40], 1);
 });
+
+// ---------- Tramos: celdas y croma ----------
+import { CELL_P, CELL_B, CELLS } from '../js/mixer.js';
+test('tramos: el croma da la nota exacta (también en los graves) y las celdas, dónde suena', () => {
+  const n = 128 * 300;
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const take = (L, R) => {
+    const s = new Sep(SR), o = new Float32Array(128), o2 = new Float32Array(128), ch = new Float64Array(12), cells = new Float64Array(CELLS);
+    for (let i = 0; i < n; i += 128) {
+      s.run(L.subarray(i, i + 128), R.subarray(i, i + 128), o, o2);
+      if (s.tickHops >= 8) { const t = s.takeTick(); if (i > 20000) { t.chroma.forEach((v, j) => (ch[j] += v)); t.cells.forEach((v, j) => (cells[j] += v)); } }
+    }
+    return { top: [...ch].map((v, j) => [NAMES[j], v]).sort((a, b) => b[1] - a[1]), cells };
+  };
+  const mix = (fs) => Float32Array.from({ length: n }, (_, i) => fs.reduce((t, f) => t + 0.2 * Math.sin(2 * Math.PI * f * i / SR), 0));
+  assert.equal(take(mix([55]), mix([55])).top[0][0], 'A', 'La1 (55 Hz)');
+  assert.equal(take(mix([65.41]), mix([65.41])).top[0][0], 'C', 'Do2');
+  const am = take(mix([110, 220, 261.6, 329.6]), mix([110, 220, 261.6, 329.6])).top;
+  assert.deepEqual(am.slice(0, 3).map((x) => x[0]).sort(), ['A', 'C', 'E'], 'La menor');
+  assert.ok(am[3][1] < am[2][1] * 0.1, 'y nada más');
+  // Un tono a la izquierda: en lo directo, columna 0, la octava del Do5 (600 Hz)
+  const { cells } = take(mix([600]), new Float32Array(n));
+  let best = 0;
+  cells.forEach((v, i) => { if (v > cells[best]) best = i; });
+  assert.equal(best, 4 * CELL_P + 0, `celda ${best}`);
+  assert.equal(CELLS, 3 * CELL_B * CELL_P);
+});

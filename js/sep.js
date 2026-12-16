@@ -19,9 +19,14 @@
  * en tres capas (HEAT_L): lo directo, el ambiente y los golpes (que son parte de lo otro). Solo
  * cuenta lo que suena (no los silencios).
  *
+ * Y, por tramos (tick), la energía de cada celda gruesa (CELLS: para buscar grupos que suenan a la
+ * vez) y el croma de lo que sale (las 12 notas, para sacar los acordes de lo elegido). La nota de
+ * cada frecuencia sale de cómo gira su fase de un tramo al siguiente (frecuencia instantánea): así
+ * vale también en los graves, donde cada frecuencia de la FFT abarca más de un semitono.
+ *
  * Lo usan el AudioWorklet (sep-worklet.js) y las pruebas.
  */
-import { HEAT_F, HEAT_P, HEAT_L, FMIN, FMAX, LAYER_PARTS } from './mixer.js';
+import { HEAT_F, HEAT_P, HEAT_L, FMIN, FMAX, LAYER_PARTS, CELL_P, CELL_B, CELL_F, CELLS } from './mixer.js';
 
 export const PB = 64; // posiciones de la máscara, de -1 a 1 (los extremos incluidos)
 const LIM = 0.95; // techo del limitador (con zonas subidas)
@@ -48,6 +53,15 @@ export class Sep {
     this.mags = new Float32Array((2 * D + 1) * K);
     this.spec = Array.from({ length: D + 1 }, () => new Float64Array(2 * N));
     this.tmp = new Float32Array(32);
+    // Celda (octava) y si cuenta para el croma de cada frecuencia de la FFT; fase anterior (mono).
+    this.cellBand = new Int8Array(K).fill(-1);
+    for (let k = 1; k < K; k++) {
+      const f = k * sr / N;
+      if (f >= FMIN && f < FMAX) { let b = 0; while (b < CELL_B - 1 && f >= CELL_F[b + 1]) b++; this.cellBand[k] = b; }
+    }
+    this.kc0 = Math.ceil(50 * N / sr); this.kc1 = Math.floor(2200 * N / sr);
+    this.prevPh = new Float32Array(K);
+    this.cells = new Float32Array(CELLS); this.chroma = new Float32Array(12); this.tickHops = 0;
     this.gs = new Float32Array(K).fill(1); // ganancia de cada frecuencia, suavizada en el tiempo
     this.rev = new Uint32Array(N);
     for (let i = 0, j = 0; i < N; i++) { this.rev[i] = j; let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; }
@@ -70,6 +84,12 @@ export class Sep {
   }
 
   heatReset() { this.heat.fill(0); this.heatFrames = 0; }
+  /** Lo del último tramo (celdas y croma) y a empezar otro. */
+  takeTick() {
+    const t = { cells: this.cells.slice(), chroma: this.chroma.slice(), hops: this.tickHops };
+    this.cells.fill(0); this.chroma.fill(0); this.tickHops = 0;
+    return t;
+  }
 
   /**
    * { zones: [{ rects: [[p0, p1, f0, f1], …], g: volumen (veces), layer: capa ('dir' si no) }] de lo
@@ -182,7 +202,7 @@ export class Sep {
       }
       if (d < 1e-4) { for (let m = 0; m < 4; m++) masks[m].set(targets[m]); this.settling = false; }
     }
-    const [m0, m1, m2, m3] = masks, heat = this.heat, FP = HEAT_F * HEAT_P;
+    const [m0, m1, m2, m3] = masks, heat = this.heat, FP = HEAT_F * HEAT_P, cells = this.cells, chroma = this.chroma;
     let energy = 0;
     for (let k = 0; k <= N / 2; k++) {
       const k2 = (N - k) & M;
@@ -217,11 +237,29 @@ export class Sep {
       const at = (m) => m[i0] * (1 - u) + m[i1] * u;
       const g = coh * ((1 - q) * at(m0) + q * at(m1)) + (1 - coh) * ((1 - q) * at(m2) + q * at(m3));
       const gk = gs[k] = gs[k] * 0.4 + g * 0.6;
+      const cb = this.cellBand[k];
+      if (cb >= 0 && tot > 1e-18) {
+        const i = cb * CELL_P + Math.min(CELL_P - 1, Math.floor((p + 1) / 2 * CELL_P)), CL = CELL_B * CELL_P;
+        cells[i] += coh * (1 - q) * tot; cells[CL + i] += (1 - coh) * (1 - q) * tot; cells[2 * CL + i] += q * tot;
+      }
+      if (k >= this.kc0 && k <= this.kc1) {
+        // Croma de lo que sale: la nota, por la frecuencia instantánea (lo que gira la fase de un tramo a otro).
+        const ph = Math.atan2(li + ri, lr + rr);
+        let dp = ph - this.prevPh[k] - Math.PI * 2 * k * H / N;
+        this.prevPh[k] = ph;
+        dp -= 2 * Math.PI * Math.round(dp / (2 * Math.PI));
+        const f = (k + dp * N / (2 * Math.PI * H)) * this.sr / N, e = gk * gk * tot;
+        if (f > 45 && e > 1e-14) {
+          const m = 12 * Math.log2(f / 440) + 69, n = Math.round(m), w = 1 - Math.min(1, Math.abs(m - n) * 2); // lejos de una nota, cuenta menos
+          chroma[((n % 12) + 12) % 12] += e * w;
+        }
+      }
       // La misma ganancia real en k y en N-k: L y R siguen siendo reales al volver.
       re[k] *= gk; im[k] *= gk;
       if (k > 0 && k < N / 2) { re[k2] *= gk; im[k2] *= gk; }
     }
     if (energy > 1e-6) this.heatFrames++; // con sonido (lo de antes de esto también suma, pero casi nada)
+    this.tickHops++;
     this.fft(re, im, true);
     const s = 0.5 / N; // Hann con salto N/4 suma 2
     for (let i = 0; i < N; i++) { this.oL[i] += re[i] * win[i] * s; this.oR[i] += im[i] * win[i] * s; }

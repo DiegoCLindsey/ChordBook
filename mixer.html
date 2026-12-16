@@ -55,12 +55,19 @@
           <button type="button" data-f="aislar" aria-pressed="true" title="Lo que no está elegido no suena">Aislar</button>
           <button type="button" data-f="realzar" aria-pressed="false" title="Lo que no está elegido suena más bajo">Realzar</button>
         </div>
+        <button type="button" id="mx-auto" disabled>Proponer zonas</button>
+        <button type="button" id="mx-ch-btn" aria-pressed="false" title="Los acordes de lo que suena (de lo elegido), mientras suena">Acordes</button>
         <button type="button" id="mx-reheat" title="Borrar el mapa de calor y rehacerlo escuchando" disabled>Rehacer mapa</button>
         <button type="button" id="mx-merge" title="Elige dos zonas o más para juntarlas en una" disabled>Juntar</button>
         <button type="button" id="mx-inv" aria-pressed="false" title="Oír todo menos las zonas elegidas">Invertir selección</button>
         <button type="button" id="mx-all" title="Ninguna zona elegida: suena la canción entera">Oír todo</button>
       </div>
     </div>
+    <section class="mx-ch" id="mx-ch" aria-label="Acordes" hidden>
+      <div class="mx-ch-h"><b id="mx-ch-of"></b><span id="mx-ch-key"></span><span id="mx-ch-secs"></span><button type="button" id="mx-ch-copy" disabled>Copiar</button></div>
+      <div class="mx-ch-now" id="mx-ch-now" hidden><span id="mx-ch-cur"></span><span id="mx-ch-next"></span></div>
+      <div class="mx-ch-list" id="mx-ch-list"></div>
+    </section>
   </main>
   <div class="mx-gain" id="mx-gain" role="dialog" aria-label="Volumen y capa de la zona" hidden>
     <div class="mx-gain-h"><span id="mx-gain-name"></span><output id="mx-gain-v">0 dB</output></div>

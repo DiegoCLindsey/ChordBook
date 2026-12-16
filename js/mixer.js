@@ -39,6 +39,15 @@ const HEAT_OLD = { 1: [40, 32], 2: [64, 48], 3: [128, 96] };
 export const MIX_V = 5;
 export const FMIN = 30, FMAX = 16000, MAXCUTS = 6, MAXZONES = 24, MAXRECTS = 16, NAMELEN = 40;
 export const GMIN = -18, GMAX = 12; // volumen de cada zona, en dB
+/**
+ * Lo que manda el motor cada poco (un «tramo», unos 85 ms) para buscar grupos que suenan a la vez:
+ * la energía de cada celda, en las tres partes (directo sostenido, ambiente sostenido, golpes) por
+ * las 16 columnas de la cuadrícula y 9 octavas (de Do en Do; la primera y la última, hasta los bordes).
+ */
+export const CELL_P = 16, CELL_B = 9, CELL_L = 3, CELLS = CELL_L * CELL_B * CELL_P;
+export const CELL_F = [FMIN, ...Array.from({ length: CELL_B - 1 }, (_, i) => 440 * 2 ** (-45 / 12) * 2 ** (i + 1)), FMAX];
+/** Tramos de motor por cada mensaje (de 512 muestras). */
+export const TICK_HOPS = 8;
 export const FSEP = 2 ** (1 / 3); // la rejilla de antes (fc, pc), que se sigue leyendo: dos cortes de frecuencia, a 1/3 de octava como poco
 export const PSEP = 0.12; // y dos de posición, a esto
 export const FLIM = [40, 14000], PLIM = 0.92;

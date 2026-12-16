@@ -12,8 +12,11 @@ import {
   newMix, mixFrom, savedOf, engineParams, hz, addZone, addRect, setRect, removeRect, removeZone, renameZone, toggleZone, invert, clearSel,
   setGain, mergeZones, chosen, GMIN, GMAX, gridF, LINES_F, GRID_P, STEP_P, nearF, cellF, cellsRect, wrapRect, snapP,
   presetRects, presetName, DIRS,
-  mergeHeat, heatValues, heatLayer, setLayer, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
+  mergeHeat, heatValues, heatLayer, setLayer, TICK_HOPS, HEAT_F, HEAT_P, FMIN, FMAX, MIX_V, mixerSupport,
 } from './mixer.js';
+import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
+import { Chromagram, clock } from './harmony.js';
+import { chordText, noteName, spellingFor } from './music.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -35,6 +38,7 @@ let ac = null, node = null, stream = null, source = null, inL, inR, outL, outR;
 
 /** Lo elegido cambió: al motor y a los botones. */
 function push() {
+  chordsDirty = true; // puede ser otra selección: otros acordes
   const params = engineParams(mix, soft);
   node?.port.postMessage(params);
   renderZones();
@@ -83,6 +87,129 @@ function sameVersion(v) {
   appOld = n < MIX_V;
   return false;
 }
+
+// ---------- Tramos: zonas automáticas ----------
+// Lo que manda el motor cada tramo (celdas y croma), por canción, mientras se escucha. Con las
+// celdas, «Proponer zonas» busca los grupos que suenan a la vez (groups.js); con el croma, los
+// acordes de lo elegido (más abajo).
+const ticks = new Map(); // id de la canción → tramos (celdas) escuchados en esta ventana
+const MAX_TICKS = 9000; // unos 13 minutos
+function onTick(t) {
+  if (!songId || !stream || !(t.cells.some((v) => v > 1e-9))) return;
+  let list = ticks.get(songId);
+  if (!list) ticks.set(songId, (list = []));
+  list.push(t.cells);
+  if (list.length > MAX_TICKS) list.splice(0, list.length - MAX_TICKS);
+  autoState();
+  chordTick(t);
+}
+let autoBusy = false;
+function autoState() {
+  const b = $('#mx-auto'), n = ticks.get(songId)?.length || 0;
+  b.disabled = autoBusy || n < MIN_TICKS;
+  b.textContent = autoBusy ? 'Buscando…' : 'Proponer zonas';
+  b.title = n < MIN_TICKS ? `Escucha la canción un poco más (al menos ${Math.round(MIN_TICKS * 512 * 8 / 48000)} s) para buscar los grupos que suenan a la vez` : 'Buscar los grupos que suenan a la vez y hacer una zona con cada uno (las de antes propuestas, sin renombrar, se cambian)';
+}
+$('#mx-auto').addEventListener('click', async () => {
+  const id = songId, list = ticks.get(id);
+  if (autoBusy || !list) return;
+  autoBusy = true; autoState();
+  let groups = null;
+  try { groups = await proposeGroups(list, { step: (i) => (i % 8 ? null : new Promise((r) => setTimeout(r))) }); } finally { autoBusy = false; autoState(); }
+  if (!groups?.length || id !== songId) return;
+  // Las propuestas de antes (sin renombrar) se cambian por las nuevas; las nuevas, sin elegir: a probarlas.
+  for (let k = mix.zones.length - 1; k >= 0; k--) if (isGroupName(mix.zones[k].name)) mix = removeZone(mix, k);
+  addTo = gainK = hoverZone = -1;
+  for (const g of groups) {
+    const n = mix.zones.length;
+    mix = addZone(mix, g.rects[0], g.name);
+    if (mix.zones.length === n) break;
+    for (const rc of g.rects.slice(1)) mix = addRect(mix, n, rc);
+    mix = setLayer(mix, n, g.layer);
+    mix = toggleZone(mix, n);
+  }
+  changed(true);
+});
+
+// ---------- Acordes de lo elegido ----------
+// La app dice por dónde va la canción (pos); cada tramo, el croma de lo que sale se apunta en ese
+// segundo de la canción, aparte para cada selección (lo que se oye) y sumando las escuchas. De ahí,
+// los acordes y la tonalidad (harmony.js).
+let posState = null; // { id, pos, playing, at } de la app
+const songPos = () => (posState && posState.id === songId ? posState.pos + (posState.playing ? (Date.now() - posState.at) / 1000 : 0) : null);
+// Lo que va por detrás el croma: el motor (2048 + 6 × 512 muestras), medio tramo y la captura (a ojo).
+const lagSecs = () => (2048 + 6 * 512 + (TICK_HOPS * 512) / 2) / (ac?.sampleRate || 48000) + 0.05;
+const grams = new Map(); // canción y selección → Chromagram
+const selSig = () => { const e = engineParams(mix, soft); return e.zones.length ? JSON.stringify([e.zones.map((z) => [z.rects, z.layer]), e.inv, e.floor]) : 'todo'; };
+function gram(make = false) {
+  const key = `${songId}|${selSig()}`;
+  if (!grams.has(key) && make) grams.set(key, new Chromagram());
+  return grams.get(key) || null;
+}
+let chordsDirty = true, chordsAt = 0, chordsShown = null, chordsOpen = false;
+try { chordsOpen = localStorage.getItem('chordbook.mixer.chords') === '1'; } catch { /* cerrado */ }
+function chordTick(t) {
+  const at = songPos();
+  if (at === null || !posState.playing) return;
+  gram(true).add(at - lagSecs(), t.chroma);
+  chordsDirty = true;
+}
+function chordSong() { chordsDirty = true; chordsShown = null; drawChords(true); }
+function chordName(c, key) {
+  return chordText({ root: c.root, suffix: c.suffix, bass: null }, { offset: 0, notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(key?.pc ?? 0, !!key?.minor) });
+}
+/** Rehace la lista (como mucho una vez por segundo) y marca el que suena. */
+function drawChords(force = false) {
+  const box = $('#mx-ch');
+  box.hidden = !chordsOpen;
+  $('#mx-ch-btn').setAttribute('aria-pressed', String(chordsOpen));
+  if (!chordsOpen) return;
+  const now = Date.now();
+  if (force || (chordsDirty && now - chordsAt > 1000)) {
+    chordsAt = now; chordsDirty = false;
+    const g = gram();
+    chordsShown = g ? { ...g.detect(), secs: g.secs() } : null;
+    const any = chosen(mix).length > 0;
+    $('#mx-ch-of').textContent = any ? 'Acordes de lo elegido' : 'Acordes de toda la canción';
+    const res = chordsShown, key = res?.key;
+    $('#mx-ch-key').textContent = key ? `Tonalidad: ${noteName(key.pc, { notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(key.pc, key.minor) })} ${key.minor ? 'menor' : 'mayor'}` : '';
+    $('#mx-ch-secs').textContent = res?.secs ? `escuchado ${clock(res.secs)}` : '';
+    $('#mx-ch-copy').disabled = !res?.segs.length;
+    $('#mx-ch-list').innerHTML = res?.segs.length
+      ? res.segs.map((c, i) => `<button type="button" class="mx-ch-c" data-i="${i}" data-t="${c.t0}" title="Ir a ${clock(c.t0)}"><small>${clock(c.t0)}</small>${esc(chordName(c, key))}</button>`).join('')
+      : `<p class="mx-ch-empty">${stream ? 'Dale al play: los acordes salen mientras suena (de lo que tengas elegido; cada selección tiene los suyos).' : 'Pulsa «Empezar» y dale al play: los acordes salen mientras suena.'}</p>`;
+    $('#mx-ch-now').hidden = !res?.segs.length;
+  }
+  // El que suena ahora y el siguiente
+  const t = songPos(), segs = chordsShown?.segs || [];
+  if (t === null || !segs.length) return;
+  let i = segs.findIndex((c) => t >= c.t0 && t < c.t1);
+  // Escuchando por primera vez, lo último sacado va un poco por detrás: sigue siendo ese.
+  if (i < 0 && t >= segs.at(-1).t0 && t - segs.at(-1).t1 < 2.5) i = segs.length - 1;
+  const nxt = segs.find((c) => c.t0 > t);
+  $('#mx-ch-cur').textContent = i >= 0 ? chordName(segs[i], chordsShown.key) : '–';
+  $('#mx-ch-next').textContent = nxt ? `→ ${chordName(nxt, chordsShown.key)}` : '';
+  const list = $('#mx-ch-list'), was = list.querySelector('.on'), el = i >= 0 ? list.querySelector(`[data-i="${i}"]`) : null;
+  if (was !== el) {
+    was?.classList.remove('on');
+    if (el) { el.classList.add('on'); el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
+}
+setInterval(() => drawChords(), 250);
+$('#mx-ch-btn').addEventListener('click', () => {
+  chordsOpen = !chordsOpen;
+  try { localStorage.setItem('chordbook.mixer.chords', chordsOpen ? '1' : '0'); } catch { /* da igual */ }
+  drawChords(true);
+});
+$('#mx-ch-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-t]');
+  if (b && songId) say({ type: 'seek', id: songId, pos: Number(b.dataset.t) });
+});
+$('#mx-ch-copy').addEventListener('click', async () => {
+  const segs = chordsShown?.segs || [];
+  const text = segs.map((c) => `${clock(c.t0)} ${chordName(c, chordsShown.key)}`).join('\n');
+  try { await navigator.clipboard.writeText(text); $('#mx-ch-copy').textContent = 'Copiado'; setTimeout(() => { $('#mx-ch-copy').textContent = 'Copiar'; }, 1500); } catch { /* sin permiso */ }
+});
 
 // ---------- Mapa de calor ----------
 // El motor suma lo que oye y lo manda dos veces por segundo (live); se junta con lo guardado de la
@@ -166,6 +293,8 @@ function useSong(m) {
     addTo = hoverZone = gainK = -1;
     push();
     heatChanged();
+    autoState();
+    chordSong();
   } else if (incoming !== lastSaved) {
     // Cambiada fuera (otro dispositivo, o la app no la pudo guardar): se coge; lo marcado sigue si encaja.
     const next = mixFrom(m.mix);
@@ -189,7 +318,10 @@ async function engine() {
   node.connect(sOut);
   node.connect(ac.destination);
   node.port.postMessage(engineParams(mix, soft));
-  node.port.onmessage = (e) => { if (e.data?.heat) { live = e.data; heatChanged(); } };
+  node.port.onmessage = (e) => {
+    if (e.data?.heat) { live = e.data; heatChanged(); }
+    else if (e.data?.tick) onTick(e.data.tick);
+  };
 }
 
 /** Conecta un flujo de audio estéreo al motor (la captura, o uno de prueba). */
@@ -397,6 +529,7 @@ if (chan) {
   chan.onmessage = (e) => {
     const m = e.data || {};
     if (m.type === 'song') { if (sameVersion(m.v) || appOld) useSong(m); }
+    else if (m.type === 'pos') { posState = m; }
     else if (m.type === 'hi') say({ type: 'hello', v: MIX_V });
     else if (m.type === 'ask') say({ type: 'on', on: !!stream });
   };
@@ -817,4 +950,4 @@ document.querySelectorAll('[data-map]').forEach((b) => b.addEventListener('click
 setMap(mapView);
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, setView, setMap, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, setView, setMap, get chords() { return chordsShown; }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
