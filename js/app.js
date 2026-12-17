@@ -584,7 +584,11 @@ function batchList() {
 function mixerList() {
   if (!mixer.chan || !mixer.song) return;
   const l = batchList();
-  const items = l.songs.map((x) => ({ id: x.id, title: x.title || '', audio: audioOf(x) || '' }));
+  // Lo que dura cada una (lo oído en el reproductor, lo guardado o lo calculado por la letra): para estimar tiempos
+  const items = l.songs.map((x) => {
+    const audio = audioOf(x) || '', heard = durs.get(audio), d = heard ? { sec: heard / 1000, est: false } : songDuration(x);
+    return { id: x.id, title: x.title || '', audio, dur: Math.round(d.sec) || 0, ...(d.est ? { durEst: true } : {}) };
+  });
   const key = JSON.stringify([l.name, items]);
   if (key === mixer.list) return;
   mixer.list = key;

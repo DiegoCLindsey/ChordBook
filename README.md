@@ -299,7 +299,12 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     primero separa las que falten (ChordBook las pone una a una, enteras: ver «Separar toda la
     lista» más abajo) y luego, una a una con sus capas, saca acordes, bajo y letra y monta su
     hoja. Una tabla dice de cada canción qué tiene (capas, acordes, bajo, letra y la hoja: por
-    repasar, repasada o guardada) y qué se está haciendo; **Repasar** la pone en el reproductor
+    repasar, repasada o guardada), qué se está haciendo y **cuánto le queda**: a cada paso, a cada
+    canción (y a qué hora estará) y a la lista entera, con la hora a la que acabaría (para saber
+    a qué hora volver). Lo calcula con lo que dura cada canción (lo oído en el reproductor, lo
+    guardado o, si no, lo que calcula ChordBook por la letra) y con lo que tarda cada paso por
+    minuto de canción **en este ordenador**: lo mide al hacerlo y se afina solo (hasta medirlo,
+    lo dice: «aproximado»); mientras trabaja, se corrige con lo que lleva; **Repasar** la pone en el reproductor
     de ChordBook (sin sonar) y abre sus pasos, y en ellos sale **Siguiente de la lista por
     repasar**, para ir una tras otra. **Frecuencias** (avanzado) es lo de antes:
     el mapa del sonido, con un selector de **capa** (todo o una sola: voz, bajo, batería…) si la

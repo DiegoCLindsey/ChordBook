@@ -23,6 +23,7 @@ import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
 import { splitLines, lyricsText, parseLyrics, buildSong } from './lyrics-ai.js';
 import { scoreOf, beatsOf, keyOfChords, fromSheet } from './score.js';
+import { plan as etaPlan, learn, measured, rateOf, span, endsAt, DUR0 } from './eta.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -412,6 +413,22 @@ async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true)
   for (let j = 0; j < L.length; j++) x[j] = 0.5 * (L[j] + R[j]);
   return { x, sr: tape.sr, from: 'de lo grabado' };
 }
+// --- Lo que tarda cada paso en este ordenador (por segundo de canción) y lo que dura cada canción ---
+const SPEED_K = 'chordbook.mixer.speed', DURS_K = 'chordbook.mixer.durs';
+let speed = {}, songDurs = {};
+try { speed = JSON.parse(localStorage.getItem(SPEED_K) || '{}') || {}; } catch { /* nada medido */ }
+try { songDurs = JSON.parse(localStorage.getItem(DURS_K) || '{}') || {}; } catch { /* nada */ }
+/** Lo que ha tardado un paso (s) con una canción de songSecs segundos. */
+function tookSecs(kind, secs, songSecs) {
+  speed = learn(speed, kind, secs, songSecs);
+  try { localStorage.setItem(SPEED_K, JSON.stringify(speed)); } catch { /* da igual */ }
+}
+function noteDur(key, secs) {
+  if (!key || !(secs >= 5) || Math.abs((songDurs[key] || 0) - secs) < 1) return;
+  songDurs[key] = Math.round(secs);
+  try { localStorage.setItem(DURS_K, JSON.stringify(songDurs)); } catch { /* da igual */ }
+}
+const stDur = (st) => stemsSpan(st).end;
 /** La línea de bajo: de la pista de bajo, nota a nota (sin modelo: YIN, en esta ventana). */
 /** La línea de bajo de una canción: la de ahora o (en la lista) otra con sus capas (st). */
 async function bassRun(key = stemKey, st = null) {
@@ -419,10 +436,14 @@ async function bassRun(key = stemKey, st = null) {
   aiJob = { key, worker: null };
   stopSynth();
   try {
+    const t0 = performance.now();
     const { x, sr } = await aiAudio([STEMS.findIndex((x1) => x1.id === 'bass')], undefined, st || stemsOf());
+    const secs = x.length / sr;
+    noteDur(key, secs);
     aiMsg = 'Escuchando el bajo…'; drawChords(true);
     const r = await bassLine(x, sr, { onProgress: (i, n) => { aiMsg = `Escuchando el bajo… ${Math.round((i / Math.max(1, n)) * 100)} %`; drawChords(true); } });
     const ev = r.notes.map((nt) => [nt.t, nt.d, mod12(nt.midi), '', null, nt.midi]);
+    tookSecs('bass', (performance.now() - t0) / 1000, secs);
     await aiSave(key, { ev, tuning: r.tuning, at: Date.now() }, true);
     edited.delete(`bajo|${key}`);
     aiMsg = `${ev.length} notas${Math.abs(r.tuning) >= 0.05 ? ` (afinación corregida ${r.tuning > 0 ? '+' : ''}${Math.round(r.tuning * 100)} cents)` : ''}.`;
@@ -445,7 +466,10 @@ async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = nu
       await downloadModel((got) => { aiMsg = `Descargando el modelo de acordes… ${mb(got)} de ${mb(total)}`; drawChords(true); }, undefined, CHORD_FILES);
       aiReady = true;
     }
+    const t0 = performance.now();
     const { x, sr, from } = await aiAudio(HARM, undefined, st || stemsOf());
+    const secs = x.length / sr;
+    noteDur(key, secs);
     const r = await new Promise((res, rej) => {
       const w = aiJob.worker = new Worker(new URL('./chords-worker.js', import.meta.url), { type: 'module' });
       w.onmessage = (e) => {
@@ -458,6 +482,7 @@ async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = nu
     const r2 = (v) => Math.round(v * 100) / 100;
     const ev = r.chords.map((c) => [c, chordOf(c.label)]).filter(([, ch]) => ch)
       .map(([c, ch]) => (ch.bass === null ? [r2(c.t), r2(c.d), ch.root, ch.suffix] : [r2(c.t), r2(c.d), ch.root, ch.suffix, ch.bass]));
+    tookSecs('chords', (performance.now() - t0) / 1000, secs);
     await aiSave(key, { ev, from, tuning: r.tuning, at: Date.now() });
     edited.delete(`ia|${key}`);
     aiMsg = `${ev.length} acordes${Math.abs(r.tuning) >= 0.05 ? ` (afinación corregida ${r.tuning > 0 ? '+' : ''}${Math.round((r.tuning * 100) / 3)} cents)` : ''}.`;
@@ -588,7 +613,11 @@ async function lyRun(key = stemKey, st = null) {
     }
     lyProg = null;
     const src = st || stemsOf();
+    const t0 = performance.now();
     const { x, sr, from } = await aiAudio(src ? VOX : HARM, lyNote, src);
+    const secs = x.length / sr;
+    noteDur(key, secs);
+    if (lyJob) lyJob.secs = secs;
     const lang = lyLang;
     const r = await new Promise((res, rej) => {
       const w = lyJob.worker = new Worker(new URL('./lyrics-worker.js', import.meta.url), { type: 'module' });
@@ -609,6 +638,7 @@ async function lyRun(key = stemKey, st = null) {
       w.onerror = (e) => rej(new Error(e.message || 'error en el worker'));
       w.postMessage({ cmd: 'lyrics', x, sr, lang }, [x.buffer]);
     });
+    tookSecs('lyrics', (performance.now() - t0) / 1000, secs);
     const lines = splitLines(r.segs);
     await lySave(key, { lines, lang: r.lang, from, at: Date.now() });
     lyMsg = lines.length ? `${lines.length} frases${r.lang ? ` (${r.lang})` : ''}.` : 'No se ha oído letra.';
@@ -736,7 +766,7 @@ function stemSong(m) {
   player?.load(null);
   if (stemKey && !stems.has(stemKey)) {
     const k = stemKey;
-    loadStems(k).then((st) => { stems.set(k, st); if (k === stemKey) { player?.load(st); drawStems(); } }).catch(() => stems.set(k, null)).finally(() => loadedOne(k, 'stems'));
+    loadStems(k).then((st) => { stems.set(k, st); noteDur(k, stDur(st)); if (k === stemKey) { player?.load(st); drawStems(); } }).catch(() => stems.set(k, null)).finally(() => loadedOne(k, 'stems'));
   } else { player?.load(stemsOf()); loadedOne(stemKey, 'stems'); }
   drawStems();
 }
@@ -964,7 +994,8 @@ async function separate(key = stemKey, then = null) {
     return { t0: p0 / tape.sr, sr: tape.sr, L, R };
   });
   const worker = new Worker(new URL('./stems-worker.js', import.meta.url), { type: 'module' });
-  sepJob = { worker, key, done: 0, total: 0, times: [] };
+  sepJob = { worker, key, done: 0, total: 0, times: [], t0: performance.now(), secs: segs.reduce((a, x) => a + x.L.length / x.sr, 0) };
+  const sepSecs = sepJob.secs, sepT0 = sepJob.t0;
   stMsg = 'Cargando el modelo…';
   drawStems();
   // En orden: lo de guardar un tramo tarda, y «terminado» no puede adelantarse
@@ -991,7 +1022,11 @@ async function separate(key = stemKey, then = null) {
       worker.terminate();
       sepJob = null;
       stMsg = m.type === 'done' ? 'Separado. Marca «Sonar con las capas» para oírlas y elegir cuáles.' : `No se ha podido separar: ${m.text}`;
-      if (m.type === 'done') have.add(key);
+      if (m.type === 'done') {
+        have.add(key);
+        tookSecs('sep', (performance.now() - sepT0) / 1000, sepSecs);
+        noteDur(key, stDur(stems.get(key)));
+      }
       then?.(m.type === 'done');
     }
     drawStems();
@@ -2287,7 +2322,7 @@ function drawSteps(force = false) {
 const MASS_K = 'chordbook.mixer.mass';
 let massOpt = { sep: true, ch: true, ly: true, redo: false, quiet: true };
 try { massOpt = { ...massOpt, ...JSON.parse(localStorage.getItem(MASS_K) || '{}') }; } catch { /* lo de entrada */ }
-const mass = { on: false, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0, lock: null };
+const mass = { on: false, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0, lock: null, step: null, past: new Set(), at: 0 };
 const massKeys = () => list.items.filter((x) => x.audio && !x.audio.startsWith('song:'));
 const MASS_OPTS = [['#mx-mass-sep', 'sep'], ['#mx-mass-ch', 'ch'], ['#mx-mass-ly', 'ly'], ['#mx-mass-redo', 'redo'], ['#mx-mass-quiet', 'quiet']];
 /** Lee lo guardado de cada canción de la lista (lo que ya tiene), sin esperar. */
@@ -2310,7 +2345,7 @@ function massSave() {
 const waitFor = async (ok) => { while (!ok()) await new Promise((r) => setTimeout(r, 1000)); };
 async function massRun() {
   if (mass.on) return;
-  Object.assign(mass, { on: true, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0 });
+  Object.assign(mass, { on: true, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0, step: null, past: new Set(), at: Date.now() });
   try { mass.lock = await navigator.wakeLock?.request('screen'); } catch { mass.lock = null; }
   speakers();
   const note = (t) => { mass.msg = t; drawMass(true); };
@@ -2339,18 +2374,23 @@ async function massRun() {
       const wantC = massOpt.ch && (massOpt.redo || !aiChords.get(key));
       const wantB = massOpt.ch && (massOpt.redo || !bassLines.get(key));
       const wantL = massOpt.ly && (massOpt.redo || !lyrics.get(key));
-      if (!wantC && !wantB && !wantL) { build(key); continue; }
+      if (!wantC && !wantB && !wantL) { build(key); mass.past.add(it.id); continue; }
       note(`${name}: leyendo sus capas…`);
       const st = key === stemKey && stemsOf() ? stemsOf() : await loadStems(key).catch(() => null);
-      if (!st) { mass.fail++; continue; }
+      if (!st) { mass.fail++; mass.past.add(it.id); continue; }
+      noteDur(key, stDur(st));
       // Si la canción de ahora está sacando algo, se espera a que acabe
       await waitFor(() => mass.stop || (!aiJob && !lyJob && !allJob));
       if (mass.stop) return;
-      if (wantC) { note(`${name}: acordes…`); await aiRun('chords', key, st); }
+      // Cada paso, con lo que lleva (para estimar lo que queda)
+      const step = async (kind, txt, run) => { mass.step = { id: it.id, kind, t0: performance.now() }; note(`${name}: ${txt}`); await run(); (mass.did ||= new Set()).add(kind); };
+      mass.did = new Set();
+      if (wantC) await step('chords', 'acordes…', () => aiRun('chords', key, st));
       if (mass.stop) return;
-      if (wantB) { note(`${name}: línea de bajo…`); await bassRun(key, st); }
+      if (wantB) await step('bass', 'línea de bajo…', () => bassRun(key, st));
       if (mass.stop) return;
-      if (wantL) { note(`${name}: letra (lo que más tarda)…`); await lyRun(key, st); }
+      if (wantL) await step('lyrics', 'letra (lo que más tarda)…', () => lyRun(key, st));
+      mass.step = null; mass.past.add(it.id);
       if (mass.stop) return;
       const ok = (!massOpt.ch || !!aiChords.get(key)) && (!massOpt.ly || !!lyrics.get(key));
       build(key);
@@ -2362,7 +2402,7 @@ async function massRun() {
     note(`La lista se ha parado: ${e?.message || e}`);
   } finally {
     if (mass.stop) mass.msg = 'Parada: lo ya sacado se queda.';
-    mass.on = false; mass.cur = null; mass.phase = '';
+    mass.on = false; mass.cur = null; mass.phase = ''; mass.step = null;
     mass.lock?.release().catch(() => {}); mass.lock = null;
     speakers();
     drawMass(true);
@@ -2385,16 +2425,67 @@ for (const [id, k] of MASS_OPTS) {
 }
 $('#mx-mass-up').addEventListener('change', (e) => { $('#mx-st-up').checked = e.target.checked; $('#mx-st-up').dispatchEvent(new Event('change')); });
 /** El estado de una canción de la lista, por pasos. */
+// Lo que queda, por paso, por canción y la lista (con lo medido en este ordenador)
+const STEP_NAME = { sep: 'separar', chords: 'acordes', bass: 'el bajo', lyrics: 'la letra' };
+let massEta = null;
+function massPlan() {
+  const on = mass.on, items = massKeys();
+  const durOf = (it) => songDurs[it.audio] || (stems.get(it.audio) ? stDur(stems.get(it.audio)) : 0) || it.dur || 0;
+  let guessed = 0;
+  const rows = items.map((it) => {
+    const key = it.audio, past = on && mass.past.has(it.id), cur = on && mass.step?.id === it.id;
+    const skip = batch.on && batch.skip?.has(key);
+    const sep = !past && massOpt.sep && !have.has(key) && !skip && (!on || mass.phase === 'sep');
+    const stemsWill = have.has(key) || sep || (batch.on && [batch.cur, batch.sep, ...batch.wait].some((x) => x?.audio === key));
+    const want = (k, got) => !past && stemsWill && (cur ? !mass.did?.has(k) && (massOpt.redo || !got || mass.step.kind === k) : massOpt.redo || !got);
+    const dur = durOf(it);
+    if (!dur || it.durEst && !songDurs[key]) guessed++;
+    return { id: it.id, dur: dur || DUR0, steps: { sep, chords: massOpt.ch && want('chords', aiChords.get(key)), bass: massOpt.ch && want('bass', bassLines.get(key)), lyrics: massOpt.ly && want('lyrics', lyrics.get(key)) } };
+  });
+  const byKey = new Map(items.map((it, i) => [it.audio, rows[i]]));
+  const now = {}, el = (t0) => (performance.now() - t0) / 1000;
+  if (batch.cur && byKey.has(batch.cur.audio)) {
+    const r = byKey.get(batch.cur.audio);
+    now.cap = { id: r.id, left: Math.max(0, r.dur - (tapes.get(batch.cur.audio)?.secs() || 0)) };
+  }
+  if (sepJob && batch.sep?.audio === sepJob.key && byKey.has(sepJob.key)) {
+    const e = el(sepJob.t0), j = sepJob;
+    now.run = { id: byKey.get(j.key).id, left: j.done > 0 ? (e * (j.total - j.done)) / j.done : Math.max(rateOf(speed, 'sep') * j.secs - e, 10) };
+  }
+  now.wait = batch.wait.filter((x) => byKey.has(x.audio)).map((x) => byKey.get(x.audio).id);
+  if (on && mass.step) {
+    const r = rows.find((x) => x.id === mass.step.id), e = el(mass.step.t0);
+    const est = rateOf(speed, mass.step.kind) * (r?.dur || DUR0), l = mass.step.kind === 'lyrics' && lyJob?.last;
+    const frac = l && l.total ? l.done / l.total : 0;
+    // Con lo que lleva de letra se afina, poco a poco (al principio, el primer trozo engaña)
+    const byModel = Math.max(est - e, est * 0.05), byProg = frac > 0 ? (e * (1 - frac)) / frac : byModel;
+    now.step = { id: mass.step.id, kind: mass.step.kind, left: frac * byProg + (1 - frac) * byModel };
+  }
+  const p = etaPlan(rows, speed, now);
+  const used = new Set();
+  for (const o of p.items.values()) for (const [k, v] of Object.entries(o.steps)) if (v > 0) used.add(k);
+  return { ...p, now, guessed, unmeasured: [...used].filter((k) => !measured(speed, k)) };
+}
+const dshort = (s) => (s < 60 ? '<1 min' : span(s));
+const hm = (s) => new Date(Date.now() + s * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 function massRow(it) {
   const key = it.audio, c = aiChords.get(key), b = bassLines.get(key), l = lyrics.get(key), d = drafts.get(key);
   const sepNow = batch.sep?.audio === key || sepJob?.key === key;
   const running = mass.cur?.audio === key || batch.cur?.audio === key || sepNow;
-  const y = (v, txt) => (v ? `<span class="ok">✓</span>${txt ? ` <small>${esc(txt)}</small>` : ''}` : '<span class="no">—</span>');
+  const o = massEta?.items.get(it.id), st = o?.steps || {};
+  const nowK = mass.on && mass.step?.id === it.id ? mass.step.kind : null;
+  // Lo que le queda a cada paso: «~3 min» (o, el de ahora, «… quedan 2 min»)
+  const y = (v, txt, k) => (k && st[k] > 0
+    ? (k === nowK ? `<span class="go">${v ? '✓ · ' : ''}ahora: ${dshort(st[k])}</span>` : `<span class="est">${v ? '✓ · rehacer ' : ''}${st[k] < 60 ? '' : '~'}${dshort(st[k])}</span>`)
+    : v ? `<span class="ok">✓</span>${txt ? ` <small>${esc(txt)}</small>` : ''}` : '<span class="no">—</span>');
   let sheet = '<span class="no">—</span>';
   if (d) sheet = d.savedAt ? '<span class="ok">Guardada</span>' : d.reviewed ? '<span class="ok">Repasada</span>' : '<span class="go">Por repasar</span>';
   else if (l && !l.lines.length) sheet = '<span class="no">Sin letra</span>';
-  const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? '<span class="go">sonando…</span>' : sepNow ? '<span class="go">separando…</span>' : y(false);
-  const cells = [layers, y(c, c ? String(c.ev.length) : ''), y(b, b ? String(b.ev.length) : ''), y(l, l ? `${l.lines.length} fr.` : ''), sheet];
+  const sepLeft = st.sep > 0 ? ` <small>${dshort(st.sep)}</small>` : '';
+  const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? `<span class="go">sonando…</span>${sepLeft}` : sepNow ? `<span class="go">separando…</span>${sepLeft}` : batch.wait.some((x) => x.audio === key) ? `<span class="go">en cola</span>${sepLeft}` : y(false, '', 'sep');
+  const cells = [layers, y(c, c ? String(c.ev.length) : '', 'chords'), y(b, b ? String(b.ev.length) : '', 'bass'), y(l, l ? `${l.lines.length} fr.` : '', 'lyrics'), sheet];
+  const tip = o && o.total > 0 ? Object.entries(st).filter(([, v]) => v > 0).map(([k, v]) => `${STEP_NAME[k]}: ${dshort(v)}`).join(' · ') : '';
+  cells.push(o && o.total > 0 ? `<span title="${esc(tip)}">${dshort(o.total)}</span> <small>· a las ${hm(o.end)}</small>` : '');
   const here = it.id === songId;
   const btn = d || c || l ? `<button type="button" data-open="${esc(it.id)}"${here ? ' disabled' : ''}>${here ? 'Abierta' : d ? 'Repasar' : 'Abrir'}</button>` : '';
   return `<tr class="${running ? 'run' : ''}${here ? ' cur' : ''}"><td>${esc(it.title || 'sin título')}</td>${cells.map((x) => `<td>${x}</td>`).join('')}<td>${btn}</td></tr>`;
@@ -2405,7 +2496,7 @@ function drawMass(force = false) {
   const items = massKeys(), skipped = list.items.length - items.length;
   const name = list.name ? `«${list.name}»` : 'que suena';
   $('#mx-mass-intro').textContent = items.length
-    ? `La lista ${name}: ${items.length === 1 ? 'una canción' : `${items.length} canciones`}${skipped ? ` (${skipped} sin enlace de audio, fuera)` : ''}. Elige qué sacar y déjalo trabajando (separar tarda unas cinco veces lo que dura cada canción, y la letra, otro rato); luego repásalas una a una.`
+    ? `La lista ${name}: ${items.length === 1 ? 'una canción' : `${items.length} canciones`}${skipped ? ` (${skipped} sin enlace de audio, fuera)` : ''}. Elige qué sacar y déjalo trabajando; luego repásalas una a una. Abajo, lo que tardaría y a qué hora acabaría.`
     : 'Abre en ChordBook una canción de una lista (un bolo o un cancionero; suelta, vale toda la biblioteca): aquí salen todas sus canciones.';
   for (const [id, k] of MASS_OPTS) { $(id).checked = !!massOpt[k]; $(id).disabled = mass.on; }
   $('#mx-mass-up').checked = upOn; $('#mx-mass-up').disabled = mass.on;
@@ -2413,6 +2504,15 @@ function drawMass(force = false) {
   $('#mx-mass-run').disabled = !items.length || !(massOpt.sep || massOpt.ch || massOpt.ly);
   $('#mx-mass-stop').hidden = !mass.on;
   $('#mx-mass-msg').textContent = mass.on && mass.phase === 'sep' && batchTxt ? `${mass.msg} ${batchTxt}` : mass.msg;
+  massEta = items.length ? massPlan() : null;
+  const e = massEta;
+  let eta = '';
+  if (e && e.total > 0) {
+    eta = mass.on || batch.on ? `<b>Queda ${span(e.total)}: acabaría sobre ${endsAt(e.total)}.</b>` : `<b>Con lo marcado tardaría ${span(e.total)}: si empiezas ahora, acabaría sobre ${endsAt(e.total)}.</b>`;
+    if (e.unmeasured.length) eta += ` Aproximado: aún no se ha medido en este ordenador lo que tarda ${e.unmeasured.map((k) => STEP_NAME[k]).join(', ').replace(/, ([^,]*)$/, ' y $1')}; se afina solo, al hacerlo.`;
+    if (e.guessed) eta += ` ${e.guessed === 1 ? 'De una canción no se sabe lo que dura' : `De ${e.guessed} canciones no se sabe lo que duran`}: se cuenta${e.guessed === 1 ? '' : 'n'} ${Math.round(DUR0 / 60)} min (se sabe al sonar).`;
+  } else if (e && !mass.on) eta = 'Con lo marcado no queda nada por hacer.';
+  $('#mx-mass-eta').innerHTML = eta; // solo números y textos de aquí
   const html = items.map(massRow).join('');
   if (force || html !== massHTML) { $('#mx-mass-rows').innerHTML = html; massHTML = html; }
 }

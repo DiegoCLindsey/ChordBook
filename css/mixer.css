@@ -271,6 +271,10 @@ button:disabled { cursor: default; }
 .mx-mass-t tr.run { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .mx-mass-t .ok { color: var(--ok); font-weight: 600; }
 .mx-mass-t .no { color: var(--muted); }
+.mx-mass-t .est { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mx-mass-t small { color: var(--muted); }
+.mx-mass-eta { margin: 0; font-size: 14px; color: var(--ink); }
+.mx-mass-eta:empty { display: none; }
 .mx-mass-t .go { color: var(--accent); font-weight: 600; }
 .mx-mass-t button { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .mx-next { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
