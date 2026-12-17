@@ -962,6 +962,7 @@ function makeStems(host) {
     const span = st && stemsSpan(st);
     host.innerHTML = !st ? '<p class="small muted">Cargando las pistas…</p>'
       : `<p class="small muted">Pistas con IA${span.secs < span.end - 1 ? ` (separado ${clock(span.secs)} de ${clock(span.end)}: lo demás, en silencio)` : ` · ${clock(span.end)}`} · toca para quitar o poner; doble toque: solo esa</p>
+      <svg class="fx-defs" width="0" height="0" aria-hidden="true"><filter id="sp-poster" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncG type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncB type="discrete" tableValues="0.16 0.42 0.7 0.95"/></feComponentTransfer></filter></svg>
       <div class="sp-stems-row" role="group" aria-label="Pistas">${STEMS.map((x, i) => `<button type="button" class="chip-btn sp-stem" data-stem="${i}" aria-pressed="${on[i]}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><span class="emo">${x.emoji}</span></button>`).join('')}</div>`;
   };
   const save = () => { kv.set(STEMS_ON_KEY, JSON.stringify(on)).catch(() => {}); gains(); host.querySelectorAll('[data-stem]').forEach((b) => b.setAttribute('aria-pressed', String(on[b.dataset.stem]))); };
