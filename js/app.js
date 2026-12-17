@@ -428,7 +428,8 @@ const mixer = { win: null, chan: null, song: '', pos: null, tone: null };
 
 function mixerButton() {
   const { ok, mobile } = mixerSupport();
-  if (mobile) return ''; // en móviles y tabletas no hay captura de pestañas: ni se ofrece
+  // En móviles y tabletas no hay captura de pestañas: ni se ofrece (tampoco con «Sitio de ordenador»)
+  if (mobile || device.kind !== 'desktop') return '';
   const why = 'El mezclador (y separar pistas) funciona en Chrome o Edge en el ordenador. Las pistas ya separadas se oyen aquí, con «Pistas»';
   return `<button class="chip-btn${ok ? '' : ' off'}" data-sp="mixer" id="sp-mixer" aria-pressed="false"${ok ? '' : ' aria-disabled="true"'}
     aria-label="Mezclador" title="${ok ? 'Mezclador: oír solo la voz, el bajo, un lado… (en otra ventana)' : why}">${ICON.sliders}</button>`;
