@@ -634,6 +634,7 @@ function batchPlay(id, play = true) {
     if (!play) return;
     study.ctrl.seek(0);
     study.pos = 0;
+    study.top = 0;
     study.at = performance.now();
     if (!study.playing) study.ctrl.toggle();
     studyHead();
@@ -667,7 +668,7 @@ function mixerPos() {
   const tone = JSON.stringify(ts ? { id: ts.id, off: studyOff(ts), key: ts.key || null } : null);
   if (tone !== mixer.tone) { mixer.tone = tone; mixer.chan.postMessage({ type: 'tone', ...JSON.parse(tone || '{}') }); }
   const song = study.view && study.loaded ? studySong() : null;
-  const s = { id: song?.id || null, pos: song ? Math.round(studyNow() * 100) / 100 : 0, playing: !!(song && study.playing) };
+  const s = { id: song?.id || null, pos: song ? Math.round(studyNow() * 100) / 100 : 0, playing: !!(song && study.playing), dur: song && study.dur ? Math.round(study.dur / 100) / 10 : 0 };
   const now = Date.now(), l = mixer.pos;
   const exp = l ? l.pos + (l.playing ? (now - l.at) / 1000 : 0) : 0;
   if (l && l.id === s.id && l.playing === s.playing && Math.abs(exp - s.pos) < 0.4) return;
@@ -1650,6 +1651,7 @@ function studyLoad(song) {
   study.loaded = a;
   study.playing = false;
   study.pos = 0;
+  study.top = 0;
   study.ended = false;
   // Un rato después de cambiar de canción aún pueden llegar avisos de la anterior (parada al
   // final): no son de esta, y tomarlos por su final haría saltar varias canciones seguidas.
@@ -1723,6 +1725,7 @@ function studyUpdate(d) {
   }
   if (study.playing) study.kick = null;
   if (Number.isFinite(d.position)) { study.pos = d.position; study.at = performance.now(); }
+  study.top = Math.max(study.top || 0, before, study.pos); // hasta dónde ha llegado
   // Lo guardado: al empezar a sonar, sigue desde ahí.
   if (study.playing && study.resumeAt && study.resumeSong === study.songId) {
     const t = study.resumeAt;
@@ -1741,6 +1744,9 @@ function studyUpdate(d) {
   // La orden de fin: Spotify se para al final, o se para y vuelve al principio justo cuando
   // acababa. (YouTube avisa aparte.) Nada más: ni por tiempo ni por suposiciones.
   if (dur && d.isPaused && (study.pos >= dur - 1500 || (wasPlaying && study.pos === 0 && before >= dur - 4000))) return studyEnded();
+  // Separando toda la lista: si ya llegó al final y vuelve al principio (parada o sonando otra
+  // vez, según le dé a Spotify), también ha acabado.
+  if (mixBatch.on && dur && !study.ended && study.top >= dur - 4000 && study.pos < 3000 && !d.isBuffering) return studyEnded();
   studyHead();
 }
 

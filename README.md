@@ -541,7 +541,8 @@ o al final, desde el primero). **Mínimo
     la memoria); mientras, el mezclador y el reproductor de ChordBook lo dicen («"X" ya está
     grabada y espera a que termine de separarse "Y" (unos N min)»). Mientras, ese dispositivo va por libre (no sigue ni cambia el reproductor de la
     cuenta), la pantalla no se apaga (Wake Lock) y una canción que no llega a sonar en 45 s se
-    salta. Tocar el reproductor de ChordBook (play, pausa, anterior, siguiente, cerrar) o «Parar
+    salta. El final se nota aunque Spotify no avise bien: si ya ha sonado hasta el final y vuelve al
+    principio (parada o sonando), o se queda quieta al final, a los pocos segundos se da por acabada. Tocar el reproductor de ChordBook (play, pausa, anterior, siguiente, cerrar) o «Parar
     la lista» la para; lo ya grabado se termina de separar. Con **Subir a la nube al terminar
     cada una**, cada canción separada se sube a la cuenta como *disponible* (`avail`: no se la
     bajan todos solos, sino quien la quiera; ver abajo).
