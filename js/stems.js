@@ -38,6 +38,18 @@ export const LYRICS_FILES = [
   { url: `${WHISPER}generation_config.json`, bytes: 3797, sha: '8568ddf83476167b4607014956b87142763fa6923e71259a606734beb39bdfc8' },
   { url: `${WHISPER}tokenizer.json`, bytes: 2480645, sha: 'b3c8202bbf06d8ee4232c5984baa563784ac4737e2e7fdc42fa180200d3cfcdb' },
 ];
+// Voz principal y coros (ver karaoke.js): el Mel-Band RoFormer «karaoke» de aufr33 y viperx, en la
+// conversión para WebGPU de Project42 (MIT), fijada y comprobada. Va con la tarjeta gráfica: el motor
+// de onnxruntime-web con WebGPU y el modelo a media precisión (fp16) o, si la tarjeta no la tiene, entero.
+const KARA = 'https://huggingface.co/Project42/mel-band-roformer-karaoke-webgpu/resolve/e369d3adb9ee3118159ea7a2842f1d2d9cdc817d/';
+const ORT_GPU = [
+  { url: `${ORT_CDN}ort.webgpu.bundle.min.mjs`, bytes: 122491 },
+  { url: `${ORT_CDN}ort-wasm-simd-threaded.asyncify.wasm`, bytes: 28747738 },
+];
+export const KARAOKE_FILES = {
+  f16: [...ORT_GPU, { url: `${KARA}model_fp16.onnx`, bytes: 460432035, sha: 'a733bd2319e736d0f11483bcb655997c889e3c41536b01c2409df31fe4b71b3e' }],
+  f32: [...ORT_GPU, { url: `${KARA}model.onnx`, bytes: 918421248, sha: '2eb37df9f1c9747c13243a0aa37d3141ba620c5818e2c536d4b55836c86bd530' }],
+};
 export const MODELS_CACHE = 'chordbook.models'; // sin guion: el service worker borra las cachés chordbook-*
 export const STEMS_CACHE = 'chordbook.stems';
 
@@ -281,20 +293,32 @@ export class Tape {
 
 // ---------- Lo guardado ----------
 // 'CBST', largo de la cabecera (u32), la cabecera en JSON y los paquetes de Opus seguidos.
-// Cabecera: { v, sr, desc (bytes de la configuración de Opus), segs: [{ t0, n, pk: [[tamaños] × 6] }] }
+// Cabecera: { v, sr, desc (bytes de la configuración de Opus), segs: [{ t0, n, pk: [[tamaños] × 6] }],
+//   subs?: { vocals: { segs: [{ t0, n, pk: [[tamaños] × 2] }] } } }
+// Las sub-pistas (la voz, en principal y coros: ver SUBS) van detrás de todo lo demás: lo de antes, que
+// no las conoce, lee las 6 pistas igual.
 
-/** De { sr, desc, segs: [{ t0, n, stems: [[Uint8Array] × 6] }] } a bytes. */
+/** Las sub-pistas de una capa: la voz, en voz principal y coros (karaoke.js). */
+export const SUBS = { vocals: [{ id: 'lead', name: 'Voz principal', emoji: '🎤' }, { id: 'back', name: 'Coros', emoji: '🎶' }] };
+/** Todas las partes que suenan (las 6 capas y, detrás, las sub-pistas), en el orden de los volúmenes. */
+export const PARTS = [...STEMS.map((s, i) => ({ ...s, i })), ...SUBS.vocals.map((s, j) => ({ ...s, id: `vocals.${s.id}`, parent: 3, i: STEMS.length + j }))];
+
+const pkSizes = (segs) => segs.map((s) => ({ t0: s.t0, n: s.n, pk: s.stems.map((ps) => ps.map((p) => p.length)) }));
+const allPk = (segs) => segs.flatMap((s) => s.stems.flat());
+
+/** De { sr, desc, segs: [{ t0, n, stems: [[Uint8Array] × 6] }], subs? } a bytes. */
 export function packStems(st) {
-  const head = { v: 1, sr: st.sr, desc: [...(st.desc || [])], segs: st.segs.map((s) => ({ t0: s.t0, n: s.n, pk: s.stems.map((ps) => ps.map((p) => p.length)) })) };
+  const head = { v: 1, sr: st.sr, desc: [...(st.desc || [])], segs: pkSizes(st.segs) };
+  const sub = st.subs?.vocals?.segs?.length ? st.subs.vocals.segs : null;
+  if (sub) head.subs = { vocals: { segs: pkSizes(sub) } };
   const hb = new TextEncoder().encode(JSON.stringify(head));
-  let total = 8 + hb.length;
-  for (const s of st.segs) for (const ps of s.stems) for (const p of ps) total += p.length;
-  const out = new Uint8Array(total), dv = new DataView(out.buffer);
+  const pks = [...allPk(st.segs), ...(sub ? allPk(sub) : [])];
+  const out = new Uint8Array(8 + hb.length + pks.reduce((a, p) => a + p.length, 0)), dv = new DataView(out.buffer);
   out.set([67, 66, 83, 84]);
   dv.setUint32(4, hb.length, true);
   out.set(hb, 8);
   let o = 8 + hb.length;
-  for (const s of st.segs) for (const ps of s.stems) for (const p of ps) { out.set(p, o); o += p.length; }
+  for (const p of pks) { out.set(p, o); o += p.length; }
   return out;
 }
 
@@ -306,8 +330,11 @@ export function unpackStems(bytes) {
   try { head = JSON.parse(new TextDecoder().decode(b.subarray(8, 8 + hl))); } catch { return null; }
   if (head?.v !== 1 || !Array.isArray(head.segs)) return null;
   let o = 8 + hl;
-  const segs = head.segs.map((s) => ({ t0: s.t0, n: s.n, stems: s.pk.map((sizes) => sizes.map((len) => { const p = b.subarray(o, o + len); o += len; return p; })) }));
-  return { sr: head.sr, desc: new Uint8Array(head.desc), segs, bytes: b.length };
+  const read = (list) => list.map((s) => ({ t0: s.t0, n: s.n, stems: s.pk.map((sizes) => sizes.map((len) => { const p = b.subarray(o, o + len); o += len; return p; })) }));
+  const segs = read(head.segs);
+  const st = { sr: head.sr, desc: new Uint8Array(head.desc), segs, bytes: b.length };
+  if (Array.isArray(head.subs?.vocals?.segs)) st.subs = { vocals: { segs: read(head.subs.vocals.segs) } };
+  return st;
 }
 
 /** Las pistas con un tramo más (en orden; los tramos no se pisan: se separa lo que falta). */

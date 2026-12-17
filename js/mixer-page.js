@@ -17,7 +17,7 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor, hue } from './music.js';
-import { STEMS, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
+import { STEMS, PARTS, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
@@ -751,8 +751,16 @@ let model = 'unknown', dl = null, sepJob = null, stMsg = '';
 let sending = null; // enlace de las pistas que se están mandando a mis dispositivos
 let stUse = false;
 try { stUse = localStorage.getItem('chordbook.mixer.stems.use') === '1'; } catch { /* no */ }
-let vols = STEMS.map(() => ({ on: true, v: 1 }));
-try { const v = JSON.parse(localStorage.getItem('chordbook.mixer.stems.vols')); if (Array.isArray(v) && v.length === STEMS.length) vols = v.map((x) => ({ on: x?.on !== false, v: Number.isFinite(x?.v) ? Math.min(1.5, Math.max(0, x.v)) : 1 })); } catch { /* todas */ }
+// Un volumen por parte: las 6 capas y la voz en principal y coros (si está separada así)
+let vols = PARTS.map(() => ({ on: true, v: 1 }));
+try { const v = JSON.parse(localStorage.getItem('chordbook.mixer.stems.vols')); if (Array.isArray(v) && v.length >= STEMS.length) vols = PARTS.map((_, i) => v[i]).map((x) => ({ on: x?.on !== false, v: Number.isFinite(x?.v) ? Math.min(1.5, Math.max(0, x.v)) : 1 })); } catch { /* todas */ }
+/** Las partes que se ven y suenan: con la voz separada en principal y coros, esas dos en vez de la voz. */
+const partsOf = (st) => PARTS.filter((x) => x.parent == null).flatMap((x) => (st?.subs?.vocals && x.id === 'vocals' ? PARTS.filter((p) => p.parent === x.i) : [x]));
+/** Los volúmenes para el reproductor: lo que no se ve, callado. */
+function partGains(st) {
+  const shown = new Set(partsOf(st).map((x) => x.i));
+  return vols.map((x, i) => (shown.has(i) && x.on ? x.v : 0));
+}
 let stemKey = null; // de qué audio son las pistas (el enlace de la canción)
 const tapes = new Map(); // enlace → Tape (lo escuchado en esta ventana)
 const stems = new Map(); // enlace → pistas guardadas ({ sr, desc, segs, bytes }) o null
@@ -763,11 +771,12 @@ function stemSong(m) {
   aiLoad(stemKey);
   lyLoad(stemKey);
   rec.head = null; rec.pend = null;
+  if (!kaJob) kaMsg = '';
   player?.load(null);
   if (stemKey && !stems.has(stemKey)) {
     const k = stemKey;
-    loadStems(k).then((st) => { stems.set(k, st); noteDur(k, stDur(st)); if (k === stemKey) { player?.load(st); drawStems(); } }).catch(() => stems.set(k, null)).finally(() => loadedOne(k, 'stems'));
-  } else { player?.load(stemsOf()); loadedOne(stemKey, 'stems'); }
+    loadStems(k).then((st) => { stems.set(k, st); noteDur(k, stDur(st)); kaMark(k, !!st?.subs?.vocals); if (k === stemKey) { player?.load(st); stemVols(); drawStems(); } }).catch(() => stems.set(k, null)).finally(() => loadedOne(k, 'stems'));
+  } else { player?.load(stemsOf()); stemVols(); loadedOne(stemKey, 'stems'); }
   drawStems();
 }
 
@@ -804,12 +813,134 @@ function onRec({ t, L, R }) {
 
 // Sonar con las pistas: al compás de la canción
 setInterval(() => { player?.sync(stUse && stream && !local() && posState.playing ? songPos() : null); }, 100);
-function stemVols() { player?.setGains(vols.map((x) => (x.on ? x.v : 0))); }
+function stemVols() { player?.setGains(partGains(stemsOf())); }
 
 async function checkModel() {
   try { model = (await modelReady()) ? 'ready' : 'none'; } catch { model = 'none'; }
   recState(); drawStems();
 }
+
+// --- Voz principal y coros: la capa de voz, en otras dos (con la tarjeta gráfica; ver karaoke.js) ---
+let kaJob = null, kaMsg = '', kaKind, kaReady = false, kaGpu = null, kaTest = null; // kaTest: otros archivos (para las pruebas)
+// Las canciones con la voz ya en principal y coros (para la lista, sin tener que leer sus capas)
+const KA_K = 'chordbook.mixer.subs';
+let kaSet = new Set();
+try { kaSet = new Set(JSON.parse(localStorage.getItem(KA_K) || '[]')); } catch { /* ninguna */ }
+function kaMark(key, on) {
+  if (on === kaSet.has(key)) return;
+  if (on) kaSet.add(key); else kaSet.delete(key);
+  try { localStorage.setItem(KA_K, JSON.stringify([...kaSet])); } catch { /* da igual */ }
+}
+/** La tarjeta gráfica (WebGPU): 'f16' (con media precisión), 'f32' o '' (no hay). */
+function gpuKind() {
+  return (kaGpu ||= (async () => {
+    try { const a = await navigator.gpu?.requestAdapter(); return a ? (a.features.has('shader-f16') ? 'f16' : 'f32') : ''; } catch { return ''; }
+  })());
+}
+gpuKind().then(async (k) => { kaKind = k; if (k) kaReady = await modelReady(KARAOKE_FILES[k]).catch(() => false); drawKara(); });
+const kaNote = (t) => { kaMsg = t; drawKara(); };
+/** La capa de voz entera, en estéreo (a OUT_SR). */
+async function vocalsOf(st) {
+  const n = Math.ceil(stDur(st) * OUT_SR), L = new Float32Array(n), R = new Float32Array(n), vi = VOX[0], B = 4 * OUT_SR, blocks = Math.ceil(n / B);
+  for (let k = 0; k < blocks; k++) {
+    const b = (await decodeBlock(st, k, new Set([vi])))[vi], m = Math.min(B, n - k * B);
+    L.set(b.getChannelData(0).subarray(0, m), k * B); R.set(b.getChannelData(1).subarray(0, m), k * B);
+    if (k % 5 === 0) kaNote(`Leyendo la capa de voz… ${Math.round(((k + 1) / blocks) * 100)} %`);
+  }
+  return [L, R];
+}
+/** Separa la voz de una canción (la de ahora o, en la lista, otra con sus capas st) en principal y coros. */
+async function karaokeRun(key = stemKey, st0 = null) {
+  if (kaJob || !key) return;
+  const kind = await gpuKind();
+  if (!kind) { kaNote('Para esto hace falta la tarjeta gráfica (WebGPU), en Chrome o Edge recientes: este navegador no la deja usar.'); return; }
+  const files = kaTest || KARAOKE_FILES[kind];
+  kaJob = { key, worker: null, ctrl: new AbortController(), t0: 0, done: 0, total: 0, times: [], frac: null };
+  try {
+    if (!(await modelReady(files))) {
+      const total = files.reduce((a, f) => a + f.bytes, 0);
+      await downloadModel((got) => { if (kaJob) kaJob.frac = got / total; kaNote(`Descargando el modelo de voz principal y coros… ${mb(got)} de ${mb(total)}`); }, kaJob.ctrl.signal, files);
+      kaReady = true;
+    }
+    kaJob.frac = null;
+    const st = st0 || (key === stemKey && stemsOf()) || await loadStems(key);
+    if (!st) throw new Error('esta canción aún no está separada en capas');
+    const [L, R] = await vocalsOf(st);
+    const secs = L.length / OUT_SR;
+    noteDur(key, secs);
+    kaJob.t0 = performance.now();
+    const r = await new Promise((res, rej) => {
+      const w = kaJob.worker = new Worker(new URL('./karaoke-worker.js', import.meta.url), { type: 'module' });
+      kaJob.rej = rej;
+      w.onmessage = (e) => {
+        const m = e.data || {}, j = kaJob;
+        if (!j) return;
+        if (m.type === 'status') kaNote(m.text);
+        else if (m.type === 'progress') {
+          j.done = m.done; j.total = m.total;
+          if (m.secs) j.times.push(m.secs);
+          const left = ((performance.now() - j.t0) / 1000 / m.done) * (m.total - m.done);
+          kaNote(`Separando la voz principal de los coros… ${m.done} de ${m.total} trozos${m.done > 1 && left > 0 ? ` · ${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`}` : ''}`);
+        } else if (m.type === 'done') res(m);
+        else if (m.type === 'error') rej(new Error(m.text));
+      };
+      w.onerror = (e) => rej(new Error(e.message || 'error en el worker'));
+      w.postMessage({ cmd: 'split', L, R, sr: OUT_SR, files }, [L.buffer, R.buffer]);
+    });
+    tookSecs('karaoke', (performance.now() - kaJob.t0) / 1000, secs);
+    // Con las capas: así va también a ChordBook («Pistas»), a la nube y a los del grupo
+    const cur = (key === stemKey && stemsOf()) || st;
+    const nst = { sr: cur.sr, desc: cur.desc, segs: cur.segs, subs: { vocals: { segs: [{ t0: 0, n: r.n, stems: r.stems }] } } };
+    nst.bytes = await saveStems(key, nst);
+    stems.set(key, nst);
+    kaMark(key, true);
+    if (key === stemKey) { player?.load(nst); stemVols(); }
+    say({ type: 'stemsChanged' });
+    kaMsg = 'Hecho: la voz va ahora en dos, «Voz principal» y «Coros»: elige arriba cuáles suenan (y en ChordBook, en «Pistas»).';
+  } catch (e) {
+    kaMsg = e?.name === 'AbortError' ? 'Parado.' : `No se ha podido: ${e?.message || e}`;
+  } finally {
+    kaJob?.worker?.terminate();
+    kaJob = null;
+    drawKara(); drawStems();
+  }
+}
+function karaokeStop() {
+  if (!kaJob) return;
+  kaJob.ctrl.abort();
+  kaJob.worker?.terminate();
+  const e = new Error('Parado'); e.name = 'AbortError';
+  kaJob.rej?.(e);
+}
+function drawKara() {
+  const box = $('#mx-kara');
+  if (!box || !isOpen(1)) return;
+  const st = stemsOf(), has = !!st?.subs?.vocals, mine = kaJob && kaJob.key === stemKey;
+  const files = kaKind ? KARAOKE_FILES[kaKind] : null, size = files ? mb(files.reduce((a, f) => a + f.bytes, 0)) : '';
+  const est = st ? rateOf(speed, 'karaoke') * stDur(st) : 0;
+  let txt = mine || (kaJob && !mine) ? kaMsg : kaMsg || (has
+    ? 'La voz está separada en principal y coros: elige arriba cuáles suenan.'
+    : 'La voz, en dos: la principal y los coros (segundas voces), con IA (Mel-RoFormer «karaoke») y la tarjeta gráfica.');
+  if (kaJob && !mine) txt = 'Separando la voz de otra canción…';
+  if (kaKind === '') txt = 'Separar la voz principal de los coros necesita la tarjeta gráfica (WebGPU), en Chrome o Edge recientes: este navegador no la deja usar.';
+  $('#mx-kara-txt').textContent = txt;
+  const run = $('#mx-kara-run');
+  run.hidden = !!kaJob;
+  run.disabled = !st || !kaKind;
+  run.textContent = `${has ? 'Volver a separar' : 'Separar voz principal y coros'}${!kaReady && size ? ` (descarga ${size})` : est >= 60 && kaKind ? ` (~${Math.round(est / 60)} min)` : ''}`;
+  $('#mx-kara-stop').hidden = !mine;
+  $('#mx-kara-del').hidden = !kaReady || !!kaJob;
+  const prog = $('#mx-kara-prog');
+  prog.hidden = !mine;
+  if (mine) prog.value = kaJob.frac != null ? kaJob.frac : kaJob.total ? kaJob.done / kaJob.total : 0;
+}
+$('#mx-kara-run').addEventListener('click', () => { kaMsg = ''; karaokeRun(); });
+$('#mx-kara-stop').addEventListener('click', karaokeStop);
+$('#mx-kara-del').addEventListener('click', async () => {
+  if (!confirm('¿Borrar el modelo de voz principal y coros de este navegador? Lo ya separado se queda.')) return;
+  await deleteModel([KARAOKE_FILES.f16[2], KARAOKE_FILES.f32[2]]);
+  kaReady = false; kaMsg = 'Modelo borrado.'; drawKara();
+});
 
 function drawStems() {
   if (!isOpen(1)) return;
@@ -851,17 +982,23 @@ function drawStems() {
   if (st) {
     $('#mx-st-use').checked = stUse;
     const grid = $('#mx-st-grid');
-    if (!grid.children.length) grid.innerHTML = STEMS.map((x, i) => `<div class="mx-st-s"><button type="button" data-stem="${i}" aria-pressed="true"><span class="emo" aria-hidden="true">${x.emoji}</span>${esc(x.name)}</button><input type="range" data-vol="${i}" min="0" max="150" step="5" value="100" aria-label="Volumen de ${esc(x.name.toLowerCase())}"></div>`).join('');
+    const parts = partsOf(st), pk = parts.map((x) => x.i).join(',');
+    if (grid.dataset.parts !== pk) {
+      grid.dataset.parts = pk;
+      grid.innerHTML = parts.map((x) => `<div class="mx-st-s"><button type="button" data-stem="${x.i}" aria-pressed="true"><span class="emo" aria-hidden="true">${x.emoji}</span>${esc(x.name)}</button><input type="range" data-vol="${x.i}" min="0" max="150" step="5" value="100" aria-label="Volumen de ${esc(x.name.toLowerCase())}"></div>`).join('');
+      stemVols();
+    }
     grid.querySelectorAll('[data-stem]').forEach((el) => el.setAttribute('aria-pressed', String(vols[el.dataset.stem].on)));
     grid.querySelectorAll('[data-vol]').forEach((el) => { el.value = String(Math.round(vols[el.dataset.vol].v * 100)); el.title = `${el.value} %`; });
     $('#mx-st-size').textContent = `Lo separado de esta canción ocupa ${mb(st.bytes || 0)}`;
+    drawKara();
     const send = $('#mx-st-send');
     send.hidden = !stemKey || stemKey.startsWith('song:');
     send.disabled = !!sending;
     send.textContent = sending ? 'Enviando…' : 'Enviar a mis dispositivos';
   }
 }
-let batchTxt = '';
+let batchTxt = '', batchWaitSaid = '';
 /** «Separar toda la lista»: cuántas faltan y, en marcha, por dónde va. */
 function drawBatch(ready) {
   const box = $('#mx-st-batch'), busy = batch.on || batch.wait.length > 0 || !!batch.sep;
@@ -870,10 +1007,16 @@ function drawBatch(ready) {
   const todo = todoItems(), name = list.name ? `«${list.name}»` : 'que suena';
   const songs = (n) => (n === 1 ? 'una canción' : `${n} canciones`);
   let txt;
+  let wait = '';
   if (busy) {
-    const parts = [];
-    if (batch.cur) parts.push(`sonando «${batch.cur.title || 'sin título'}»`);
-    if (batch.wait.length) parts.push(`esperando turno: ${batch.wait.map((x) => `«${x.title || 'sin título'}»`).join(', ')}`);
+    const parts = [], t = (x) => `«${x.title || 'sin título'}»`;
+    if (batch.cur) parts.push(`sonando ${t(batch.cur)}`);
+    else if (batch.wait.length && batch.sep) {
+      // Ya hay una grabada esperando: no se pone otra hasta que acabe de separarse la de ahora
+      const j = sepJob, left = j?.done > 0 ? ((performance.now() - j.t0) / 1000 / j.done) * (j.total - j.done) : null;
+      wait = `${batch.wait.map(t).join(', ')} ya está grabada y espera a que termine de separarse ${t(batch.sep)}${left ? ` (${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`})` : ''}; luego ChordBook pondrá la siguiente.`;
+      parts.push(wait);
+    } else if (batch.wait.length) parts.push(`esperando turno: ${batch.wait.map(t).join(', ')}`);
     parts.push(`separadas: ${batch.done} de ${batch.total}`);
     if (upOn && batch.done) parts.push(`subidas: ${batch.up}`);
     const up = [...batch.ups.values()].find((x) => x.prog);
@@ -882,6 +1025,9 @@ function drawBatch(ready) {
   } else txt = todo.length ? `Lista ${name}: ${songs(todo.length)} sin pistas en este navegador` : `Lista ${name}: todas sus canciones tienen ya pistas`;
   $('#mx-st-btxt').textContent = txt;
   batchTxt = busy ? txt : '';
+  // En ChordBook, en el reproductor, que se vea por qué no suena nada
+  const w = wait ? `Lista: ${wait.replace(/ \(quedan unos (\d+) min\)/, ' (unos $1 min)')}` : '';
+  if (w !== batchWaitSaid) { batchWaitSaid = w; say({ type: 'batchWait', text: w }); }
   const all = $('#mx-st-ball');
   all.hidden = busy;
   all.disabled = !todo.length || !!sepJob;
@@ -889,7 +1035,7 @@ function drawBatch(ready) {
   $('#mx-st-bstop').hidden = !batch.on;
   $('#mx-st-up').checked = upOn;
 }
-setInterval(() => { if (isOpen(1)) drawStems(); }, 1000);
+setInterval(() => { if (isOpen(1)) drawStems(); else drawBatch(model === 'ready'); }, 1000);
 
 $('#mx-st-get').addEventListener('click', () => { if (dl) dl.ctrl.abort(); else getStemModel(); });
 /** Descarga el modelo de separar (con su progreso); true si queda listo. */
@@ -931,6 +1077,7 @@ $('#mx-st-grid').addEventListener('click', (e) => {
   // Pulsar con Alt (o doble clic): solo esa
   if (e.altKey) vols.forEach((x, j) => { x.on = j === i; });
   else vols[i].on = !vols[i].on;
+  if (!vols.some((x, j) => x.on && partsOf(stemsOf()).some((p) => p.i === j))) vols[i].on = true; // alguna, siempre
   saveVols(); drawStems();
 });
 $('#mx-st-grid').addEventListener('dblclick', (e) => {
@@ -2320,11 +2467,11 @@ function drawSteps(force = false) {
 // lista»), y luego, a cada una con sus capas, acordes, bajo y letra, y se monta su hoja. Lo deja
 // todo como borradores por canción, para repasarlas luego una a una («Repasar»).
 const MASS_K = 'chordbook.mixer.mass';
-let massOpt = { sep: true, ch: true, ly: true, redo: false, quiet: true };
+let massOpt = { sep: true, ch: true, ly: true, kara: false, redo: false, quiet: true };
 try { massOpt = { ...massOpt, ...JSON.parse(localStorage.getItem(MASS_K) || '{}') }; } catch { /* lo de entrada */ }
 const mass = { on: false, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0, lock: null, step: null, past: new Set(), at: 0 };
 const massKeys = () => list.items.filter((x) => x.audio && !x.audio.startsWith('song:'));
-const MASS_OPTS = [['#mx-mass-sep', 'sep'], ['#mx-mass-ch', 'ch'], ['#mx-mass-ly', 'ly'], ['#mx-mass-redo', 'redo'], ['#mx-mass-quiet', 'quiet']];
+const MASS_OPTS = [['#mx-mass-sep', 'sep'], ['#mx-mass-ch', 'ch'], ['#mx-mass-ly', 'ly'], ['#mx-mass-kara', 'kara'], ['#mx-mass-redo', 'redo'], ['#mx-mass-quiet', 'quiet']];
 /** Lee lo guardado de cada canción de la lista (lo que ya tiene), sin esperar. */
 function massLoadAll() {
   refreshHave();
@@ -2374,13 +2521,14 @@ async function massRun() {
       const wantC = massOpt.ch && (massOpt.redo || !aiChords.get(key));
       const wantB = massOpt.ch && (massOpt.redo || !bassLines.get(key));
       const wantL = massOpt.ly && (massOpt.redo || !lyrics.get(key));
-      if (!wantC && !wantB && !wantL) { build(key); mass.past.add(it.id); continue; }
+      const wantK = massOpt.kara && (massOpt.redo || !kaSet.has(key));
+      if (!wantC && !wantB && !wantL && !wantK) { build(key); mass.past.add(it.id); continue; }
       note(`${name}: leyendo sus capas…`);
       const st = key === stemKey && stemsOf() ? stemsOf() : await loadStems(key).catch(() => null);
       if (!st) { mass.fail++; mass.past.add(it.id); continue; }
       noteDur(key, stDur(st));
       // Si la canción de ahora está sacando algo, se espera a que acabe
-      await waitFor(() => mass.stop || (!aiJob && !lyJob && !allJob));
+      await waitFor(() => mass.stop || (!aiJob && !lyJob && !allJob && !kaJob));
       if (mass.stop) return;
       // Cada paso, con lo que lleva (para estimar lo que queda)
       const step = async (kind, txt, run) => { mass.step = { id: it.id, kind, t0: performance.now() }; note(`${name}: ${txt}`); await run(); (mass.did ||= new Set()).add(kind); };
@@ -2390,9 +2538,11 @@ async function massRun() {
       if (wantB) await step('bass', 'línea de bajo…', () => bassRun(key, st));
       if (mass.stop) return;
       if (wantL) await step('lyrics', 'letra (lo que más tarda)…', () => lyRun(key, st));
+      if (mass.stop) return;
+      if (wantK) await step('karaoke', 'voz principal y coros…', () => karaokeRun(key, st));
       mass.step = null; mass.past.add(it.id);
       if (mass.stop) return;
-      const ok = (!massOpt.ch || !!aiChords.get(key)) && (!massOpt.ly || !!lyrics.get(key));
+      const ok = (!massOpt.ch || !!aiChords.get(key)) && (!massOpt.ly || !!lyrics.get(key)) && (!massOpt.kara || kaSet.has(key));
       build(key);
       if (ok) mass.done++; else mass.fail++;
     }
@@ -2426,7 +2576,7 @@ for (const [id, k] of MASS_OPTS) {
 $('#mx-mass-up').addEventListener('change', (e) => { $('#mx-st-up').checked = e.target.checked; $('#mx-st-up').dispatchEvent(new Event('change')); });
 /** El estado de una canción de la lista, por pasos. */
 // Lo que queda, por paso, por canción y la lista (con lo medido en este ordenador)
-const STEP_NAME = { sep: 'separar', chords: 'acordes', bass: 'el bajo', lyrics: 'la letra' };
+const STEP_NAME = { sep: 'separar', chords: 'acordes', bass: 'el bajo', lyrics: 'la letra', karaoke: 'voz principal y coros' };
 let massEta = null;
 function massPlan() {
   const on = mass.on, items = massKeys();
@@ -2440,7 +2590,7 @@ function massPlan() {
     const want = (k, got) => !past && stemsWill && (cur ? !mass.did?.has(k) && (massOpt.redo || !got || mass.step.kind === k) : massOpt.redo || !got);
     const dur = durOf(it);
     if (!dur || it.durEst && !songDurs[key]) guessed++;
-    return { id: it.id, dur: dur || DUR0, steps: { sep, chords: massOpt.ch && want('chords', aiChords.get(key)), bass: massOpt.ch && want('bass', bassLines.get(key)), lyrics: massOpt.ly && want('lyrics', lyrics.get(key)) } };
+    return { id: it.id, dur: dur || DUR0, steps: { sep, chords: massOpt.ch && want('chords', aiChords.get(key)), bass: massOpt.ch && want('bass', bassLines.get(key)), lyrics: massOpt.ly && want('lyrics', lyrics.get(key)), karaoke: massOpt.kara && want('karaoke', kaSet.has(key)) } };
   });
   const byKey = new Map(items.map((it, i) => [it.audio, rows[i]]));
   const now = {}, el = (t0) => (performance.now() - t0) / 1000;
@@ -2456,7 +2606,7 @@ function massPlan() {
   if (on && mass.step) {
     const r = rows.find((x) => x.id === mass.step.id), e = el(mass.step.t0);
     const est = rateOf(speed, mass.step.kind) * (r?.dur || DUR0), l = mass.step.kind === 'lyrics' && lyJob?.last;
-    const frac = l && l.total ? l.done / l.total : 0;
+    const frac = l && l.total ? l.done / l.total : mass.step.kind === 'karaoke' && kaJob?.total ? kaJob.done / kaJob.total : 0;
     // Con lo que lleva de letra se afina, poco a poco (al principio, el primer trozo engaña)
     const byModel = Math.max(est - e, est * 0.05), byProg = frac > 0 ? (e * (1 - frac)) / frac : byModel;
     now.step = { id: mass.step.id, kind: mass.step.kind, left: frac * byProg + (1 - frac) * byModel };
@@ -2482,8 +2632,8 @@ function massRow(it) {
   if (d) sheet = d.savedAt ? '<span class="ok">Guardada</span>' : d.reviewed ? '<span class="ok">Repasada</span>' : '<span class="go">Por repasar</span>';
   else if (l && !l.lines.length) sheet = '<span class="no">Sin letra</span>';
   const sepLeft = st.sep > 0 ? ` <small>${dshort(st.sep)}</small>` : '';
-  const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? `<span class="go">sonando…</span>${sepLeft}` : sepNow ? `<span class="go">separando…</span>${sepLeft}` : batch.wait.some((x) => x.audio === key) ? `<span class="go">en cola</span>${sepLeft}` : y(false, '', 'sep');
-  const cells = [layers, y(c, c ? String(c.ev.length) : '', 'chords'), y(b, b ? String(b.ev.length) : '', 'bass'), y(l, l ? `${l.lines.length} fr.` : '', 'lyrics'), sheet];
+  const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? `<span class="go">sonando…</span>${sepLeft}` : sepNow ? `<span class="go">separando…</span>${sepLeft}` : batch.wait.some((x) => x.audio === key) ? `<span class="go">grabada · espera turno</span>${sepLeft}` : y(false, '', 'sep');
+  const cells = [layers, y(c, c ? String(c.ev.length) : '', 'chords'), y(b, b ? String(b.ev.length) : '', 'bass'), y(l, l ? `${l.lines.length} fr.` : '', 'lyrics'), y(kaSet.has(key), '', 'karaoke'), sheet];
   const tip = o && o.total > 0 ? Object.entries(st).filter(([, v]) => v > 0).map(([k, v]) => `${STEP_NAME[k]}: ${dshort(v)}`).join(' · ') : '';
   cells.push(o && o.total > 0 ? `<span title="${esc(tip)}">${dshort(o.total)}</span> <small>· a las ${hm(o.end)}</small>` : '');
   const here = it.id === songId;
@@ -2501,7 +2651,7 @@ function drawMass(force = false) {
   for (const [id, k] of MASS_OPTS) { $(id).checked = !!massOpt[k]; $(id).disabled = mass.on; }
   $('#mx-mass-up').checked = upOn; $('#mx-mass-up').disabled = mass.on;
   $('#mx-mass-run').hidden = mass.on;
-  $('#mx-mass-run').disabled = !items.length || !(massOpt.sep || massOpt.ch || massOpt.ly);
+  $('#mx-mass-run').disabled = !items.length || !(massOpt.sep || massOpt.ch || massOpt.ly || massOpt.kara);
   $('#mx-mass-stop').hidden = !mass.on;
   $('#mx-mass-msg').textContent = mass.on && mass.phase === 'sep' && batchTxt ? `${mass.msg} ${batchTxt}` : mass.msg;
   massEta = items.length ? massPlan() : null;
@@ -2716,8 +2866,9 @@ function drawLayers() {
   const box = $('#mx-layers'), st = stemsOf();
   box.hidden = tab !== 'adv' || !st;
   if (box.hidden) return;
-  const solo = stUse && vols.filter((x) => x.on).length === 1 ? vols.findIndex((x) => x.on) : -1;
-  const html = `<span>Capa:</span><button type="button" data-layer-i="-1" aria-pressed="${!stUse || vols.every((x) => x.on)}">Todo</button>${STEMS.map((x, i) => `<button type="button" data-layer-i="${i}" aria-pressed="${solo === i}"><span aria-hidden="true">${x.emoji}</span> ${esc(x.name)}</button>`).join('')}`;
+  const parts = partsOf(st), on = parts.filter((x) => vols[x.i].on);
+  const solo = stUse && on.length === 1 ? on[0].i : -1;
+  const html = `<span>Capa:</span><button type="button" data-layer-i="-1" aria-pressed="${!stUse || on.length === parts.length}">Todo</button>${parts.map((x) => `<button type="button" data-layer-i="${x.i}" aria-pressed="${solo === x.i}"><span aria-hidden="true">${x.emoji}</span> ${esc(x.name)}</button>`).join('')}`;
   if (box.innerHTML !== html) box.innerHTML = html;
 }
 $('#mx-layers').addEventListener('click', (e) => {
@@ -2732,4 +2883,4 @@ $('#mx-layers').addEventListener('click', (e) => {
 setTab(tab);
 
 window.__mixer = {
-  get quiet() { return spk ? spk.gain.value : null; }, putDraft: (k, v) => draftSave(k, v), tapeOf: (k) => tapes.get(k), score: () => scoreXML, beats: (k = stemKey) => beatsMap.get(k), listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get bass() { return bassLines.get(stemKey); }, get aiMsg() { return aiMsg; }, get ly() { return lyrics.get(stemKey) || null; }, get draft() { return drafts.get(stemKey) || null; }, get allMsg() { return allMsg; }, setTab, get lyMsg() { return lyMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+  get quiet() { return spk ? spk.gain.value : null; }, karaokeFiles: (f) => { kaTest = f; }, get kaMsg() { return kaMsg; }, get kaJob() { return kaJob; }, putDraft: (k, v) => draftSave(k, v), tapeOf: (k) => tapes.get(k), score: () => scoreXML, beats: (k = stemKey) => beatsMap.get(k), listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get bass() { return bassLines.get(stemKey); }, get aiMsg() { return aiMsg; }, get ly() { return lyrics.get(stemKey) || null; }, get draft() { return drafts.get(stemKey) || null; }, get allMsg() { return allMsg; }, setTab, get lyMsg() { return lyMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };

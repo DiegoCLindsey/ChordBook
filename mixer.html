@@ -68,6 +68,15 @@
       <div id="mx-st-play" hidden>
         <label class="mx-st-use"><input type="checkbox" id="mx-st-use"><span>Sonar con las capas</span><small>donde ya están separadas (en lo demás, la canción tal cual). Las zonas y los acordes van sobre lo que suene: sin batería ni voz salen más limpios.</small></label>
         <div class="mx-st-grid" id="mx-st-grid" role="group" aria-label="Pistas"></div>
+        <div class="mx-kara" id="mx-kara">
+          <div class="mx-ch-h">
+            <span id="mx-kara-txt"></span>
+            <button type="button" id="mx-kara-run">Separar voz principal y coros</button>
+            <button type="button" id="mx-kara-stop" hidden>Parar</button>
+            <button type="button" id="mx-kara-del" hidden title="Quitar el modelo de voz principal y coros de este navegador (lo ya separado se queda)">Borrar el modelo de coros</button>
+          </div>
+          <progress id="mx-kara-prog" max="1" value="0" hidden></progress>
+        </div>
         <div class="mx-ch-h mx-st-foot">
           <span id="mx-st-size"></span>
           <button type="button" id="mx-st-send" title="Subirlas a tu cuenta (7 días) para que tus otros dispositivos con ChordBook se las bajen solas: en el reproductor, «Pistas»">Enviar a mis dispositivos</button>
@@ -166,6 +175,7 @@
         <label><input type="checkbox" id="mx-mass-sep" checked> Separar en capas <small>las que falten: ChordBook las pone enteras, una a una, para grabarlas</small></label>
         <label><input type="checkbox" id="mx-mass-ch" checked> Acordes y línea de bajo</label>
         <label><input type="checkbox" id="mx-mass-ly" checked> Letra <small>(lo que más tarda)</small></label>
+        <label><input type="checkbox" id="mx-mass-kara"> Voz principal y coros <small>la voz, en dos (con la tarjeta gráfica)</small></label>
         <label><input type="checkbox" id="mx-mass-redo"> Rehacer lo ya sacado <small>si no, solo lo que falte; lo corregido a mano en la hoja no se toca</small></label>
         <label><input type="checkbox" id="mx-mass-quiet" checked> Sin sonido mientras trabaja <small>ChordBook tampoco suena; se graba igual</small></label>
         <label><input type="checkbox" id="mx-mass-up"> Subir las capas a la nube <small>para tus otros dispositivos (7 días)</small></label>
@@ -179,7 +189,7 @@
     </div>
     <div class="mx-mass-wrap">
       <table class="mx-mass-t">
-        <thead><tr><th scope="col">Canción</th><th scope="col">Capas</th><th scope="col">Acordes</th><th scope="col">Bajo</th><th scope="col">Letra</th><th scope="col">Hoja</th><th scope="col">Le queda</th><th scope="col"><span class="sr">Repasar</span></th></tr></thead>
+        <thead><tr><th scope="col">Canción</th><th scope="col">Capas</th><th scope="col">Acordes</th><th scope="col">Bajo</th><th scope="col">Letra</th><th scope="col">Coros</th><th scope="col">Hoja</th><th scope="col">Le queda</th><th scope="col"><span class="sr">Repasar</span></th></tr></thead>
         <tbody id="mx-mass-rows"></tbody>
       </table>
     </div>

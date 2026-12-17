@@ -4,7 +4,7 @@
  * volumen y todas juntas, al motor del mezclador (las zonas, la afinación y los acordes siguen
  * valiendo). Donde no hay nada separado, suena lo capturado (live): se cruzan con un fundido.
  */
-import { STEMS, PACKET, OUT_SR, webCodecsOpus } from './stems.js';
+import { PARTS, PACKET, OUT_SR, webCodecsOpus } from './stems.js';
 
 const BLOCK = 4; // segundos
 const PREROLL = 4; // paquetes de Opus antes de lo que hace falta (para que el decodificador entre)
@@ -16,7 +16,8 @@ export class StemPlayer {
     this.live = live; // GainNode de lo capturado
     this.bus = ac.createGain();
     this.bus.connect(dest);
-    this.gains = STEMS.map(() => { const g = ac.createGain(); g.connect(this.bus); return g; });
+    // Un volumen por parte: las 6 capas y, detrás, las sub-pistas (la voz, en principal y coros)
+    this.gains = PARTS.map(() => { const g = ac.createGain(); g.connect(this.bus); return g; });
     this.st = null;
     this.blocks = new Map(); // k → Promise<AudioBuffer[]>
     this.playing = new Map(); // k → [AudioBufferSourceNode]
@@ -100,22 +101,27 @@ export class StemPlayer {
   }
 }
 
-/** Las 6 pistas del bloque k (4 s desde k·4 s), con ceros donde no hay nada separado. */
-export async function decodeBlock(st, k) {
+/**
+ * Las partes del bloque k (4 s desde k·4 s): las 6 capas y, si las hay, las sub-pistas; con ceros donde
+ * no hay nada. only: las partes que hacen falta (las demás, en silencio, sin decodificar).
+ */
+export async function decodeBlock(st, k, only = null) {
   const sr = OUT_SR, n = BLOCK * sr, A = k * n;
-  const bufs = STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr }));
+  const subs = st.subs?.vocals?.segs || [];
+  const bufs = (subs.length ? PARTS : PARTS.filter((x) => !x.parent)).map(() => new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr }));
   const jobs = [];
-  for (const seg of st.segs) {
+  const sub0 = PARTS.findIndex((x) => x.parent != null);
+  for (const [seg, base] of [...st.segs.map((x) => [x, 0]), ...subs.map((x) => [x, sub0])]) {
     const s0 = Math.round(seg.t0 * sr), la = Math.max(0, A - s0), lb = Math.min(seg.n, A + n - s0);
     if (lb <= la) continue;
     const p0 = Math.max(0, Math.floor(la / PACKET) - PREROLL), p1 = Math.min(seg.stems[0].length, Math.ceil(lb / PACKET) + 1);
-    seg.stems.forEach((pk, s) => jobs.push(decodeRange(st.desc, pk, p0, p1, (pos, L, R) => {
+    seg.stems.forEach((pk, s) => only && !only.has(base + s) ? null : jobs.push(decodeRange(st.desc, pk, p0, p1, (pos, L, R) => {
       // pos: muestra del tramo; lo que cae en [la, lb), a su sitio del bloque
       const from = Math.max(pos, la), to = Math.min(pos + L.length, lb);
       if (to <= from) return;
       const at = s0 + from - A;
-      bufs[s].copyToChannel(L.subarray(from - pos, to - pos), 0, at);
-      bufs[s].copyToChannel(R.subarray(from - pos, to - pos), 1, at);
+      bufs[base + s].copyToChannel(L.subarray(from - pos, to - pos), 0, at);
+      bufs[base + s].copyToChannel(R.subarray(from - pos, to - pos), 1, at);
     })));
   }
   await Promise.all(jobs);

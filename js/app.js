@@ -19,7 +19,7 @@ import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, parseHeat, savedOf, mixFrom, newMix, MIX_V } from './mixer.js';
 import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, sendTargets, cmdDue, liveChanged, elsewhere, BEAT, TAKE_WAIT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
-import { STEMS, loadStems, stemsBytes, putStemsBytes, stemKeys, stemsSpan, canPlayStems } from './stems.js';
+import { STEMS, PARTS, loadStems, stemsBytes, putStemsBytes, stemKeys, stemsSpan, canPlayStems } from './stems.js';
 import { StemPlayer } from './stem-player.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -444,7 +444,8 @@ function mixerChannel() {
     if (m.type === 'hello') { batchOff(); if (studySong()) { mixer.song = ''; mixer.list = ''; mixerSong(studySong()); mixerTint(); } mixer.pos = null; mixer.tone = null; mixerPos(); }
     // «Separar toda la lista» (solo la pestaña que le cuenta qué suena)
     else if (m.type === 'batch' && mixer.song) { if (m.on) batchOn(); else batchOff(); }
-    else if (m.type === 'batchPlay' && mixer.song && mixBatch.on) batchPlay(m.id);
+    else if (m.type === 'batchPlay' && mixer.song && mixBatch.on) { batchWait(''); batchPlay(m.id); }
+    else if (m.type === 'batchWait' && mixer.song) batchWait(mixBatch.on ? m.text || '' : '');
     // «Repasar» una de la lista: la canción, puesta en el reproductor (sin sonar)
     else if (m.type === 'open' && mixer.song && typeof m.id === 'string' && !mixBatch.on) batchPlay(m.id, false);
     // La tonalidad sacada del audio, como tono original de la canción
@@ -600,7 +601,15 @@ function batchOn() {
   plog('lista: separar todo');
   acctReset();
 }
+/** Lo que espera la lista (p. ej., a que se separe la anterior), en el reproductor. */
+function batchWait(text) {
+  const el = document.getElementById('sp-wait');
+  if (!el) return;
+  el.textContent = text;
+  el.hidden = !text;
+}
 function batchOff(stop = false) {
+  batchWait('');
   if (!mixBatch.on) return;
   mixBatch.on = false;
   plog('lista: fin');
@@ -704,6 +713,7 @@ function studyPanel() {
         </div>
         <div class="sp-prog" id="sp-prog" aria-hidden="true"><i></i></div>
         <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}<div class="sp-src" data-src="stems" hidden><div id="sp-host-stems" class="sp-stems"></div></div></div>
+        <p class="sp-wait small" id="sp-wait" role="status" hidden></p>
         <div class="sp-none" id="sp-none" hidden><p class="muted small">Esta canción no tiene enlace de audio.</p><button class="chip-btn" data-sp="link">Añadir enlace</button></div>
         <div class="sp-foot">
           <div class="sp-tools">
@@ -1051,11 +1061,13 @@ const STEMS_ON_KEY = 'chordbook.stems.on';
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function makeStems(host) {
   let ac = null, master = null, sp = null, st = null, dur = 0, playing = false, base = 0, ctx0 = 0, n = 0;
-  let on = STEMS.map(() => true);
-  try { const v = JSON.parse(kv.get(STEMS_ON_KEY)); if (Array.isArray(v) && v.length === STEMS.length) on = v.map((x) => x !== false); } catch { /* todas */ }
+  // Una por parte: las 6 capas y la voz en principal y coros (si está separada así: entonces, esas dos en vez de la voz)
+  let on = PARTS.map(() => true);
+  try { const v = JSON.parse(kv.get(STEMS_ON_KEY)); if (Array.isArray(v) && v.length >= STEMS.length) on = PARTS.map((_, i) => v[i] !== false); } catch { /* todas */ }
+  const parts = () => PARTS.filter((x) => x.parent == null).flatMap((x) => (st?.subs?.vocals && x.id === 'vocals' ? PARTS.filter((q) => q.parent === x.i) : [x]));
   const now = () => (playing ? base + (ac.currentTime - ctx0) : base);
   const report = () => { if (study.ctrl === p) studyUpdate({ isPaused: !playing, isBuffering: false, position: now() * 1000, duration: dur * 1000 }); };
-  const gains = () => sp?.setGains(on.map((x) => (x ? 1 : 0)));
+  const gains = () => { const shown = new Set(parts().map((x) => x.i)); sp?.setGains(on.map((x, i) => (x && shown.has(i) ? 1 : 0))); };
   const audio = () => {
     if (!ac) {
       ac = new AudioContext({ latencyHint: 'playback' });
@@ -1073,7 +1085,7 @@ function makeStems(host) {
     host.innerHTML = !st ? '<p class="small muted">Cargando las pistas…</p>'
       : `<p class="small muted">Pistas con IA${span.secs < span.end - 1 ? ` (separado ${clock(span.secs)} de ${clock(span.end)}: lo demás, en silencio)` : ` · ${clock(span.end)}`} · toca para quitar o poner; doble toque: solo esa</p>
       <svg class="fx-defs" width="0" height="0" aria-hidden="true"><filter id="sp-poster" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncG type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncB type="discrete" tableValues="0.16 0.42 0.7 0.95"/></feComponentTransfer></filter></svg>
-      <div class="sp-stems-row" role="group" aria-label="Pistas">${STEMS.map((x, i) => `<button type="button" class="chip-btn sp-stem" data-stem="${i}" aria-pressed="${on[i]}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><span class="emo">${x.emoji}</span></button>`).join('')}</div>`;
+      <div class="sp-stems-row" role="group" aria-label="Pistas">${parts().map((x) => `<button type="button" class="chip-btn sp-stem${x.parent != null ? ' sub' : ''}" data-stem="${x.i}" aria-pressed="${on[x.i]}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><span class="emo">${x.emoji}</span>${x.parent != null ? `<small>${x.id === 'vocals.lead' ? 'principal' : 'coros'}</small>` : ''}</button>`).join('')}</div>`;
   };
   const save = () => { kv.set(STEMS_ON_KEY, JSON.stringify(on)).catch(() => {}); gains(); host.querySelectorAll('[data-stem]').forEach((b) => b.setAttribute('aria-pressed', String(on[b.dataset.stem]))); };
   host.addEventListener('click', (e) => { const b = e.target.closest('[data-stem]'); if (!b) return; on[b.dataset.stem] = !on[b.dataset.stem]; save(); });
@@ -1097,7 +1109,7 @@ function makeStems(host) {
         if (study.loaded !== key || study.ctrl !== p) return;
         st = x; dur = x ? stemsSpan(x).end : 0;
         sp?.load(st);
-        draw(); report(); studyReady();
+        gains(); draw(); report(); studyReady();
       }).catch(() => { host.innerHTML = '<p class="small muted">No se han podido cargar las pistas.</p>'; });
     },
     play() {
@@ -1108,6 +1120,19 @@ function makeStems(host) {
       tick(); report();
     },
     pause() { if (ac) base = now(); playing = false; sp?.sync(null); report(); },
+    /** Las pistas han cambiado en el mezclador (p. ej., la voz en principal y coros): sin parar. */
+    refresh() {
+      const key = study.loaded;
+      if (!st || !key) return;
+      loadStems(key).then((x) => {
+        if (study.loaded !== key || study.ctrl !== p || !x || x.bytes === st?.bytes) return;
+        const t = now();
+        st = x; dur = stemsSpan(x).end;
+        sp?.load(st);
+        if (playing) { base = t; ctx0 = ac.currentTime; }
+        gains(); draw();
+      }).catch(() => {});
+    },
     toggle() { if (playing) p.pause(); else p.play(); },
     seek(t) {
       base = Math.max(0, Math.min(Number(t) || 0, dur));
@@ -1155,6 +1180,7 @@ function studyResrc() {
 }
 async function refreshStems() {
   try { stemsOk = await canPlayStems(); stemsHere = new Set(stemsOk ? await stemKeys() : []); } catch { stemsHere = new Set(); }
+  study.ctrl?.refresh?.();
   studyResrc();
   syncShare();
   syncAcctStems();

@@ -499,7 +499,23 @@ o al final, desde el primero). **Mínimo
     audio, y se borran por canción o todas. «Sonar con las pistas»: donde ya están separadas,
     suenan ellas en vez de lo capturado (al compás del reproductor), cada una con su casilla y
     su volumen (doble clic o Alt: solo esa); las zonas, la afinación y los acordes van encima,
-    así que sin batería ni voz los acordes salen más limpios. Para usar varios núcleos, la
+    así que sin batería ni voz los acordes salen más limpios. **Voz principal y coros** (debajo
+    de las capas, con la canción ya separada): parte la capa de voz en dos, la principal y los
+    coros (segundas voces), con un Mel-Band RoFormer «karaoke» (de aufr33 y viperx; la conversión
+    para WebGPU de Project42, MIT, fijada y comprobada con su SHA-256) que va **con la tarjeta
+    gráfica** (WebGPU: Chrome o Edge recientes; si no, lo dice y no se puede). Se descarga una vez
+    (unos 490 MB a media precisión, o 950 MB si la tarjeta no la tiene) hasta «Borrar el modelo».
+    Saca la voz principal y los coros son lo demás de la voz; probado con multipistas de verdad
+    (voz principal y coros grabados aparte), con los coros casi en el centro, que es cuando lo de
+    separar por el estéreo se queda sucio: deja la principal mucho más limpia (unos 12 dB, frente
+    a 4 dB por estéreo o 6–7 dB con el modelo de UVR más ligero). Un coro que no se distingue de
+    una segunda voz principal (cantando solo, o igual de presente) se puede quedar en la principal.
+    Se guardan con las capas (dos pistas más en Opus, detrás de las 6, que las versiones de antes
+    no leen): van igual a la nube, a tus dispositivos y a los del grupo. Con ellas, en el
+    mezclador y en el reproductor de ChordBook («Pistas») la 🎤 se cambia por **🎤 principal** y
+    **🎶 coros**, que se quitan y se ponen como las demás (por ejemplo, la canción con solo los
+    coros, o sin la principal para cantarla). En «Toda la lista», la opción **Voz principal y
+    coros** lo hace a todas, con su estimación de tiempo. Para usar varios núcleos, la
     ventana del mezclador va aislada (`Document-Isolation-Policy`, que pone el service worker:
     GitHub Pages no deja poner cabeceras); sin eso va con uno solo, unas tres veces más lento.
     **En el móvil (y tus otros dispositivos)**: «Enviar a mis dispositivos» (en la ventana, con
@@ -522,7 +538,8 @@ o al final, desde el primero). **Mínimo
     canciones de la lista que suena (el bolo o cancionero; con una canción suelta, toda la
     biblioteca) que aún no tienen pistas en este navegador, y cada una se separa al acabar, por
     orden; como mucho una grabada espera turno (la siguiente no empieza hasta que haya sitio:
-    la memoria). Mientras, ese dispositivo va por libre (no sigue ni cambia el reproductor de la
+    la memoria); mientras, el mezclador y el reproductor de ChordBook lo dicen («"X" ya está
+    grabada y espera a que termine de separarse "Y" (unos N min)»). Mientras, ese dispositivo va por libre (no sigue ni cambia el reproductor de la
     cuenta), la pantalla no se apaga (Wake Lock) y una canción que no llega a sonar en 45 s se
     salta. Tocar el reproductor de ChordBook (play, pausa, anterior, siguiente, cerrar) o «Parar
     la lista» la para; lo ya grabado se termina de separar. Con **Subir a la nube al terminar

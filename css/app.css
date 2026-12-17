@@ -1088,6 +1088,12 @@ body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.
 html .study .sp-stems .sp-stem[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); color: inherit; }
 .sp-stem .emo { filter: url(#sp-poster); } /* los emojis, posterizados en 4 grises (como los de los integrantes; el piano conserva sus teclas) */
 .sp-stem[aria-pressed='false'] { opacity: 0.4; }
+/* La voz en principal y coros: debajo, cuál es */
+.sp-stem.sub { position: relative; }
+.sp-stem.sub small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px; font-size: 0.62rem; line-height: 1; white-space: nowrap; color: var(--muted); }
+.sp-stems-row:has(.sub) { padding-bottom: 0.9em; max-width: 25rem; }
+.sp-wait { margin: 0.4rem 0.7rem 0; padding: 0.45rem 0.6rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--text); }
+.sp-stems-row:has(.sub) .sp-stem { width: auto; height: auto; aspect-ratio: 1; flex: 1 1 0; min-width: 0; max-width: 48px; font-size: clamp(0.9rem, 3.4vw, 1.2rem); }
 .sp-src[data-src=youtube] iframe { display: block; width: 100%; height: 200px; border: 0; }
 .sp-frame:has(.sp-src[data-src=youtube]:not([hidden])) { min-height: 200px; }
 .entries .entry > .row-play { flex: none; }

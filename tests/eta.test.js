@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { plan, learn, rateOf, RATE0, GAP, span, endsAt } from '../js/eta.js';
 
-const all = { sep: true, chords: true, bass: true, lyrics: true };
-const none = { sep: false, chords: false, bass: false, lyrics: false };
+const all = { sep: true, chords: true, bass: true, lyrics: true, karaoke: false };
+const none = { sep: false, chords: false, bass: false, lyrics: false, karaoke: false };
 
 test('learn: media de lo medido; ignora lo que no vale', () => {
   let sp = learn({}, 'sep', 600, 120);
@@ -49,6 +49,8 @@ test('plan: lo que está pasando ahora (sonando, separando, esperando, un paso a
   assert.equal(p.items.get('b').end, 250);
   assert.equal(p.items.get('c').end, 450); // empieza a separarse al acabar b
   assert.equal(p.items.get('d').end, 650); // suena 250..354, se separa 450..650
+  const k = plan([{ id: 'x', dur: 100, steps: { ...none, lyrics: true, karaoke: true } }], { lyrics: { r: 1 }, karaoke: { r: 0.5 } });
+  assert.deepEqual(k.items.get('x').steps, { lyrics: 100, karaoke: 50 });
   const q = plan([{ id: 'x', dur: 100, steps: { ...none, lyrics: true } }, { id: 'y', dur: 100, steps: { ...none, lyrics: true } }], sp, { step: { id: 'x', kind: 'lyrics', left: 30 } });
   assert.equal(q.items.get('x').end, 30);
   assert.equal(q.items.get('y').end, 130);

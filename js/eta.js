@@ -7,12 +7,14 @@
 // después, canción a canción.
 
 /** Segundos de trabajo por segundo de canción, hasta medirlo en este ordenador. */
-export const RATE0 = { sep: 5, chords: 0.15, bass: 0.1, lyrics: 1.5 };
+export const RATE0 = { sep: 5, chords: 0.15, bass: 0.1, lyrics: 1.5, karaoke: 0.5 };
 /** Lo que tarda ChordBook en pasar a la siguiente canción y empezar a sonar. */
 export const GAP = 4;
 /** Lo que se supone que dura una canción de la que no se sabe nada. */
 export const DUR0 = 210;
-export const KINDS = ['sep', 'chords', 'bass', 'lyrics'];
+export const KINDS = ['sep', 'chords', 'bass', 'lyrics', 'karaoke'];
+/** Lo que va después de separar, canción a canción, en este orden. */
+export const AFTER = ['chords', 'bass', 'lyrics', 'karaoke'];
 
 /** La media de lo medido, con lo nuevo (pesa la mitad: si el ordenador cambia, se nota pronto). */
 export function learn(speed, kind, secs, songSecs) {
@@ -25,12 +27,12 @@ export const measured = (speed, kind) => !!speed?.[kind];
 
 /**
  * El plan de lo que queda.
- * items: [{ id, dur, steps: { sep, chords, bass, lyrics } }] en el orden de la lista; steps dice qué
+ * items: [{ id, dur, steps: { sep, chords, bass, lyrics, karaoke } }] en el orden de la lista; steps dice qué
  *   pasos le quedan (sep: hay que ponerla y separarla).
  * now: lo que está pasando:
  *   cap: { id, left } la que suena para grabarla (left: lo que le queda de sonar);
  *   run: { id, left } la que se está separando; wait: [id] las grabadas esperando a separarse;
- *   step: { id, kind, left } el paso que se está haciendo (acordes, bajo o letra).
+ *   step: { id, kind, left } el paso que se está haciendo (acordes, bajo, letra o voz principal y coros).
  * Devuelve { total, items: Map(id → { steps: { kind: s }, total, end }) }: segundos desde ahora
  * (end: cuándo acaba con todo).
  */
@@ -82,7 +84,7 @@ export function plan(items, speed = {}, now = {}) {
     const it = byId.get(cur.id);
     t = Math.max(0, cur.left);
     put(cur.id, cur.kind, t, t);
-    for (const k of ['chords', 'bass', 'lyrics']) {
+    for (const k of AFTER) {
       if (k === cur.kind || !it.steps[k]) continue;
       const s = r(k) * durOf(it.id);
       t += s; put(it.id, k, s, t);
@@ -91,7 +93,7 @@ export function plan(items, speed = {}, now = {}) {
   }
   for (const it of items) {
     if (cur && it.id === cur.id) continue;
-    for (const k of ['chords', 'bass', 'lyrics']) {
+    for (const k of AFTER) {
       if (!it.steps[k]) continue;
       const s = r(k) * durOf(it.id);
       t += s; put(it.id, k, s, t);

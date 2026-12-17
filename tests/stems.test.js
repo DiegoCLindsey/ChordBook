@@ -96,6 +96,14 @@ test('lo guardado: los paquetes de cada pista, tal cual, y lo que falta por sepa
   assert.deepEqual([...back.segs[1].stems[3][1]], [4, 4, 4, 4, 4]);
   assert.deepEqual([...back.segs[0].stems[5][2]], [50]);
   assert.equal(unpackStems(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), null);
+  // Con la voz en principal y coros, detrás (y lo de antes sigue saliendo igual)
+  const pk = (n, v) => Array.from({ length: n }, () => new Uint8Array([v, v]));
+  const withSubs = { ...st, subs: { vocals: { segs: [{ t0: 0, n: 96000, stems: [pk(3, 21), pk(3, 22)] }] } } };
+  const b2 = unpackStems(packStems(withSubs));
+  assert.deepEqual(b2.segs.map((s) => s.stems.map((x) => x.map((p) => [...p]))), back.segs.map((s) => s.stems.map((x) => x.map((p) => [...p]))));
+  assert.deepEqual(b2.subs.vocals.segs[0].stems.map((x) => x.map((p) => p[0])), [[21, 21, 21], [22, 22, 22]]);
+  assert.equal(b2.subs.vocals.segs[0].n, 96000);
+  assert.equal(back.subs, undefined);
   assert.deepEqual(sepRuns(back), [[0, 2], [10, 12]]);
   // Escuchado de 0 a 20: falta de 2 a 10 y de 12 a 20; lo de menos de 2 s, no
   assert.deepEqual(missing([[0, 20]], sepRuns(back)), [[2, 10], [12, 20]]);
