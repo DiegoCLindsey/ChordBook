@@ -256,9 +256,29 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     el ▶ sigue desde ahí («sigue en 1:05»). En una hoja (visor o modo continuo) solo sigue si
     se está leyendo esa misma canción: abrir el reproductor nunca mueve la hoja a otra. No
     arranca sola: el navegador pide un toque.
-  - **Mezclador** (el icono de deslizadores en el pie del reproductor; Chrome o Edge en el ordenador): oír solo la voz,
-    solo el bajo, quitar la voz, un lado… sin IA. Abre una ventana aparte (`mixer.html`) con
-    un mapa del sonido en una **cuadrícula fija**: de dónde viene (la posición estéreo) y su
+  - **Mezclador** (el icono de deslizadores en el pie del reproductor; Chrome o Edge en el ordenador): abre una
+    ventana aparte (`mixer.html`) con dos pestañas. **De la canción a la hoja** (la de entrada) saca
+    de la canción la letra con acordes y la línea de bajo, en pasos numerados, cada uno con su
+    estado (pendiente, listo, en marcha, hecho ✓) y un resumen, y desplegable (al cambiar de
+    canción se abre el primero que falta): **1 Separar en capas** (grabar la canción al sonar y
+    separarla con IA; ver «Pistas IA»), **2 Acordes y línea de bajo** (los acordes con IA de las
+    capas sin batería ni voz y las notas del bajo de la suya, con un solo botón; se corrigen como
+    texto), **3 Letra** (Whisper, de la capa de voz), **4 Letra con acordes** (se monta sola en
+    cuanto están la letra y los acordes, y se vuelve a montar si cambian, mientras no se corrija a
+    mano; con **Ajustar los cambios de acorde a los golpes del bajo**, de entrada, cada cambio va
+    al ataque de la nota del bajo más cercana a menos de 0,25 s que sea su bajo o su raíz, o a la
+    más cercana a menos de 0,1 s: más justo que lo que da el modelo), **5 Revisar** (la **hoja**,
+    con los acordes encima de la letra, resalta la línea que suena y va siguiendo a la canción;
+    tocar una línea lleva la canción allí; en **Texto**, el ChordPro para corregir; «Ya la he
+    repasado» la marca) y **6 Guardar y exportar** (**Guardar en ChordBook**, tras confirmarlo,
+    cambia la letra y los acordes de la canción por estos; **Abrir en el editor**, sin guardar;
+    copiarla en ChordPro; la partitura, pronto). **Sacarlo todo** hace los pasos que falten, uno
+    tras otro (para dejarlo trabajando); lo montado, lo corregido, si está repasada y cuándo se
+    guardó se quedan en el navegador, por canción. **Frecuencias** (avanzado) es lo de antes:
+    el mapa del sonido, con un selector de **capa** (todo o una sola: voz, bajo, batería…) si la
+    canción está separada, y los **acordes al oído**. Con él se puede oír solo la voz,
+    solo el bajo, quitar la voz, un lado… sin IA. El mapa
+    va en una **cuadrícula fija**: de dónde viene (la posición estéreo) y su
     frecuencia (de 30 Hz a 16 kHz, en escala logarítmica). La posición va como una brújula: el
     centro al norte, la izquierda al oeste, la derecha al este y los extremos al sur, en 16
     columnas (dos por rumbo; más marcados los bordes de cada rumbo). La frecuencia va por notas:

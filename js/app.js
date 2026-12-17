@@ -473,6 +473,21 @@ function mixerChannel() {
       else if (noEdit(song)) toast('Esta canción no se puede editar aquí');
       else { aiDraft = { id: song.id, text: m.text }; go(`#/edit/${encodeURIComponent(song.id)}`); window.focus(); }
     }
+    // «Guardar en ChordBook» (en la ventana, tras confirmarlo): la letra y los acordes nuevos, en la canción
+    else if (m.type === 'saveSong' && typeof m.text === 'string' && mixer.song) {
+      const song = findSong(m.id);
+      const lines = song ? parse(m.text).lines : [];
+      if (!song) toast('Esa canción ya no está en ChordBook');
+      else if (noEdit(song)) toast('Esta canción no se puede editar aquí');
+      else if (!lines.length) toast('No hay nada que guardar');
+      else {
+        song.lines = lines;
+        save(song);
+        mixer.chan.postMessage({ type: 'saved', id: song.id, key: m.key || null });
+        toast(`Guardada «${song.title}» con la letra y los acordes sacados`);
+        if (location.hash.startsWith(songHref(song.id))) route(); // si se está viendo, que se vea lo nuevo
+      }
+    }
   };
   // Si la ventana ya estaba abierta (la app se ha recargado o actualizado), que vuelva a saludar.
   mixer.chan.postMessage({ type: 'hi' });

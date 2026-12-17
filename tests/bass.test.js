@@ -33,3 +33,15 @@ test('bajo: silencio, nada', async () => {
   const { notes } = await bassLine(new Float32Array(48000), 48000);
   assert.deepEqual(notes, []);
 });
+
+test('acordes al golpe del bajo: su nota antes que la más cercana', async () => {
+  const { snapChords } = await import('../js/bass.js');
+  const ev = [[0.1, 1.9, 0, ''], [2.15, 1.8, 9, 'm'], [3.95, 2, 5, '', 9]];
+  // El bajo: Do en 0, La en 2,0 (y un Mi de paso en 2,1), La en 4,05 (el bajo del F/A), Fa en 3,9
+  const bass = [[0, 0.5, 0], [2.0, 0.1, 9], [2.1, 0.3, 4], [3.9, 0.1, 5], [4.05, 0.5, 9]];
+  const r = snapChords(ev, bass);
+  assert.deepEqual(r.map((e) => e[0]), [0, 2, 4.05]);
+  assert.deepEqual(r.map((e) => e[1]), [2, 2.05, 1.9]);
+  // Sin bajo cerca: se queda
+  assert.deepEqual(snapChords([[1, 1, 0, '']], [[3, 1, 0]]).map((e) => e[0]), [1]);
+});
