@@ -66,10 +66,12 @@
     </div>
     <section class="mx-ch" id="mx-ch" aria-label="Acordes" hidden>
       <div class="mx-ch-h">
+        <div class="mx-seg" role="group" aria-label="Cómo se sacan" id="mx-ch-src"><button type="button" data-src="ear" aria-pressed="true" title="De lo que suena (lo elegido), mientras suena">Al oído</button><button type="button" data-src="ai" aria-pressed="false" title="Con un modelo de IA (9 MB, en este navegador), de la canción entera: lo separado sin batería ni voz, o lo grabado">Con IA</button></div>
         <b id="mx-ch-of"></b><span id="mx-ch-key"></span><span id="mx-ch-secs"></span>
+        <button type="button" id="mx-ch-ai" hidden>Sacar con IA</button><span id="mx-ch-aimsg"></span>
         <button type="button" id="mx-ch-setkey" hidden title="Guardar esta tonalidad como el tono original de la canción en ChordBook">Usar como tono original</button>
       </div>
-      <div class="mx-ch-min">
+      <div class="mx-ch-min" id="mx-ch-minrow">
         <label for="mx-ch-min" title="Un acorde dura por lo menos esto (en tiempos del pulso de la canción): no salta por cualquier nota de paso, y en cada intervalo sale el que mejor encaja con todo lo que suena en él">Mínimo por acorde</label>
         <input type="range" id="mx-ch-min" min="0" max="4" step="1" value="2">
         <output id="mx-ch-min-v" for="mx-ch-min"></output>

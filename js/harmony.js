@@ -309,11 +309,11 @@ const r2 = (x) => Math.round(x * 100) / 100;
 export const pcText = (pc, latin = false) => (latin ? LA : EN)[mod12(pc)];
 const clockText = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 /**
- * Acordes ([t, d, raíz, sufijo], en el tono original) en texto, en el tono en que se toca (off):
+ * Acordes ([t, d, raíz, sufijo, bajo?], en el tono original) en texto, en el tono en que se toca (off):
  * una línea por acorde, «minuto  acorde  duración» («0:01.5  Am  2»).
  */
 export function chordsText(ev, { latin = false, off = 0 } = {}) {
-  return ev.map((e) => `${clockText(e[0]).padEnd(7)} ${`${pcText(e[2] + off, latin)}${e[3]}`.padEnd(6)} ${e[1]}`).join('\n');
+  return ev.map((e) => `${clockText(e[0]).padEnd(7)} ${`${pcText(e[2] + off, latin)}${e[3]}${Number.isInteger(e[4]) ? `/${pcText(e[4] + off, latin)}` : ''}`.padEnd(6)} ${e[1]}`).join('\n');
 }
 /** Lee ese texto: { ev, errors: [número de línea…] } (en el tono original). Vacías y # no cuentan. */
 export function parseChords(text, { off = 0 } = {}) {
@@ -323,10 +323,12 @@ export function parseChords(text, { off = 0 } = {}) {
     if (!l || l.startsWith('#')) return;
     const m = /^(?:(\d+):)?(\d+(?:[.,]\d+)?)\s+(\S+)\s+(\d+(?:[.,]\d+)?)$/.exec(l);
     const t = m ? Number(m[1] || 0) * 60 + Number(m[2].replace(',', '.')) : NaN, d = m ? Number(m[4].replace(',', '.')) : NaN;
-    const r = m && /^(do|re|mi|fa|sol|la|si|[a-g])([#b♯♭]?)(.*)$/i.exec(m[3]);
+    const r = m && /^(do|re|mi|fa|sol|la|si|[a-g])([#b♯♭]?)(.*?)(?:\/(do|re|mi|fa|sol|la|si|[a-g])([#b♯♭]?))?$/i.exec(m[3]);
     if (!m || !(d > 0) || !r || r[3].length > 10) { errors.push(i + 1); return; }
-    const pc = BASE[r[1].toLowerCase()] + (r[2] === '#' || r[2] === '♯' ? 1 : r[2] === 'b' || r[2] === '♭' ? -1 : 0);
-    ev.push([r2(t), r2(d), mod12(pc - off), r[3]]);
+    const pcOf = (n, a) => BASE[n.toLowerCase()] + (a === '#' || a === '♯' ? 1 : a === 'b' || a === '♭' ? -1 : 0);
+    const e = [r2(t), r2(d), mod12(pcOf(r[1], r[2]) - off), r[3]];
+    if (r[4]) e.push(mod12(pcOf(r[4], r[5]) - off)); // el bajo («C/E»)
+    ev.push(e);
   });
   return { ev: ev.sort((a, b) => a[0] - b[0]), errors };
 }
