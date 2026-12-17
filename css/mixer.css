@@ -158,6 +158,9 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: v
 .mx-st-s button[aria-pressed=true] .emo { opacity: 1; }
 .mx-st-s button[aria-pressed=true]::before { background: var(--accent); }
 .mx-st-s input { width: 100%; accent-color: var(--accent); }
+.mx-kara { display: grid; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.mx-kara #mx-kara-txt { font-size: 13px; color: var(--muted); flex: 1 1 18em; }
+.mx-kara progress { width: 100%; }
 .mx-st-foot { margin-top: 8px; }
 #mx-st-size { margin-right: auto; }
 .mx-st-batch { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
@@ -271,6 +274,10 @@ button:disabled { cursor: default; }
 .mx-mass-t tr.run { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .mx-mass-t .ok { color: var(--ok); font-weight: 600; }
 .mx-mass-t .no { color: var(--muted); }
+.mx-mass-t .est { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mx-mass-t small { color: var(--muted); }
+.mx-mass-eta { margin: 0; font-size: 14px; color: var(--ink); }
+.mx-mass-eta:empty { display: none; }
 .mx-mass-t .go { color: var(--accent); font-weight: 600; }
 .mx-mass-t button { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .mx-next { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
