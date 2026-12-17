@@ -560,9 +560,10 @@ export function parseLyrics(text, orig = []) {
  * La canción en ChordPro: cada línea de letra con sus acordes encima, en la palabra en que suenan
  * (dentro de la palabra si caen bien entrada en ella), y los acordes sin letra (intro, solos,
  * entre estrofas) en su propia línea. `ev`: [t, d, raíz, sufijo, bajo?]; `name(e)`: el nombre.
- * Entre líneas con un hueco grande, una en blanco.
+ * Entre líneas con un hueco grande, una en blanco. Si se pasa `times` (un array), se llena con el
+ * minuto de cada línea del texto (null en las vacías).
  */
-export function buildSong(lines, ev, name, { gap = 3.5 } = {}) {
+export function buildSong(lines, ev, name, { gap = 3.5, times = null } = {}) {
   const chords = [];
   for (const e of [...ev].sort((a, b) => a[0] - b[0])) {
     const n = name(e);
@@ -570,11 +571,13 @@ export function buildSong(lines, ev, name, { gap = 3.5 } = {}) {
     chords.push({ t: e[0], n });
   }
   const at = (t) => { let c = null; for (const x of chords) { if (x.t <= t + 0.05) c = x; else break; } return c; };
-  const out = [];
+  const out = [], outT = [];
+  const emit = (line, t) => { out.push(line); outT.push(t); };
+  const blank = () => { if (out.length && out.at(-1) !== '') emit('', null); };
   let ci = 0;
   const loose = (until) => {
     const list = [];
-    while (ci < chords.length && chords[ci].t < until) list.push(chords[ci++].n);
+    while (ci < chords.length && chords[ci].t < until) list.push(chords[ci++]);
     return list;
   };
   lines.forEach((l, li) => {
@@ -584,36 +587,37 @@ export function buildSong(lines, ev, name, { gap = 3.5 } = {}) {
     const before = loose(start);
     const prevEnd = li ? lines[li - 1].e : -Infinity;
     if (before.length) {
-      if (out.length && out.at(-1) !== '') out.push('');
-      out.push(before.map((n) => `[${n}]`).join(' '));
-      out.push('');
-    } else if (li && l.t - prevEnd >= gap && out.at(-1) !== '') out.push('');
+      blank();
+      emit(before.map((c) => `[${c.n}]`).join(' '), before[0].t);
+      blank();
+    } else if (li && l.t - prevEnd >= gap) blank();
     // Los de la línea, en su palabra
     const end = li + 1 < lines.length ? Math.min(lines[li + 1].t, words.at(-1).e + 1.5) - 0.25 : words.at(-1).e + 1.5;
     const mine = loose(end);
-    const marks = words.map(() => []); // por palabra: [{ pos, n }]
-    if (!mine.length || (chords[ci - mine.length]?.t ?? 0) > words[0].t + 0.15) {
+    const marks = words.map(() => []); // por palabra: [{ pos, n, k }]
+    if (!mine.length || mine[0].t > words[0].t + 0.15) {
       const held = at(start); // el que viene sonando de antes, al principio
       if (held) marks[0].push({ pos: 0, n: held.n, k: -1 });
     }
-    for (let k = ci - mine.length; k < ci; k++) {
-      const c = chords[k];
+    mine.forEach((c, k) => {
       let wi = 0;
       for (let i = 0; i < words.length; i++) if (words[i].t <= c.t + 0.15) wi = i;
       const w = words[wi];
       let pos = 0;
       const frac = (c.t - w.t) / Math.max(0.05, w.e - w.t);
       if (frac > 0.35 && frac < 1 && w.w.length >= 4) pos = Math.max(1, Math.min(w.w.length - 1, Math.round(frac * w.w.length)));
-      else if (frac >= 1 && wi + 1 < words.length) { marks[wi + 1].push({ pos: 0, n: c.n, k }); continue; }
+      else if (frac >= 1 && wi + 1 < words.length) { marks[wi + 1].push({ pos: 0, n: c.n, k }); return; }
       marks[wi].push({ pos, n: c.n, k });
-    }
-    out.push(words.map((w, i) => {
+    });
+    emit(words.map((w, i) => {
       let s = w.w;
       for (const m of [...marks[i]].sort((a, b) => b.pos - a.pos || b.k - a.k)) s = `${s.slice(0, m.pos)}[${m.n}]${s.slice(m.pos)}`;
       return s;
-    }).join(' '));
+    }).join(' '), l.t);
   });
   const rest = loose(Infinity);
-  if (rest.length) { out.push(''); out.push(rest.map((n) => `[${n}]`).join(' ')); }
-  return `${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
+  if (rest.length) { blank(); emit(rest.map((c) => `[${c.n}]`).join(' '), rest[0].t); }
+  while (out.length && out.at(-1) === '') { out.pop(); outT.pop(); }
+  if (times) times.push(...outT);
+  return `${out.join('\n')}\n`;
 }

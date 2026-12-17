@@ -160,3 +160,11 @@ test('transcribir: el bucle de ventanas con un modelo de mentira', async () => {
   assert.deepEqual(r.segs[0].words.map((w) => w.w), ['hola', 'mundo']);
   assert.ok(r.segs[1].t > 30 && r.segs[1].t < 32, `segunda en ${r.segs[1].t}`);
 });
+
+test('canción: el minuto de cada línea', () => {
+  const lines = [{ t: 4, e: 5, text: 'hola', words: [{ w: 'hola', t: 4, e: 5 }] }];
+  const times = [];
+  const txt = buildSong(lines, [[0, 4, 0, ''], [4, 2, 7, '']], (e) => ['C', '', '', '', '', '', '', 'G'][e[2]], { times });
+  assert.equal(txt, '[C]\n\n[G]hola\n');
+  assert.deepEqual(times, [0, null, 4]);
+});

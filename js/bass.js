@@ -112,3 +112,33 @@ export async function bassLine(x, sr, opts = {}) {
 
 /** Nombre con octava (científica: La1 = 55 Hz). */
 export const octaveOf = (midi) => Math.floor(midi / 12) - 1;
+
+/**
+ * Ajusta cada cambio de acorde ([t, d, raíz, sufijo, bajo?]) al ataque de una nota del bajo
+ * ([t, …, nota]): la más cercana a menos de `win` s que sea su bajo (o su raíz) o, si no hay, la
+ * más cercana a menos de `near` s. Sin pisar el anterior ni el siguiente; las duraciones, hasta el
+ * siguiente (el último acaba donde acababa).
+ */
+export function snapChords(ev, bass, { win = 0.25, near = 0.1 } = {}) {
+  const out = ev.map((e) => [...e]).sort((a, b) => a[0] - b[0]);
+  if (!bass?.length || !out.length) return out;
+  const end = out.at(-1)[0] + out.at(-1)[1];
+  for (let i = 0; i < out.length; i++) {
+    const e = out[i], want = Number.isInteger(e[4]) ? e[4] : e[2];
+    const lo = i ? out[i - 1][0] + 0.05 : -Infinity, hi = i + 1 < out.length ? out[i + 1][0] - 0.05 : Infinity;
+    let best = null, bd = Infinity, any = null, ad = Infinity;
+    for (const b of bass) {
+      const d = Math.abs(b[0] - e[0]);
+      if (d > win || b[0] <= lo || b[0] >= hi) continue;
+      if (((b[2] % 12) + 12) % 12 === want && d < bd) { best = b[0]; bd = d; }
+      if (d <= near && d < ad) { any = b[0]; ad = d; }
+    }
+    const t = best ?? any;
+    if (t != null) e[0] = Math.round(t * 100) / 100;
+  }
+  for (let i = 0; i < out.length; i++) {
+    const next = i + 1 < out.length ? out[i + 1][0] : end;
+    out[i][1] = Math.round(Math.max(0.05, next - out[i][0]) * 100) / 100;
+  }
+  return out;
+}

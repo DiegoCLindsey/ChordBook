@@ -147,3 +147,65 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #
 .mx-ly progress[hidden], .mx-ly-song[hidden], #mx-ly-msg:empty { display: none; }
 #mx-ly-cur { font-size: 18px; font-weight: 600; color: var(--ink); }
 .mx-ly-song { display: grid; gap: 8px; }
+
+/* Pestañas y pasos («De la canción a la hoja») */
+[hidden] { display: none !important; }
+.mx-tabs { align-self: flex-start; }
+.mx-tabs button { min-height: 36px; font-size: 13px; }
+.mx-tabs small { font-weight: 400; opacity: 0.75; margin-left: 4px; }
+.mx-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.mx-primary:disabled { opacity: 0.45; cursor: default; }
+button:disabled { cursor: default; }
+.mx-pipe { display: grid; gap: 10px; }
+.mx-pipe-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; background: var(--scr); border-radius: 14px; padding: 12px 14px; }
+.mx-pipe-intro { flex: 1 1 260px; font-size: 13px; color: var(--muted); }
+.mx-all-msg { flex-basis: 100%; font-size: 13px; color: #e8c170; }
+.mx-all-msg:empty { display: none; }
+.mx-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; counter-reset: none; }
+.mx-step { background: var(--scr); border-radius: 14px; border: 1px solid transparent; }
+.mx-step[data-state=run] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.mx-step-h { width: 100%; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 12px; background: transparent; border: 0; border-radius: 14px; padding: 10px 14px; min-height: 56px; text-align: left; font-weight: 400; }
+.mx-step-h:hover { background: #171a22; }
+.mx-step-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 700 14px system-ui, sans-serif; border: 2px solid #3a404c; color: var(--muted); }
+.mx-step[data-state=ready] .mx-step-n { border-color: var(--ink); color: var(--ink); }
+.mx-step[data-state=run] .mx-step-n { border-color: var(--accent); color: var(--accent); animation: mx-pulse 1.2s ease-in-out infinite; }
+.mx-step[data-state=done] .mx-step-n { background: #2f9e5a; border-color: #2f9e5a; color: #fff; }
+.mx-step[data-state=blocked] .mx-step-t { opacity: 0.6; }
+@keyframes mx-pulse { 50% { box-shadow: 0 0 0 5px rgb(255 90 54 / 0.2); } }
+@media (prefers-reduced-motion: reduce) { .mx-step[data-state=run] .mx-step-n { animation: none; } }
+.mx-step-t { display: grid; line-height: 1.25; }
+.mx-step-t b { font-size: 15px; }
+.mx-step-t small { font-size: 12px; color: var(--muted); }
+.mx-step-sum { font-size: 12px; color: var(--muted); text-align: right; max-width: 22em; }
+.mx-step[data-state=done] .mx-step-sum { color: #7fd6a0; }
+.mx-step[data-state=run] .mx-step-sum { color: var(--ink); }
+.mx-step-b { display: grid; gap: 10px; padding: 0 14px 14px 56px; }
+.mx-step-b .mx-ch, .mx-step-b .mx-st { border-top: 0; margin-top: 0; padding-top: 0; display: grid; gap: 8px; }
+.mx-guide { font-size: 13px; color: var(--muted); }
+.mx-guide:empty { display: none; }
+.mx-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.mx-row button { min-height: 36px; font-size: 13px; }
+.mx-run-msg { font-size: 13px; color: var(--muted); }
+.mx-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.mx-check input { accent-color: var(--accent); }
+@media (max-width: 560px) {
+  .mx-step-h { grid-template-columns: auto 1fr; }
+  .mx-step-sum { grid-column: 2; text-align: left; }
+  .mx-step-b { padding-left: 14px; }
+}
+
+/* La hoja (revisar): acordes encima de la letra, la línea que suena resaltada */
+.mx-sheet { max-height: 55vh; overflow-y: auto; background: #0f1117; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 16px; line-height: 1.25; }
+.mx-sl { display: flex; flex-wrap: wrap; align-items: flex-end; padding: 3px 6px; border-radius: 8px; min-height: 1.6em; }
+.mx-sl.gap { min-height: 0.8em; }
+.mx-sl[data-t] { cursor: pointer; }
+.mx-sl[data-t]:hover { background: #171a22; }
+.mx-sl.now { background: color-mix(in srgb, var(--accent) 18%, #171a22); }
+.mx-sc { display: inline-flex; flex-direction: column; white-space: pre; }
+.mx-sc b { color: var(--accent); font-size: 13px; min-height: 1.2em; padding-right: 0.5ch; }
+.mx-sl.only .mx-sc { margin-right: 1ch; }
+
+/* Frecuencias: qué capa se analiza */
+.mx-layers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 8px; font-size: 13px; color: var(--muted); }
+.mx-layers button { min-height: 30px; font-size: 12px; padding: 0 10px; }
+.mx-layers button[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
