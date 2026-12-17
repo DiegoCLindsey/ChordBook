@@ -26,6 +26,7 @@
   </header>
   <div class="mx-seg mx-tabs" id="mx-tabs" role="group" aria-label="Qué hacer">
     <button type="button" data-tab="song" aria-pressed="true" title="Sacar de la canción la letra con acordes y la línea de bajo, paso a paso, con IA">De la canción a la hoja</button>
+    <button type="button" data-tab="list" aria-pressed="false" title="Lo mismo para todas las canciones de la lista que suena, de una vez (para dejarlo trabajando) y luego repasarlas una a una">Toda la lista</button>
     <button type="button" data-tab="adv" aria-pressed="false" title="El mapa de frecuencias y posición, por capas: zonas, puertas, afinar y acordes al oído">Frecuencias <small>avanzado</small></button>
   </div>
   <p class="mx-tip" id="mx-tip" hidden><span>Para tenerlo al lado de ChordBook: clic derecho en esta pestaña → <b>«Añadir pestaña a la vista dividida»</b> (Chrome) y elige la de ChordBook.</span><button type="button" id="mx-tip-x" aria-label="Entendido">✕</button></p>
@@ -36,6 +37,7 @@
       <button type="button" id="mx-all-run" class="mx-primary" title="Hace los pasos que falten, uno tras otro: separar, acordes y bajo, letra y montarla">Sacarlo todo</button>
       <button type="button" id="mx-all-stop" hidden>Parar</button>
       <span id="mx-all-msg" class="mx-all-msg"></span>
+      <p class="mx-next" id="mx-next" hidden><span id="mx-next-t"></span><button type="button" id="mx-next-go">Abrirla</button></p>
     </div>
     <ol class="mx-steps">
       <li class="mx-step" id="mx-s1" data-step="1">
@@ -157,6 +159,30 @@
       </li>
     </ol>
   </div>
+  <section class="mx-mass" id="mx-mass" aria-label="Toda la lista" hidden>
+    <div class="mx-pipe-h">
+      <p id="mx-mass-intro"></p>
+      <div class="mx-mass-opts" role="group" aria-label="Qué hacer con cada canción">
+        <label><input type="checkbox" id="mx-mass-sep" checked> Separar en capas <small>las que falten: ChordBook las pone enteras, una a una, para grabarlas</small></label>
+        <label><input type="checkbox" id="mx-mass-ch" checked> Acordes y línea de bajo</label>
+        <label><input type="checkbox" id="mx-mass-ly" checked> Letra <small>(lo que más tarda)</small></label>
+        <label><input type="checkbox" id="mx-mass-redo"> Rehacer lo ya sacado <small>si no, solo lo que falte; lo corregido a mano en la hoja no se toca</small></label>
+        <label><input type="checkbox" id="mx-mass-quiet" checked> Sin sonido mientras trabaja <small>ChordBook tampoco suena; se graba igual</small></label>
+        <label><input type="checkbox" id="mx-mass-up"> Subir las capas a la nube <small>para tus otros dispositivos (7 días)</small></label>
+      </div>
+      <div class="mx-row">
+        <button type="button" id="mx-mass-run" class="mx-primary">Procesar la lista</button>
+        <button type="button" id="mx-mass-stop" hidden>Parar</button>
+      </div>
+      <p class="mx-all-msg" id="mx-mass-msg" role="status"></p>
+    </div>
+    <div class="mx-mass-wrap">
+      <table class="mx-mass-t">
+        <thead><tr><th scope="col">Canción</th><th scope="col">Capas</th><th scope="col">Acordes</th><th scope="col">Bajo</th><th scope="col">Letra</th><th scope="col">Hoja</th><th scope="col"><span class="sr">Repasar</span></th></tr></thead>
+        <tbody id="mx-mass-rows"></tbody>
+      </table>
+    </div>
+  </section>
   <main class="mx-scr" id="mx-adv" hidden>
     <div class="mx-layers" id="mx-layers" role="group" aria-label="Qué capa se analiza" hidden></div>
     <div class="mx-bar">

@@ -255,3 +255,23 @@ button:disabled { cursor: default; }
   .mx-print svg { display: block; width: 100% !important; height: auto !important; break-after: page; }
   .mx-print svg:last-child { break-after: auto; }
 }
+
+/* Toda la lista */
+.mx-mass { display: grid; gap: 10px; }
+.mx-mass-opts { display: grid; gap: 6px; font-size: 14px; }
+.mx-mass-opts label { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.mx-mass-opts small { color: var(--muted); font-size: 12px; }
+.mx-mass-wrap { background: var(--scr); border-radius: 12px; overflow-x: auto; }
+.mx-mass-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.mx-mass-t th { text-align: left; font: 600 12px system-ui, sans-serif; color: var(--muted); padding: 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.mx-mass-t td { padding: 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.mx-mass-t tr:last-child td { border-bottom: 0; }
+.mx-mass-t td:first-child { white-space: normal; min-width: 10em; }
+.mx-mass-t tr.cur td:first-child { font-weight: 600; }
+.mx-mass-t tr.run { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mx-mass-t .ok { color: var(--ok); font-weight: 600; }
+.mx-mass-t .no { color: var(--muted); }
+.mx-mass-t .go { color: var(--accent); font-weight: 600; }
+.mx-mass-t button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.mx-next { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

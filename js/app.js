@@ -445,6 +445,8 @@ function mixerChannel() {
     // «Separar toda la lista» (solo la pestaña que le cuenta qué suena)
     else if (m.type === 'batch' && mixer.song) { if (m.on) batchOn(); else batchOff(); }
     else if (m.type === 'batchPlay' && mixer.song && mixBatch.on) batchPlay(m.id);
+    // «Repasar» una de la lista: la canción, puesta en el reproductor (sin sonar)
+    else if (m.type === 'open' && mixer.song && typeof m.id === 'string' && !mixBatch.on) batchPlay(m.id, false);
     // La tonalidad sacada del audio, como tono original de la canción
     else if (m.type === 'key' && m.key && Number.isInteger(m.key.pc) && findSong(m.id)) {
       const song = findSong(m.id);
@@ -601,12 +603,12 @@ function batchOff(stop = false) {
   if (stop) mixer.chan?.postMessage({ type: 'batchStop' });
   acctReset();
 }
-/** Pone la canción id desde el principio y la hace sonar. */
-function batchPlay(id) {
+/** Pone la canción id desde el principio y la hace sonar (o, sin play, la deja puesta para repasarla). */
+function batchPlay(id, play = true) {
   const song = findSong(id), a = audioOf(song);
-  if (!song || !a) { mixer.chan?.postMessage({ type: 'batchEnd', id, error: true }); return; }
-  plog('lista: suena', id);
-  if (!listenOn()) { state.settings.listen = true; persistLocal(); syncPanelBtns(); }
+  if (!song || !a) { if (play) mixer.chan?.postMessage({ type: 'batchEnd', id, error: true }); return; }
+  plog(play ? 'lista: suena' : 'lista: repasar', id);
+  if (play && !listenOn()) { state.settings.listen = true; persistLocal(); syncPanelBtns(); }
   const panel = studyPanel();
   if (panel.hidden && study.mounted) studyRefresh?.();
   if (panel.hidden) studyShow(panel, true, true);
@@ -616,6 +618,7 @@ function batchPlay(id) {
   if (study.view && study.ctrl && study.songId === id && study.loaded === a) {
     study.fresh = 0;
     study.ended = false;
+    if (!play) return;
     study.ctrl.seek(0);
     study.pos = 0;
     study.at = performance.now();
@@ -624,7 +627,7 @@ function batchPlay(id) {
     return;
   }
   study.force = id;
-  study.wantPlay = true;
+  study.wantPlay = play;
   const v = study.view, l = batchList();
   const j = v && (v.src || null) === l.src ? v.queue.findIndex((x) => x.id === id) : -1;
   if (j >= 0) { v.goTo(j); studySync(v, true); return; }
