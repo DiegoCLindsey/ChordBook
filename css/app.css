@@ -1907,3 +1907,14 @@ body.aid-on .sp-send .menu-pop { top: calc(100% + 6px); bottom: auto; }
 .study.remote #sp-s { color: var(--accent); }
 /* Pistas llegando de otro del grupo: «Pistas 42%» */
 #sp-stems.getting { opacity: 1; font-variant-numeric: tabular-nums; cursor: progress; }
+
+/* Ajustes → Archivos */
+.files .set-row.col { align-items: stretch; gap: 0.6rem; }
+.files .set-row.col > .btn { align-self: flex-start; }
+.files-row .set-text { min-width: 0; }
+.files-row .set-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-parts { white-space: nowrap; letter-spacing: 0.1em; }
+.keep-parts { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.keep-parts .chip-btn { gap: 0.35rem; }
+.files-busy { color: var(--accent); font-weight: 600; }
+.files-wait { padding: 1rem; color: var(--muted); }

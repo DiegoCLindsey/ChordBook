@@ -17,7 +17,7 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor, hue } from './music.js';
-import { STEMS, ORT_GPU, PARTS, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
+import { STEMS, ORT_GPU, PARTS, visibleParts, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
@@ -755,7 +755,7 @@ try { stUse = localStorage.getItem('chordbook.mixer.stems.use') === '1'; } catch
 let vols = PARTS.map(() => ({ on: true, v: 1 }));
 try { const v = JSON.parse(localStorage.getItem('chordbook.mixer.stems.vols')); if (Array.isArray(v) && v.length >= STEMS.length) vols = PARTS.map((_, i) => v[i]).map((x) => ({ on: x?.on !== false, v: Number.isFinite(x?.v) ? Math.min(1.5, Math.max(0, x.v)) : 1 })); } catch { /* todas */ }
 /** Las partes que se ven y suenan: con la voz separada en principal y coros, esas dos en vez de la voz. */
-const partsOf = (st) => PARTS.filter((x) => x.parent == null).flatMap((x) => (st?.subs?.vocals && x.id === 'vocals' ? PARTS.filter((p) => p.parent === x.i) : [x]));
+const partsOf = visibleParts;
 /** Los volúmenes para el reproductor: lo que no se ve, callado. */
 function partGains(st) {
   const shown = new Set(partsOf(st).map((x) => x.i));

@@ -4,7 +4,7 @@
  * volumen y todas juntas, al motor del mezclador (las zonas, la afinación y los acordes siguen
  * valiendo). Donde no hay nada separado, suena lo capturado (live): se cruzan con un fundido.
  */
-import { PARTS, PACKET, OUT_SR, webCodecsOpus } from './stems.js';
+import { PARTS, REST, PACKET, OUT_SR, webCodecsOpus } from './stems.js';
 
 const BLOCK = 4; // segundos
 const PREROLL = 4; // paquetes de Opus antes de lo que hace falta (para que el decodificador entre)
@@ -107,15 +107,18 @@ export class StemPlayer {
  */
 export async function decodeBlock(st, k, only = null) {
   const sr = OUT_SR, n = BLOCK * sr, A = k * n;
-  const subs = st.subs?.vocals?.segs || [];
-  const bufs = (subs.length ? PARTS : PARTS.filter((x) => !x.parent)).map(() => new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr }));
+  const subs = st.subs?.vocals?.segs || [], rest = st.rest?.segs || [];
+  // Una por parte (las que no hay, en silencio)
+  const bufs = PARTS.map(() => new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr }));
   const jobs = [];
   const sub0 = PARTS.findIndex((x) => x.parent != null);
-  for (const [seg, base] of [...st.segs.map((x) => [x, 0]), ...subs.map((x) => [x, sub0])]) {
+  const all = [...st.segs.map((x) => [x, 0, st.desc]), ...subs.map((x) => [x, sub0, st.desc]), ...rest.map((x) => [x, REST.i, st.rest.desc || st.desc])];
+  for (const [seg, base, desc] of all) {
     const s0 = Math.round(seg.t0 * sr), la = Math.max(0, A - s0), lb = Math.min(seg.n, A + n - s0);
     if (lb <= la) continue;
-    const p0 = Math.max(0, Math.floor(la / PACKET) - PREROLL), p1 = Math.min(seg.stems[0].length, Math.ceil(lb / PACKET) + 1);
-    seg.stems.forEach((pk, s) => only && !only.has(base + s) ? null : jobs.push(decodeRange(st.desc, pk, p0, p1, (pos, L, R) => {
+    const np = Math.max(...seg.stems.map((pk) => pk.length)); // las que no se guardan, sin paquetes
+    const p0 = Math.max(0, Math.floor(la / PACKET) - PREROLL), p1 = Math.min(np, Math.ceil(lb / PACKET) + 1);
+    seg.stems.forEach((pk, s) => (only && !only.has(base + s)) || !pk.length ? null : jobs.push(decodeRange(desc, pk, p0, p1, (pos, L, R) => {
       // pos: muestra del tramo; lo que cae en [la, lb), a su sitio del bloque
       const from = Math.max(pos, la), to = Math.min(pos + L.length, lb);
       if (to <= from) return;

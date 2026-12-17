@@ -131,3 +131,32 @@ test('onnxF64toF32: las constantes float64 de un ONNX pasan a float32, sin cambi
   assert.deepEqual([...new Float32Array(model.slice(p, p + 12).buffer)], [0.5, -2.25, 3]);
   assert.equal(onnxF64toF32(model), 0, 'ya no queda ninguna');
 });
+
+test('pistas recortadas: has y «el resto» se guardan y se leen; se ven solo las que hay', async () => {
+  const { visibleParts, REST, PARTS } = await import('../js/stems.js');
+  const { applyKeep, wanted, trims } = await import('../js/stems-keep.js');
+  const pk = (n, v) => Array.from({ length: n }, (_, i) => new Uint8Array([v, i]));
+  const st = { sr: 48000, desc: new Uint8Array([1, 2]), segs: [{ t0: 0, n: 1920, stems: STEMS.map((_, s) => pk(2, s)) }],
+    subs: { vocals: { segs: [{ t0: 0, n: 1920, stems: [pk(2, 10), pk(2, 11)] }] } } };
+  assert.deepEqual(visibleParts(st).map((p) => p.id), ['drums', 'bass', 'other', 'vocals.lead', 'vocals.back', 'guitar', 'piano']);
+  // Solo el bajo y los coros
+  const keep = { mode: 'some', parts: ['bass', 'vocals.back'] };
+  assert.ok(trims(st, keep));
+  const out = await applyKeep(st, keep);
+  assert.deepEqual(out.has, [1, 7]);
+  assert.deepEqual(out.segs[0].stems.map((p) => p.length), [0, 2, 0, 0, 0, 0]);
+  assert.deepEqual(out.subs.vocals.segs[0].stems.map((p) => p.length), [0, 2]);
+  const back = unpackStems(packStems(out));
+  assert.deepEqual(back.has, [1, 7]);
+  assert.deepEqual(visibleParts(back).map((p) => p.id), ['bass', 'vocals.back']);
+  assert.ok(!trims(back, keep), 'ya está como se quiere');
+  // Con «el resto» guardado (y su configuración de Opus)
+  const mixed = { ...st, subs: undefined, has: [3], segs: [{ t0: 0, n: 1920, stems: STEMS.map((_, s) => (s === 3 ? pk(2, 3) : [])) }], rest: { desc: new Uint8Array([9]), segs: [{ t0: 0, n: 1920, stems: [pk(2, 20)] }] } };
+  const r = unpackStems(packStems(mixed));
+  assert.deepEqual([...r.rest.desc], [9]);
+  assert.deepEqual([...r.rest.segs[0].stems[0][1]], [20, 1]);
+  assert.deepEqual(visibleParts(r).map((p) => p.id), ['vocals', 'rest']);
+  assert.ok(wanted({ mode: 'mix' }).has(REST.i) && PARTS.at(-1) === REST);
+  assert.equal(await applyKeep(st, { mode: 'none' }), null);
+  assert.equal(await applyKeep(st, { mode: 'all' }), st);
+});
