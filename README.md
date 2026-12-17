@@ -189,28 +189,28 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     cuando cambia de verdad (otra canción, una pausa, al cerrarlo o al salir de la app), no cada
     segundo; manda lo último que se hizo en cualquiera de ellos. Si en un dispositivo está
     sonando algo, no se lo cambia otro.
-    **Mando a distancia** (con la nube de ChordBook en Google; `js/remote.js`): cada pestaña con
-    algo en el reproductor publica su estado en `users/{uid}/data/live/devices/{id}` (qué
-    canción y de qué lista, si suena o está en pausa, y por dónde iba con la hora de ese
-    momento). Las demás de la misma cuenta lo ven: dentro de su reproductor, una franja
-    arriba («Dos · Sonando en el móvil»); si no lo tienen abierto, una barra suelta encima de
-    las pestañas. **Los mismos botones** del reproductor manejan el otro (como Spotify Connect):
-    si aquí no suena nada y allí sí (o allí se tocó después), la cabecera enseña su canción
-    («2/3 · Sonando en el ordenador», el progreso se calcula) y el play, anterior y siguiente
-    son para él; la franja solo dice «Los botones manejan el ordenador» y lleva «Escuchar
-    aquí». Al sonar algo aquí, los botones vuelven a ser de aquí. La barra suelta (sin
-    reproductor aquí) lleva sus propios botones. Desde ahí se para, se sigue, se pasa a la anterior o la siguiente y
-    **«Escuchar aquí»**: allí se para (y avisa «Sigue sonando en el ordenador») y aquí se abre
-    el reproductor con la misma lista y canción y sigue por donde iba. Funciona igual en los
-    dos sentidos. Las órdenes van a `…/live/cmds/{id}` (la última para cada pestaña) y solo se
-    hacen si son recientes (30 s). Por dónde va **no se manda cada segundo**: solo al dar al
-    play o a la pausa, al cambiar de canción o al saltar (más de 3 s fuera de lo previsto), y
-    los demás lo calculan con la hora; aparte, cada 2 min, que la pestaña sigue ahí (sin
-    señales en 5 min, o al cerrarla, desaparece). Si aquí suena algo, solo salen los otros que
-    también suenan. Cada pestaña es un dispositivo (su id va en `sessionStorage`).
+    **Un solo reproductor por cuenta** (con la nube de ChordBook en Google; `js/remote.js`):
+    `users/{uid}/data/live` guarda el estado del reproductor de la cuenta (qué lista y canción,
+    abierto o cerrado, si suena, por dónde va con la hora de ese momento y en qué dispositivo).
+    Todos los dispositivos conectados ven lo mismo. **Al abrir la app, primero se mira qué
+    había**: el reproductor se pone igual (lista, canción, punto) y, si no está sonando en otro
+    sitio, este se queda el control. **Manda el último que lo toca**: dar al play (o al ▶ de una
+    canción) en un dispositivo hace que suene en él, y en el que sonaba se calla («Sigue sonando
+    en el ordenador»). Mientras suena en otro, aquí la cabecera enseña su canción («2/3 · Sonando
+    en el ordenador», el progreso se calcula) y el play, anterior y siguiente lo manejan allí; la
+    franja de arriba lleva **«Escuchar aquí»** (allí se para y aquí sigue por donde iba). Sin el
+    reproductor abierto, una barra suelta con sus botones. En una pantalla con su hoja (una
+    canción, el modo continuo), el reproductor parado sigue a lo que se lee sin cambiar el de los
+    demás; al salir, vuelve al de la cuenta. Por dónde va no se manda cada segundo: al dar al play
+    o a la pausa, al cambiar de canción o al saltar, y cada 2 min mientras suena (sin señales en
+    5 min, se da por ido; al cerrar la pestaña queda en pausa). Las órdenes a quien suena van a
+    `…/live/cmds/{id}` y solo valen 30 s. **Conectado / Por libre** (en el pie del reproductor,
+    solo en ese dispositivo y sin subir nada): por libre, va a su aire y no toca el de la cuenta;
+    al volver a conectarse, mira qué había y se pone igual (si estaba sonando aquí, manda lo de
+    aquí).
     **Seguir en…** (el icono de ondas en el pie del reproductor, con su desplegable): manda lo
     que suena aquí a otro de tus dispositivos que esté conectado (aunque allí no suene nada:
-    cada pestaña conectada dice que está ahí, con el mismo latido de 2 min). Allí se abre el
+    cada pestaña conectada dice que está ahí, en `…/live/devices/{id}`, cada 2 min). Allí se abre el
     reproductor con la misma lista, canción y punto, y suena; aquí sigue sonando hasta que
     allí suene de verdad y entonces se para. Si en 12 s no ha sonado (el navegador de allí
     puede pedir un toque), avisa y aquí no se corta.

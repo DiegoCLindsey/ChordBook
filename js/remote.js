@@ -95,3 +95,14 @@ export function pickTarget(list, myId, here = {}, now = Date.now()) {
   const mine = Number(here.since) || 0;
   return otherDevices(list, myId, now).find((d) => d.st === 'playing' || (Number(d.since ?? d.at) || 0) > mine) || null;
 }
+
+/**
+ * Un solo reproductor por cuenta: users/{uid}/data/live guarda su estado (qué lista, qué canción,
+ * por dónde va, si suena y en qué dispositivo, dev). Manda el que lo tocó por última vez. Mientras
+ * suena en otro dispositivo (y da señales), aquí se ve lo mismo y los botones lo manejan allí; si
+ * no suena en ningún sitio, el primero que lo toque se lo queda (y suena en él).
+ */
+export const holds = (doc, now = Date.now()) => !!doc && doc.st === 'playing' && typeof doc.dev === 'string'
+  && now - (Number(doc.at) || 0) < GONE;
+/** Lo de la cuenta si está sonando en otro dispositivo (y manda él); si no, null. */
+export const elsewhere = (doc, myId, now = Date.now()) => (holds(doc, now) && doc.dev !== myId ? doc : null);
