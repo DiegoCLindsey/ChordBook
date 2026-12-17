@@ -11,6 +11,19 @@
 
 export const ORT_V = '1.31.1';
 export const ORT_CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_V}/dist/`;
+
+/** La tarjeta gráfica (WebGPU) más potente: con dos (la integrada y la dedicada), la dedicada. null si no hay. */
+export async function gpuAdapter() {
+  const g = globalThis.navigator?.gpu;
+  if (!g) return null;
+  try { return (await g.requestAdapter({ powerPreference: 'high-performance' })) || (await g.requestAdapter()); } catch { return null; }
+}
+/** Nombre corto de la tarjeta para enseñarlo («NVIDIA», «Intel»…), o ''. */
+export function gpuName(a) {
+  const v = String(a?.info?.vendor || '').toLowerCase();
+  const known = { nvidia: 'NVIDIA', intel: 'Intel', amd: 'AMD', ati: 'AMD', apple: 'Apple', qualcomm: 'Qualcomm', arm: 'ARM', google: 'Google' };
+  return known[v] || (v ? v[0].toUpperCase() + v.slice(1) : '');
+}
 export const MODEL_URL = 'https://huggingface.co/StemSplitio/htdemucs-6s-onnx/resolve/main/htdemucs_6s_fp16weights.onnx';
 /** Lo que se descarga (con su tamaño, para la barra de progreso si el servidor no lo dice). */
 export const FILES = [

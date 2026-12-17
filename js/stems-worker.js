@@ -1,7 +1,7 @@
 // Worker de la separación con IA: carga el motor (onnxruntime-web) y el modelo guardados en el
 // navegador, separa cada tramo escuchado en 6 pistas y las devuelve en Opus (WebCodecs).
 // Mensajes: { cmd: 'sep', segs: [{ t0, sr, L, R }] } → { type: 'status' | 'progress' | 'seg' | 'done' | 'error' }.
-import { FILES, ORT_GPU, MODEL_SR, SEG, STEMS, OUT_SR, Resampler, resample, chunkStarts, OverlapAdd, modelFile, onnxF64toF32 } from './stems.js';
+import { FILES, ORT_GPU, MODEL_SR, SEG, STEMS, OUT_SR, Resampler, resample, chunkStarts, OverlapAdd, modelFile, onnxF64toF32, gpuAdapter } from './stems.js';
 
 let ort = null, session = null, gpu = false;
 const say = (m, tr) => self.postMessage(m, tr || []);
@@ -13,6 +13,8 @@ async function openGpu() {
     g.env.wasm.wasmBinary = await modelFile(ORT_GPU[1].url);
     g.env.wasm.numThreads = 1;
     g.env.logLevel = 'error';
+    const ad = await gpuAdapter(); // la dedicada si hay dos (si no, el navegador coge la integrada)
+    if (ad) g.env.webgpu.adapter = ad;
     say({ type: 'status', text: 'Preparando el modelo en la tarjeta gráfica…' });
     const model = new Uint8Array(await modelFile(FILES[2].url));
     onnxF64toF32(model); // su iSTFT va en float64, que la tarjeta no tiene

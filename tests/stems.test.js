@@ -160,3 +160,18 @@ test('pistas recortadas: has y «el resto» se guardan y se leen; se ven solo la
   assert.equal(await applyKeep(st, { mode: 'none' }), null);
   assert.equal(await applyKeep(st, { mode: 'all' }), st);
 });
+
+test('la tarjeta gráfica: se pide la potente y se nombra corto', async () => {
+  const { gpuAdapter, gpuName } = await import('../js/stems.js');
+  assert.equal(gpuName({ info: { vendor: 'nvidia' } }), 'NVIDIA');
+  assert.equal(gpuName({ info: { vendor: 'intel' } }), 'Intel');
+  assert.equal(gpuName({ info: { vendor: 'mesa' } }), 'Mesa');
+  assert.equal(gpuName(null), '');
+  const asked = [];
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu: { requestAdapter: async (o) => { asked.push(o?.powerPreference); return o ? null : { info: { vendor: 'intel' } }; } } } });
+  try {
+    assert.equal(gpuName(await gpuAdapter()), 'Intel'); // si la potente no la da, la que haya
+    assert.deepEqual(asked, ['high-performance', undefined]);
+  } finally { if (old) Object.defineProperty(globalThis, 'navigator', old); else delete globalThis.navigator; }
+});
