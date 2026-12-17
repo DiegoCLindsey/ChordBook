@@ -429,7 +429,7 @@ function drawStems() {
   if (st) {
     $('#mx-st-use').checked = stUse;
     const grid = $('#mx-st-grid');
-    if (!grid.children.length) grid.innerHTML = STEMS.map((x, i) => `<div class="mx-st-s"><button type="button" data-stem="${i}" aria-pressed="true">${x.emoji} ${esc(x.name)}</button><input type="range" data-vol="${i}" min="0" max="150" step="5" value="100" aria-label="Volumen de ${esc(x.name.toLowerCase())}"></div>`).join('');
+    if (!grid.children.length) grid.innerHTML = STEMS.map((x, i) => `<div class="mx-st-s"><button type="button" data-stem="${i}" aria-pressed="true"><span class="emo" aria-hidden="true">${x.emoji}</span>${esc(x.name)}</button><input type="range" data-vol="${i}" min="0" max="150" step="5" value="100" aria-label="Volumen de ${esc(x.name.toLowerCase())}"></div>`).join('');
     grid.querySelectorAll('[data-stem]').forEach((el) => el.setAttribute('aria-pressed', String(vols[el.dataset.stem].on)));
     grid.querySelectorAll('[data-vol]').forEach((el) => { el.value = String(Math.round(vols[el.dataset.vol].v * 100)); el.title = `${el.value} %`; });
     $('#mx-st-size').textContent = `Lo separado de esta canción ocupa ${mb(st.bytes || 0)}`;

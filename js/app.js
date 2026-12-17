@@ -962,7 +962,7 @@ function makeStems(host) {
     const span = st && stemsSpan(st);
     host.innerHTML = !st ? '<p class="small muted">Cargando las pistas…</p>'
       : `<p class="small muted">Pistas con IA${span.secs < span.end - 1 ? ` (separado ${clock(span.secs)} de ${clock(span.end)}: lo demás, en silencio)` : ` · ${clock(span.end)}`} · toca para quitar o poner; doble toque: solo esa</p>
-      <div class="sp-stems-row" role="group" aria-label="Pistas">${STEMS.map((x, i) => `<button type="button" class="chip-btn sp-stem" data-stem="${i}" aria-pressed="${on[i]}" aria-label="${esc(x.name)}" title="${esc(x.name)}">${x.emoji}${x.mark ? `<i aria-hidden="true">${x.mark}</i>` : ''}</button>`).join('')}</div>`;
+      <div class="sp-stems-row" role="group" aria-label="Pistas">${STEMS.map((x, i) => `<button type="button" class="chip-btn sp-stem" data-stem="${i}" aria-pressed="${on[i]}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><span class="emo">${x.emoji}</span></button>`).join('')}</div>`;
   };
   const save = () => { kv.set(STEMS_ON_KEY, JSON.stringify(on)).catch(() => {}); gains(); host.querySelectorAll('[data-stem]').forEach((b) => b.setAttribute('aria-pressed', String(on[b.dataset.stem]))); };
   host.addEventListener('click', (e) => { const b = e.target.closest('[data-stem]'); if (!b) return; on[b.dataset.stem] = !on[b.dataset.stem]; save(); });
