@@ -1225,7 +1225,7 @@ let list = { name: '', items: [] }; // la lista del reproductor de ChordBook: [{
 const have = new Set(); // enlaces con pistas en este navegador
 let upOn = false;
 try { upOn = localStorage.getItem('chordbook.mixer.stems.up') === '1'; } catch { /* no */ }
-const batch = { on: false, cur: null, curAt: 0, wait: [], sep: null, done: 0, up: 0, fail: 0, lock: null, upQ: Promise.resolve(), ups: new Map() };
+const batch = { on: false, cur: null, curAt: 0, asks: 0, askAt: 0, wait: [], sep: null, done: 0, up: 0, fail: 0, lock: null, upQ: Promise.resolve(), ups: new Map() };
 const BATCH_NOTHING = 45000; // si en este rato no se ha grabado nada de una canción, se salta
 const todoItems = () => list.items.filter((x) => x.audio && !x.audio.startsWith('song:') && !have.has(x.audio));
 async function refreshHave() {
@@ -1274,6 +1274,8 @@ function batchNext() {
   batch.curAt = Date.now();
   batch.top = 0;
   batch.endAt = 0;
+  batch.asks = 0;
+  batch.askAt = Date.now();
   tapes.delete(it.audio); // desde cero (de otra vez puede haber trozos sueltos)
   say({ type: 'batchPlay', id: it.id });
   drawStems();
@@ -1328,6 +1330,28 @@ setInterval(() => {
   batch.endAt ||= Date.now();
   if (Date.now() - batch.endAt >= BATCH_END_GRACE) batchEnded({ id: it.id });
 }, 1000);
+// Y por lo que dura: si ya está grabada entera, ha acabado (aunque ChordBook no lo haya visto); si
+// pasa de sobra de lo que dura, también (con lo que haya). La app la para. Y si la app no ha puesto
+// la canción pedida, se le vuelve a pedir.
+const BATCH_RETRY = 15000;
+setInterval(() => {
+  const it = batch.cur;
+  if (!it) return;
+  const p = posState, here = !!p && p.id === it.id;
+  if (here) batch.askAt = Date.now();
+  else if (Date.now() - batch.askAt > BATCH_RETRY && batch.asks < 3) {
+    batch.asks++;
+    batch.askAt = Date.now();
+    say({ type: 'batchPlay', id: it.id });
+  }
+  const dur = here && p.dur > 5 ? p.dur : !it.durEst && it.dur > 5 ? it.dur : 0;
+  const runs = tapes.get(it.audio)?.runs(0.2) || [];
+  const whole = dur && runs.length && runs.at(-1)[1] >= dur - 1.5 && runs.reduce((t, [a, b]) => t + Math.min(b, dur) - Math.min(a, dur), 0) >= dur - 3;
+  const cap = dur ? dur + 90 : it.dur > 5 ? it.dur * 1.5 + 120 : 1200;
+  if (!whole && Date.now() - batch.curAt < cap * 1000) return;
+  say({ type: 'batchHalt', id: it.id });
+  batchEnded({ id: it.id });
+}, 2000);
 
 /** Subir unas pistas a la nube (lo hace la pestaña de ChordBook): una detrás de otra. */
 function batchUp(it) {

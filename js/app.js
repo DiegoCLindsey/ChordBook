@@ -446,6 +446,7 @@ function mixerChannel() {
     // «Separar toda la lista» (solo la pestaña que le cuenta qué suena)
     else if (m.type === 'batch' && mixer.song) { if (m.on) batchOn(); else batchOff(); }
     else if (m.type === 'batchPlay' && mixer.song && mixBatch.on) { batchWait(''); batchPlay(m.id); }
+    else if (m.type === 'batchHalt' && mixBatch.on && study.songId === m.id && !study.ended) { plog('lista: la para el mezclador'); studyEnded(); }
     else if (m.type === 'batchWait' && mixer.song) batchWait(mixBatch.on ? m.text || '' : '');
     // «Repasar» una de la lista: la canción, puesta en el reproductor (sin sonar)
     else if (m.type === 'open' && mixer.song && typeof m.id === 'string' && !mixBatch.on) batchPlay(m.id, false);
@@ -847,6 +848,12 @@ const fmtMark = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, 
  */
 function studyTick() {
   if (!study.view || !study.playing || !study.ctrl) { if (study.view && remote.acct) studyProg(); return; }
+  // Separando toda la lista: se sabe lo que dura, y ahí se para (sin esperar a que Spotify avise;
+  // a veces no lo hace, o vuelve a empezar). Solo si el último aviso ya era de los segundos finales.
+  if (mixBatch.on && study.dur > 5000 && !study.ended && study.pos >= study.dur - 8000 && studyNow() * 1000 >= study.dur - 700) {
+    plog('lista: fin por duración');
+    return studyEnded();
+  }
   studyProg();
   savePlayer();
   const i = studyIndex();
