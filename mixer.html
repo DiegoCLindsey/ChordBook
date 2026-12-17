@@ -3,10 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#12141b">
+  <meta name="theme-color" content="#f7f6f2">
   <title>Mezclador · ChordBook</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/mixer.css">
+  <script>
+    // El tema de la app (Ajustes → Tema), antes de pintar; mixer-page.js lo sigue si cambia.
+    try {
+      var t = localStorage.getItem('chordbook.theme') || ((JSON.parse(localStorage.getItem('chordbook.v1') || '{}') || {}).settings || {}).theme;
+      var d = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = d ? 'dark' : 'light';
+      if (d) document.querySelector('meta[name=theme-color]').setAttribute('content', '#0e0e11');
+    } catch (e) { /* sin almacenamiento: tema de día */ }
+  </script>
 </head>
 <body>
   <header class="mx-head">
@@ -19,6 +28,7 @@
     <button type="button" data-tab="song" aria-pressed="true" title="Sacar de la canción la letra con acordes y la línea de bajo, paso a paso, con IA">De la canción a la hoja</button>
     <button type="button" data-tab="adv" aria-pressed="false" title="El mapa de frecuencias y posición, por capas: zonas, puertas, afinar y acordes al oído">Frecuencias <small>avanzado</small></button>
   </div>
+  <p class="mx-tip" id="mx-tip" hidden><span>Para tenerlo al lado de ChordBook: clic derecho en esta pestaña → <b>«Añadir pestaña a la vista dividida»</b> (Chrome) y elige la de ChordBook.</span><button type="button" id="mx-tip-x" aria-label="Entendido">✕</button></p>
   <p class="mx-err" id="mx-err" role="alert" hidden></p>
   <div class="mx-pipe" id="mx-pipe">
     <div class="mx-pipe-h">

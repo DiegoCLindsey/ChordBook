@@ -16,7 +16,7 @@ import {
 } from './mixer.js';
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
-import { noteName, spellingFor } from './music.js';
+import { noteName, spellingFor, hue } from './music.js';
 import { STEMS, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
@@ -36,6 +36,28 @@ let soft = false;
 try { soft = localStorage.getItem('chordbook.mixer.soft') === '1'; } catch { /* aislar */ }
 
 const chan = 'BroadcastChannel' in window ? new BroadcastChannel('chordbook-mixer') : null;
+
+// El tema de la app: se sigue si se cambia en ChordBook (u otra pestaña) o en el sistema
+{
+  const dq = matchMedia('(prefers-color-scheme: dark)');
+  const apply = () => {
+    let t = 'auto';
+    try { t = localStorage.getItem('chordbook.theme') || 'auto'; } catch { /* sin almacenamiento */ }
+    const dark = t === 'dark' || (t !== 'light' && dq.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0e0e11' : '#f7f6f2');
+  };
+  addEventListener('storage', (e) => { if (e.key === 'chordbook.theme' || e.key === null) apply(); });
+  dq.addEventListener?.('change', apply);
+}
+// Consejo: ponerlo al lado de ChordBook con la vista dividida de Chrome (hasta que se cierre)
+{
+  const tip = $('#mx-tip'), K = 'chordbook.mixer.tip';
+  let seen = false;
+  try { seen = localStorage.getItem(K) === '1'; } catch { /* da igual */ }
+  if (tip && !seen && !matchMedia('(hover: none) and (pointer: coarse)').matches) tip.hidden = false;
+  $('#mx-tip-x')?.addEventListener('click', () => { tip.hidden = true; try { localStorage.setItem(K, '1'); } catch { /* da igual */ } });
+}
 const say = (m) => chan?.postMessage(m);
 
 // ---------- Audio ----------
@@ -1985,6 +2007,14 @@ function lineTimes(d, text) {
   let k = 0;
   return rows.map((r) => (r.trim() ? d.base?.[k++] ?? null : null));
 }
+// Un acorde de la hoja, con el color de su nota (como en ChordBook)
+const ROOT_PC = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11, do: 0, re: 2, mi: 4, fa: 5, sol: 7, la: 9, si: 11 };
+function chip(name) {
+  const r = /^(do|re|mi|fa|sol|la|si|[a-g])([#b♯♭]?)/i.exec(name);
+  if (!r) return `<b>${esc(name)}</b>`;
+  const pc = ROOT_PC[r[1].toLowerCase()] + (/[#♯]/.test(r[2]) ? 1 : /[b♭]/.test(r[2]) ? -1 : 0);
+  return `<b class="ch" style="--h:${hue(pc)}">${esc(name)}</b>`;
+}
 function drawSheet(force = false) {
   const d = drafts.get(stemKey) || null, box = $('#mx-rv'), ta = $('#mx-ly-cp');
   if (!isOpen(5) && !isOpen(6) && !force) return;
@@ -2003,9 +2033,9 @@ function drawSheet(force = false) {
       let html = '', chord = null;
       for (const p of parts) {
         const m = /^\[([^\]]*)\]$/.exec(p);
-        if (m) { if (chord !== null) html += `<span class="mx-sc"><b>${esc(chord)}</b>&nbsp;</span>`; chord = m[1]; } else { html += `<span class="mx-sc">${chord !== null ? `<b>${esc(chord)}</b>` : '<b></b>'}${esc(p)}</span>`; chord = null; }
+        if (m) { if (chord !== null) html += `<span class="mx-sc">${chip(chord)}&nbsp;</span>`; chord = m[1]; } else { html += `<span class="mx-sc">${chord !== null ? chip(chord) : '<b></b>'}${esc(p)}</span>`; chord = null; }
       }
-      if (chord !== null) html += `<span class="mx-sc"><b>${esc(chord)}</b>&nbsp;</span>`;
+      if (chord !== null) html += `<span class="mx-sc">${chip(chord)}&nbsp;</span>`;
       const t = times[i];
       return `<div class="mx-sl${/^\s*(\[[^\]]*\]\s*)+$/.test(row) ? ' only' : ''}" data-i="${i}"${t != null ? ` data-t="${t}" title="${clock(t)} · toca para ir allí" role="button" tabindex="0"` : ''}>${html}</div>`;
     }).join('');
