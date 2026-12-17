@@ -424,7 +424,7 @@ function toggleAid(chordsMode) {
 // ---------- Mezclador: la canción filtrada por posición y frecuencia (mixer.html) ----------
 // Va en otra ventana que captura esta pestaña: solo en Chrome o Edge de ordenador.
 
-const mixer = { win: null, chan: null, song: '', pos: null, tone: null };
+const mixer = { win: null, chan: null, song: '', list: '', pos: null, tone: null };
 
 function mixerButton() {
   const { ok, mobile } = mixerSupport();
@@ -441,7 +441,10 @@ function mixerChannel() {
   mixer.chan.onmessage = (e) => {
     const m = e.data || {};
     // Contesta la pestaña con el reproductor abierto (las demás también escuchan, pero callan).
-    if (m.type === 'hello') { if (studySong()) { mixer.song = ''; mixerSong(studySong()); } mixer.pos = null; mixer.tone = null; mixerPos(); }
+    if (m.type === 'hello') { batchOff(); if (studySong()) { mixer.song = ''; mixer.list = ''; mixerSong(studySong()); } mixer.pos = null; mixer.tone = null; mixerPos(); }
+    // «Separar toda la lista» (solo la pestaña que le cuenta qué suena)
+    else if (m.type === 'batch' && mixer.song) { if (m.on) batchOn(); else batchOff(); }
+    else if (m.type === 'batchPlay' && mixer.song && mixBatch.on) batchPlay(m.id);
     // La tonalidad sacada del audio, como tono original de la canción
     else if (m.type === 'key' && m.key && Number.isInteger(m.key.pc) && findSong(m.id)) {
       const song = findSong(m.id);
@@ -456,7 +459,7 @@ function mixerChannel() {
       study.pos = m.pos * 1000;
       study.at = performance.now();
     }
-    else if (m.type === 'on') document.getElementById('sp-mixer')?.setAttribute('aria-pressed', String(!!m.on));
+    else if (m.type === 'on') { document.getElementById('sp-mixer')?.setAttribute('aria-pressed', String(!!m.on)); if (!m.on) batchOff(); }
     // Solo de una ventana de esta versión: una de otra no entiende lo guardado y lo estropearía.
     // Y solo guarda la que le ha contado qué suena.
     else if (m.type === 'mix' && m.v === MIX_V && mixer.song) saveMix(findSong(m.id), m.mix);
@@ -533,6 +536,76 @@ function mixerSong(song) {
   if (key === mixer.song) return;
   mixer.song = key;
   mixer.chan.postMessage({ type: 'song', v: MIX_V, id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix, latin, audio });
+  mixerList();
+}
+
+// ---------- Separar toda la lista (lo lleva la ventana del mezclador) ----------
+// La ventana pide una canción (batchPlay) y aquí suena entera, desde el principio; al acabar se
+// le avisa (batchEnd) y no se pasa sola a la siguiente: la pide la ventana cuando le viene bien.
+// Mientras, este dispositivo va por libre (ni sigue al reproductor de la cuenta ni lo cambia), y
+// tocar el reproductor a mano para la lista.
+const mixBatch = { on: false };
+/** La lista que suena (un bolo o un cancionero) o, con una canción suelta, toda la biblioteca. */
+function batchList() {
+  const v = study.view, seq = v?.src ? seqOfKey(v.src) : null;
+  const all = seq ? seq.steps.map((st) => st.song) : [...state.songs].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'es'));
+  const seen = new Set(), songs = all.filter((x) => x && !seen.has(x.id) && seen.add(x.id));
+  return { seq, src: seq ? v.src : null, name: seq ? seq.container?.name || '' : 'tu biblioteca', songs };
+}
+/** A la ventana del mezclador, la lista (si ha cambiado). */
+function mixerList() {
+  if (!mixer.chan || !mixer.song) return;
+  const l = batchList();
+  const items = l.songs.map((x) => ({ id: x.id, title: x.title || '', audio: audioOf(x) || '' }));
+  const key = JSON.stringify([l.name, items]);
+  if (key === mixer.list) return;
+  mixer.list = key;
+  mixer.chan.postMessage({ type: 'list', name: l.name, items });
+}
+function batchOn() {
+  if (mixBatch.on) return;
+  mixBatch.on = true;
+  plog('lista: separar todo');
+  acctReset();
+}
+function batchOff(stop = false) {
+  if (!mixBatch.on) return;
+  mixBatch.on = false;
+  plog('lista: fin');
+  if (stop) mixer.chan?.postMessage({ type: 'batchStop' });
+  acctReset();
+}
+/** Pone la canción id desde el principio y la hace sonar. */
+function batchPlay(id) {
+  const song = findSong(id), a = audioOf(song);
+  if (!song || !a) { mixer.chan?.postMessage({ type: 'batchEnd', id, error: true }); return; }
+  plog('lista: suena', id);
+  if (!listenOn()) { state.settings.listen = true; persistLocal(); syncPanelBtns(); }
+  const panel = studyPanel();
+  if (panel.hidden && study.mounted) studyRefresh?.();
+  if (panel.hidden) studyShow(panel, true, true);
+  study.restore = null;
+  study.resumeAt = 0;
+  study.resumeSong = null;
+  if (study.view && study.ctrl && study.songId === id && study.loaded === a) {
+    study.fresh = 0;
+    study.ended = false;
+    study.ctrl.seek(0);
+    study.pos = 0;
+    study.at = performance.now();
+    if (!study.playing) study.ctrl.toggle();
+    studyHead();
+    return;
+  }
+  study.force = id;
+  study.wantPlay = true;
+  const v = study.view, l = batchList();
+  const j = v && (v.src || null) === l.src ? v.queue.findIndex((x) => x.id === id) : -1;
+  if (j >= 0) { v.goTo(j); studySync(v, true); return; }
+  const k = Math.max(0, l.songs.findIndex((x) => x.id === id));
+  study.view = l.seq ? looseView(l.songs, k, l.src, (n) => l.seq.steps.find((st) => st.song.id === l.songs[n]?.id)?.entry?.sections) : looseView(l.songs, k, null);
+  studyRefresh = null;
+  studySync(study.view, true);
 }
 
 /**
@@ -1021,12 +1094,16 @@ const stemsFor = (a) => stemsOk && stemsHere.has(a) && useStems();
 function studyStemsBtn() {
   const b = document.getElementById('sp-stems');
   if (!b) return;
-  const get = study.loaded && gs.gets.get(study.loaded); // llegando de otro del grupo
-  b.hidden = !stemsOk || !study.loaded || (!stemsHere.has(study.loaded) && !get);
-  b.disabled = !!get;
-  b.classList.toggle('getting', !!get);
-  b.querySelector('span').textContent = get ? `Pistas ${get.pct}%` : 'Pistas';
-  b.title = get ? `Llegando de ${get.who}…` : 'Oír las pistas separadas con IA (las del mezclador) en vez del enlace: cada instrumento se puede quitar';
+  const a = study.loaded;
+  const get = a && (gs.gets.get(a) || acs.gets.get(a)); // llegando de otro del grupo o de la nube
+  const ask = a && !get && !stemsHere.has(a) ? myAsk(a) : null; // pedidas a otro de mis dispositivos
+  b.hidden = !stemsOk || !a || (!stemsHere.has(a) && !get && !ask);
+  b.disabled = !!(get || ask);
+  b.classList.toggle('getting', !!(get || ask));
+  b.querySelector('span').textContent = get ? `Pistas ${get.pct}%` : ask ? 'Pistas…' : 'Pistas';
+  const h = ask && acctHolders(a)[0];
+  b.title = get ? `Llegando de ${get.who}…` : ask ? `Pedidas${h ? ` a ${acctDevName(h)}` : ''}: llegan en cuanto las suba (con ChordBook abierto allí)`
+    : 'Oír las pistas separadas con IA (las del mezclador) en vez del enlace: cada instrumento se puede quitar';
   b.setAttribute('aria-pressed', String(study.src === 'stems'));
 }
 /** Si cambia lo que toca oír de la canción del reproductor (pistas o enlace), se cambia ahí mismo. */
@@ -1046,6 +1123,7 @@ async function refreshStems() {
   try { stemsOk = await canPlayStems(); stemsHere = new Set(stemsOk ? await stemKeys() : []); } catch { stemsHere = new Set(); }
   studyResrc();
   syncShare();
+  syncAcctStems();
 }
 
 // Pistas de paso por la nube (Firebase, 7 días): las manda la ventana del mezclador y los demás
@@ -1060,7 +1138,7 @@ async function sendStems(m) {
     const bytes = await stemsBytes(m.audio);
     if (!bytes) return reply({ error: 'No están guardadas en este navegador.' });
     const song = findSong(m.id);
-    const r = await providers.firebase.stems.send({ audio: m.audio, title: song?.title || '', artist: song?.artist || '' }, bytes, (done, total) => reply({ done, total }));
+    const r = await providers.firebase.stems.send({ audio: m.audio, title: song?.title || '', artist: song?.artist || '', avail: !!m.avail }, bytes, (done, total) => reply({ done, total }));
     kv.set(STEMS_SEEN, JSON.stringify({ ...seenStems(), [r.id]: r.at })).catch(() => {});
     reply({ ok: true });
   } catch (e) { reply({ error: e?.message || String(e) }); }
@@ -1076,7 +1154,7 @@ async function pullStems(force = false) {
     const fb = providers.firebase, seen = seenStems();
     for (const it of await fb.stems.list()) {
       if (it.expired) { await fb.stems.remove(it).catch(() => {}); delete seen[it.id]; continue; }
-      if (!it.parts || typeof it.audio !== 'string' || seen[it.id] === it.at) continue;
+      if (!it.parts || typeof it.audio !== 'string' || seen[it.id] === it.at || it.avail) continue; // las disponibles, al pedirlas
       await putStemsBytes(it.audio, await fb.stems.get(it));
       seen[it.id] = it.at;
       got = true;
@@ -1091,6 +1169,133 @@ async function pullStems(force = false) {
   }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pullStems(); });
+
+// ---------- Pistas entre mis dispositivos (los de la cuenta) ----------
+// Cada navegador apunta en la cuenta qué pistas tiene (stems/devs). Al poner una canción sin pistas
+// que otro de mis dispositivos tiene, o que están subidas (con «Subir a la nube» del mezclador, o
+// porque otro las pidió), si están en la nube se bajan; si no, se piden (stems/asks) y el que las
+// tiene, en cuanto esté con ChordBook abierto, las sube y lo marca: entonces se bajan aquí (aunque
+// sea al volver a abrir la app). Si nadie contesta en un rato, se avisa de que siguen pedidas.
+const ASK_WAIT = 60e3; // sin respuesta en este rato: aviso
+const ASK_DAYS = 7;
+const acs = { on: false, stop: null, devs: [], items: new Map(), asks: [], pub: '', beat: 0, gets: new Map(), told: new Set(), giving: Promise.resolve(), gave: new Set(), sync: Promise.resolve() };
+/** Escucha lo de la cuenta (con la nube de ChordBook en Google) o lo deja. */
+function syncAcctStems() {
+  acs.sync = acs.sync.then(syncAcctStemsNow).catch((e) => plog('pistas cuenta', e?.message || e));
+}
+async function syncAcctStemsNow() {
+  const on = stemsOk && (await fbOn().catch(() => false));
+  if (on === acs.on) return publishAcctStems();
+  acs.on = on;
+  acs.stop?.();
+  acs.stop = null;
+  if (!on) { acs.devs = []; acs.items.clear(); acs.asks = []; acs.pub = ''; return studyStemsBtn(); }
+  const fb = providers.firebase.stems;
+  const stops = [
+    fb.watchDevs((l) => { if (l) { acs.devs = l; acctStemsWant(); } }),
+    fb.watchItems((l) => { if (l) { acs.items = new Map(l.map((x) => [x.audio, x])); acctStemsWant(); } }),
+    fb.watchAsks((l) => { if (l) { acs.asks = l; acctAsksIn(); } }),
+  ];
+  acs.stop = () => stops.forEach((f) => f());
+  publishAcctStems(true);
+}
+/** Lo que tiene este navegador, en la cuenta (si ha cambiado, o para decir que sigue ahí). */
+function publishAcctStems(force = false) {
+  if (!acs.on || !gs.lead) return;
+  const audios = [...stemsHere].sort().slice(0, 500), key = JSON.stringify([audios, myLabel()]);
+  if (!force && key === acs.pub) return;
+  acs.pub = key;
+  acs.beat = Date.now();
+  providers.firebase.stems.setDev(gs.dev, { label: myLabel() || '', kind: device.kind, audios, at: acs.beat })
+    .catch((e) => { acs.pub = ''; plog('pistas cuenta', e?.message || e); });
+}
+setInterval(() => { if (!document.hidden && acs.on && Date.now() - acs.beat > 230e3) publishAcctStems(true); }, 30e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && acs.on && Date.now() - acs.beat > 230e3) publishAcctStems(true); });
+/** Mis otros dispositivos que tienen las pistas de a (los que han dado señales hace poco, primero). */
+/** «tu Pixel 7» o «tu ordenador». */
+const acctDevName = (d) => `tu ${cleanLabel(d?.label) || { phone: 'móvil', tablet: 'tableta' }[d?.kind] || 'ordenador'}`;
+const acctHolders = (a) => acs.devs.filter((d) => d.id !== gs.dev && Array.isArray(d.audios) && d.audios.includes(a)).sort((x, y) => (y.at || 0) - (x.at || 0));
+const acctItem = (a) => { const it = acs.items.get(a); return it && it.parts > 0 && !providers.firebase.stems.expired(it) ? it : null; };
+const myAsk = (a) => acs.asks.find((x) => x.audio === a && x.by === gs.dev) || null;
+/** La canción del reproductor no tiene pistas aquí: si están en la nube, se bajan; si las tiene otro mío, se piden. */
+function acctStemsWant() {
+  studyStemsBtn();
+  const a = study.loaded;
+  if (!acs.on || !a || !useStems() || stemsHere.has(a) || acs.gets.has(a) || gs.gets.has(a)) return;
+  const it = acctItem(a);
+  if (it) return acctDownload(it);
+  if (myAsk(a) || !acctHolders(a).length) return;
+  const song = findSong(study.songId);
+  plog('pistas: pedidas', a);
+  providers.firebase.stems.ask(a, { title: song?.title || '', artist: song?.artist || '', by: gs.dev, label: myLabel() || '', kind: device.kind, at: Date.now() })
+    .catch((e) => plog('pistas: pedir', e?.message || e));
+  acs.asks = [...acs.asks, { audio: a, by: gs.dev, at: Date.now(), done: false }]; // hasta que llegue de vuelta
+  setTimeout(() => acctAskLate(a), ASK_WAIT);
+}
+/** Ha pasado un rato y nadie ha subido lo pedido: se dice por qué. */
+function acctAskLate(a) {
+  const ask = myAsk(a);
+  if (!ask || ask.done || stemsHere.has(a) || acs.gets.has(a) || acs.told.has(a)) return;
+  acs.told.add(a);
+  const h = acctHolders(a)[0], song = state.songs.find((s) => audioOf(s) === a);
+  const what = `las pistas de «${song?.title || 'la canción'}»`;
+  toast(h ? `Pedidas ${what} a ${acctDevName(h)}: llegarán cuando ChordBook esté abierto allí.`
+    : `Ninguno de tus dispositivos tiene ya ${what}: sepáralas con el mezclador en el ordenador.`);
+  studyStemsBtn();
+}
+/** Bajar unas pistas de la nube (subidas para quien las quiera). */
+async function acctDownload(it) {
+  const a = it.audio;
+  if (acs.gets.has(a) || stemsHere.has(a)) return;
+  const st = { pct: 0, who: 'la nube' };
+  acs.gets.set(a, st);
+  studyStemsBtn();
+  try {
+    await putStemsBytes(a, await providers.firebase.stems.get(it, (done, total) => { st.pct = Math.round((done / total) * 100); studyStemsBtn(); }));
+    const ask = myAsk(a);
+    if (ask) providers.firebase.stems.unask(a).catch(() => {});
+    toast(`Pistas de «${it.title || 'la canción'}» en este dispositivo${ask?.done ? ` (de ${acctDevName({ label: ask.from, kind: ask.fromKind })})` : ''}.`);
+  } catch (e) {
+    plog('pistas: bajar', e?.message || e);
+  } finally {
+    acs.gets.delete(a);
+    await refreshStems();
+    studyStemsBtn();
+  }
+}
+/** Llegan las peticiones: las mías contestadas se bajan; las de otros que puedo dar, las subo. */
+function acctAsksIn() {
+  const fb = providers.firebase.stems, now = Date.now();
+  for (const x of acs.asks) {
+    if (now - (x.at || 0) > ASK_DAYS * 864e5) { if (x.by === gs.dev || gs.lead) fb.unask(x.audio).catch(() => {}); continue; }
+    if (x.by === gs.dev) {
+      if (stemsHere.has(x.audio)) fb.unask(x.audio).catch(() => {}); // ya están (de otro sitio)
+      else if (x.done && acctItem(x.audio)) acctDownload(acctItem(x.audio));
+    } else if (!x.done && gs.lead && stemsHere.has(x.audio) && !acs.gave.has(x.audio)) acctGive(x);
+  }
+  studyStemsBtn();
+}
+/** Sube unas pistas que ha pedido otro de mis dispositivos (una detrás de otra) y lo marca. */
+function acctGive(x) {
+  acs.gave.add(x.audio);
+  acs.giving = acs.giving.then(async () => {
+    const fb = providers.firebase.stems, a = x.audio;
+    // Si otro ya se ha puesto a subirlas hace poco, se le deja.
+    const cur = acs.asks.find((y) => y.audio === a);
+    if (!cur || cur.done || (cur.taking && cur.taking !== gs.dev && Date.now() - (cur.takingAt || 0) < 5 * 60e3)) return;
+    try {
+      if (!acctItem(a)) {
+        await fb.claim(a, { taking: gs.dev, takingAt: Date.now() });
+        const bytes = await stemsBytes(a);
+        if (!bytes) return;
+        const song = state.songs.find((s) => audioOf(s) === a);
+        plog('pistas: subo lo pedido', a);
+        await fb.send({ audio: a, title: song?.title || x.title || '', artist: song?.artist || x.artist || '', avail: true }, bytes);
+      }
+      await fb.answer(a, { from: myLabel() || '', fromKind: device.kind, doneAt: Date.now() });
+    } catch (e) { acs.gave.delete(a); plog('pistas: dar', e?.message || e); }
+  });
+}
 
 // ---------- Pistas entre los del grupo (como un torrent, pero de uno a otro) ----------
 // Con «Compartir pistas con mis grupos» (Ajustes, por dispositivo), este dice en cada grupo online qué
@@ -1110,7 +1315,7 @@ const gs = {
 if (!gs.dev) { gs.dev = uid(); kv.set(STEMS_DEV_KEY, gs.dev).catch(() => {}); }
 // Una sola pestaña por navegador dice lo que hay y da (las demás también piden).
 if (navigator.locks?.request) {
-  navigator.locks.request('chordbook-stems-share', () => { gs.lead = true; resetShare(); return new Promise(() => {}); }).catch(() => {});
+  navigator.locks.request('chordbook-stems-share', () => { gs.lead = true; resetShare(); publishAcctStems(true); acctAsksIn(); return new Promise(() => {}); }).catch(() => {});
 } else gs.lead = true;
 function resetShare() {
   for (const w of gs.groups.values()) w.stop();
@@ -1398,6 +1603,7 @@ function studyLoad(song) {
   studyStemsBtn();
   pullStems();
   askStems();
+  acctStemsWant();
   savePlayer(true);
 }
 
@@ -1482,6 +1688,8 @@ function studyEnded() {
   if (study.playing) study.ctrl?.pause(); // que no siga con otra cosa
   study.playing = false;
   setActive(null);
+  // Separando toda la lista: la siguiente la pide la ventana del mezclador
+  if (mixBatch.on) { studyHead(); mixer.chan?.postMessage({ type: 'batchEnd', id: study.songId }); return; }
   if (studyAuto()) studyStep(1, true);
   else studyHead();
 }
@@ -1804,6 +2012,7 @@ async function studyClick(e) {
   }
   // Tocado a mano aquí: lo que cambie es de este dispositivo (toma el reproductor de la cuenta).
   if (['toggle', 'prev', 'next', 'close', 'mseek'].includes(b.dataset.sp)) acctTouch();
+  if (['toggle', 'prev', 'next', 'close'].includes(b.dataset.sp)) batchOff(true); // la lista del mezclador se para
   switch (b.dataset.sp) {
     case 'solo': setSolo(!soloOn()); break;
     case 'toggle':
@@ -1813,7 +2022,7 @@ async function studyClick(e) {
       break;
     case 'aid': study.aid?.(); break;
     case 'mixer': openMixer(); break;
-    case 'stems': kv.set(USE_STEMS_KEY, useStems() ? '0' : '1').catch(() => {}); studyResrc(); break;
+    case 'stems': kv.set(USE_STEMS_KEY, useStems() ? '0' : '1').catch(() => {}); studyResrc(); acctStemsWant(); break;
     case 'send': b.closest('details').open = false; remoteSendHere(b.dataset.dev); break;
     case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;
@@ -1917,7 +2126,7 @@ const remote = {
 const SOLO_KEY = 'chordbook.player.solo';
 const soloOn = () => kv.get(SOLO_KEY) === '1';
 const remoteLive = () => cloud.provider?.id === 'firebase' && providers.firebase.configured && providers.firebase.isConnected();
-const acctLive = () => remoteLive() && !soloOn();
+const acctLive = () => remoteLive() && !soloOn() && !mixBatch.on;
 /** Se ha tocado el reproductor aquí: lo que cambie ahora es de este dispositivo (toma el control). */
 const acctTouch = () => { remote.mine = Date.now(); };
 /** Lo que tiene el reproductor de aquí (sin nada: solo que está). */
@@ -2019,7 +2228,7 @@ function watchRemote() {
     const fb = providers.firebase;
     const a = fb.live.watch((list) => { remote.devices = list; remoteRefresh(); });
     const b = fb.live.watchCmd(device.id, remoteCmd);
-    const c = soloOn() ? null : fb.live.watchPlayer(acctIn);
+    const c = soloOn() || mixBatch.on ? null : fb.live.watchPlayer(acctIn);
     remote.stop = () => { a(); b(); c?.(); };
   } else if (!on && remote.stop) {
     remote.stop();
@@ -2029,14 +2238,18 @@ function watchRemote() {
     remoteDraw();
   }
 }
-/** «Por libre» / «Conectado»: este dispositivo deja de seguir al reproductor de la cuenta (o vuelve). */
-function setSolo(on) {
-  kv.set(SOLO_KEY, on ? '1' : '0').catch(() => {});
+/** Vuelve a empezar con el reproductor de la cuenta (o deja de seguirlo): primero, qué hay. */
+function acctReset() {
   remote.stop?.();
   remote.stop = null;
   remote.acct = undefined;
   remote.last = undefined;
   watchRemote();
+}
+/** «Por libre» / «Conectado»: este dispositivo deja de seguir al reproductor de la cuenta (o vuelve). */
+function setSolo(on) {
+  kv.set(SOLO_KEY, on ? '1' : '0').catch(() => {});
+  acctReset();
   toast(on ? 'Por libre: este dispositivo va a su aire (los demás siguen igual)' : 'Conectado: el mismo reproductor que en tus otros dispositivos');
   studyHead();
 }
@@ -3798,6 +4011,7 @@ let stopShared = null;
 /** Escucha los grupos online de la cuenta conectada (o deja de hacerlo y los quita si se desconecta). */
 function watchShared() {
   watchRemote();
+  syncAcctStems();
   const on = cloud.provider?.id === 'firebase' && providers.firebase.configured;
   if (on && !stopShared) {
     stopShared = providers.firebase.groups.watch((list) => { if (list) applyShared(list); });

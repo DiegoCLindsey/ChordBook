@@ -424,6 +424,28 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     móvil): si no decodifica Opus con WebCodecs, se usa libopus en WebAssembly
     ([opus-decoder](https://github.com/eshaz/wasm-audio-decoders), MIT, en `js/vendor/`, 88 KB
     que solo se cargan entonces). Solo separarlas necesita Chrome o Edge en el ordenador.
+    **Separar toda la lista** (en la ventana, para dejarlo trabajando: separar tarda unas cinco
+    veces lo que dura la canción): ChordBook va poniendo, enteras y desde el principio, las
+    canciones de la lista que suena (el bolo o cancionero; con una canción suelta, toda la
+    biblioteca) que aún no tienen pistas en este navegador, y cada una se separa al acabar, por
+    orden; como mucho una grabada espera turno (la siguiente no empieza hasta que haya sitio:
+    la memoria). Mientras, ese dispositivo va por libre (no sigue ni cambia el reproductor de la
+    cuenta), la pantalla no se apaga (Wake Lock) y una canción que no llega a sonar en 45 s se
+    salta. Tocar el reproductor de ChordBook (play, pausa, anterior, siguiente, cerrar) o «Parar
+    la lista» la para; lo ya grabado se termina de separar. Con **Subir a la nube al terminar
+    cada una**, cada canción separada se sube a la cuenta como *disponible* (`avail`: no se la
+    bajan todos solos, sino quien la quiera; ver abajo).
+    **Entre tus dispositivos (la cuenta)**: con la nube «Google (ChordBook)», cada navegador
+    apunta qué pistas tiene en `users/{uid}/data/stems/devs/{dispositivo}` (`{ label, kind,
+    audios, at }`, renovado cada 4 minutos con la app a la vista). Al poner una canción que aquí
+    no tiene pistas (con «Pistas» encendido): si están subidas, se bajan; si no, pero otro de
+    tus dispositivos las tiene, se piden en `…/stems/asks/{enlace}` (`{ audio, title, by, label,
+    at, done }`): el botón dice «Pistas…» y, en cuanto ChordBook está abierto en el que las
+    tiene, las sube (como disponibles) y marca la petición contestada (`done`, `from`); aquí se
+    bajan (aunque sea al volver a abrir la app) y la petición se borra. Si en un minuto nadie
+    contesta, se avisa de que siguen pedidas y llegarán cuando ChordBook esté abierto allí; las
+    peticiones duran 7 días. Lo subido así se queda 7 días para los demás (se lo bajan sin
+    pedir). Todo va bajo `users/{uid}/data/`: no hay reglas nuevas que publicar.
     **Con tu grupo (como un torrent)**: con **Ajustes → Compartir pistas con mis grupos**
     (por dispositivo), cada uno dice en sus grupos online qué canciones del grupo tiene
     separadas (`chordbook_groups/{id}/stems/{dispositivo}`, renovado cada 4 minutos con la app

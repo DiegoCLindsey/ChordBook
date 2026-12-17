@@ -381,21 +381,36 @@ export function firebaseProvider() {
 
   /**
    * Pistas separadas con IA, de paso a otros dispositivos de la misma cuenta (7 días):
-   * users/{uid}/data/stems/items/{enlace} = { audio, title, artist, bytes, parts, at, expires, by }
+   * users/{uid}/data/stems/items/{enlace} = { audio, title, artist, bytes, parts, at, expires, by, avail }
+   * (avail: disponibles, se las baja quien las quiera; si no, todos los dispositivos solos)
    * y sus trozos de bytes en …/{enlace}/parts/{i} = { b } (Firestore admite 1 MiB por documento).
    * Va bajo data/: las mismas reglas que la copia de la biblioteca (solo la cuenta).
    */
   const STEM_CHUNK = 900000;
   const STEM_DAYS = 7;
-  const stemsCol = () => {
+  const stemsDoc = () => {
     if (!user) throw new AuthError('Hay que iniciar sesión con Google.');
-    return db().collection('users').doc(user.uid).collection('data').doc('stems').collection('items');
+    return db().collection('users').doc(user.uid).collection('data').doc('stems');
+  };
+  const stemsCol = () => stemsDoc().collection('items');
+  /** Escucha (con la sesión que haya en cada momento) una colección de data/stems: cb(lista con ids). */
+  const stemsWatch = (name, cb) => {
+    let stopped = false, unsubAuth = null, unsubSnap = null;
+    prepare().then((ok) => {
+      if (!ok || stopped) return;
+      unsubAuth = app.auth().onAuthStateChanged((u) => {
+        unsubSnap?.();
+        unsubSnap = null;
+        if (u && !stopped) unsubSnap = stemsDoc().collection(name).onSnapshot((snap) => cb(snap.docs.map((d) => ({ ...d.data(), id: d.id }))), () => cb(null));
+      });
+    }).catch(() => {});
+    return () => { stopped = true; unsubSnap?.(); unsubAuth?.(); };
   };
   const stemId = (audio) => encodeURIComponent(audio).slice(0, 400);
   const toBytes = (b) => (b?.toUint8Array ? b.toUint8Array() : b instanceof Uint8Array ? b : new Uint8Array(0));
   const stems = {
     /** Sube las pistas de un enlace (onProgress(hecho, total)); devuelve { id, at }. */
-    async send({ audio, title = '', artist = '' }, bytes, onProgress) {
+    async send({ audio, title = '', artist = '', avail = false }, bytes, onProgress) {
       const ref = stemsCol().doc(stemId(audio));
       try {
         const old = await ref.get();
@@ -409,7 +424,7 @@ export function firebaseProvider() {
         }
         for (let i = n; i < oldParts; i++) await ref.collection('parts').doc(String(i)).delete();
         const at = Date.now();
-        await ref.set({ audio, title, artist, bytes: bytes.length, parts: n, at, expires: firebase.firestore.Timestamp.fromMillis(at + STEM_DAYS * 864e5), by: me() });
+        await ref.set({ audio, title, artist, bytes: bytes.length, parts: n, at, expires: firebase.firestore.Timestamp.fromMillis(at + STEM_DAYS * 864e5), by: me(), avail: !!avail });
         return { id: ref.id, at };
       } catch (e) { throw denied(e); }
     },
@@ -440,6 +455,25 @@ export function firebaseProvider() {
       for (let i = 0; i < (Number(item.parts) || 0); i++) await ref.collection('parts').doc(String(i)).delete();
       await ref.delete();
     },
+    id: stemId,
+    expired: (x) => Date.now() > (Number(x?.at) || 0) + STEM_DAYS * 864e5,
+    /** Lo subido (sin los bytes): cb(lista o null si no se puede leer). */
+    watchItems: (cb) => stemsWatch('items', cb),
+    /**
+     * Qué pistas tiene cada navegador de la cuenta: devs/{dispositivo} = { label, kind, audios, at }.
+     * cb(lista o null).
+     */
+    watchDevs: (cb) => stemsWatch('devs', cb),
+    setDev: (dev, data) => stemsDoc().collection('devs').doc(dev).set(data),
+    /**
+     * Pistas pedidas: asks/{enlace} = { audio, title, artist, by (dispositivo), label, at } y, al
+     * subirlas quien las tiene, done: true, from (su nombre), doneAt. cb(lista o null).
+     */
+    watchAsks: (cb) => stemsWatch('asks', cb),
+    ask: (audio, data) => stemsDoc().collection('asks').doc(stemId(audio)).set({ ...data, audio, done: false }),
+    answer: (audio, data) => stemsDoc().collection('asks').doc(stemId(audio)).update({ ...data, done: true }),
+    claim: (audio, data) => stemsDoc().collection('asks').doc(stemId(audio)).update(data),
+    unask: (audio) => stemsDoc().collection('asks').doc(stemId(audio)).delete(),
   };
 
   /**
