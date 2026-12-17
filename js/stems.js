@@ -27,6 +27,17 @@ export const CHORD_FILES = [
   { url: `${PRISJAM}chords_lvc.onnx`, bytes: 9449912, sha: '71f178e0e51aca5dd0771a4f3be31db7ccea81b8916b572b5e906b7540184112' },
   { url: `${PRISJAM}chords_lvc.json`, bytes: 9659, sha: '61a0df0bf7c6716e70049eb6af87284c036d2e96b7d867efbe542dfcf7672052' },
 ];
+// Letra con IA (ver lyrics-ai.js): Whisper large-v3-turbo de OpenAI (MIT), en la conversión a ONNX de
+// onnx-community (cuantizada a 4 bits, con la atención cruzada para los tiempos de cada palabra), fijada.
+const WHISPER = 'https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped/resolve/b3f77bf9a8c4d5ea3415827033d1ffea7955fd9a/';
+export const LYRICS_FILES = [
+  FILES[0], FILES[1],
+  { url: `${WHISPER}onnx/encoder_model_q4.onnx`, bytes: 425003939, sha: '41ad35ee01012d68837d142d74de34d3bb32dc040a61817de470011219b1b1eb' },
+  { url: `${WHISPER}onnx/decoder_model_merged_q4.onnx`, bytes: 334207912, sha: '6bf129462f6bc8722726291e3fdbd8bc07000f66336b4ef1387d5d8d636f4186' },
+  { url: `${WHISPER}config.json`, bytes: 1330, sha: '32c02d1dfb9a93ff236cdcf0f741f8f3a4cedb437c407a361a022451ac009131' },
+  { url: `${WHISPER}generation_config.json`, bytes: 3797, sha: '8568ddf83476167b4607014956b87142763fa6923e71259a606734beb39bdfc8' },
+  { url: `${WHISPER}tokenizer.json`, bytes: 2480645, sha: 'b3c8202bbf06d8ee4232c5984baa563784ac4737e2e7fdc42fa180200d3cfcdb' },
+];
 export const MODELS_CACHE = 'chordbook.models'; // sin guion: el service worker borra las cachés chordbook-*
 export const STEMS_CACHE = 'chordbook.stems';
 
@@ -352,13 +363,24 @@ export async function downloadModel(onProgress, signal, files = FILES) {
     }
     const blob = new Blob(parts);
     if (f.sha && hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())) !== f.sha) throw new Error('el archivo ha llegado distinto del esperado');
-    await c.put(f.url, new Response(blob, { headers: { 'Content-Type': f.url.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream', 'Content-Length': String(blob.size) } }));
+    try {
+      await c.put(f.url, new Response(blob, { headers: { 'Content-Type': f.url.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream', 'Content-Length': String(blob.size) } }));
+    } catch {
+      // Sin sitio (o una ventana privada, que guarda poco)
+      throw new Error(`no hay sitio en este navegador para guardarlo (hacen falta unos ${mb(total - done)} libres; en una ventana privada no cabe)`);
+    }
     done += f.bytes;
   }
   try { await navigator.storage?.persist?.(); } catch { /* que lo decida el navegador */ }
 }
 
-export async function deleteModel() { if (cachesOk()) await caches.delete(MODELS_CACHE); }
+/** Borra el modelo (unos archivos, o todos). */
+export async function deleteModel(files = null) {
+  if (!cachesOk()) return;
+  if (!files) { await caches.delete(MODELS_CACHE); return; }
+  const c = await caches.open(MODELS_CACHE);
+  for (const f of files) await c.delete(f.url);
+}
 
 /** Lo guardado de un archivo del modelo, en bytes. */
 export async function modelFile(url) {

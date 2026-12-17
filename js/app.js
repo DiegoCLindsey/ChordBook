@@ -466,6 +466,13 @@ function mixerChannel() {
     // Mandar las pistas separadas a mis otros dispositivos (las sube la pestaña de la ventana)
     else if (m.type === 'stemsSend' && typeof m.audio === 'string' && mixer.song) sendStems(m);
     else if (m.type === 'stemsChanged') refreshStems(); // separadas o borradas en la ventana
+    // La canción montada en la ventana (letra con IA y acordes): al editor, para repasarla y guardarla
+    else if (m.type === 'draft' && typeof m.text === 'string' && mixer.song) {
+      const song = findSong(m.id);
+      if (!song) toast('Esa canción ya no está en ChordBook');
+      else if (noEdit(song)) toast('Esta canción no se puede editar aquí');
+      else { aiDraft = { id: song.id, text: m.text }; go(`#/edit/${encodeURIComponent(song.id)}`); window.focus(); }
+    }
   };
   // Si la ventana ya estaba abierta (la app se ha recargado o actualizado), que vuelva a saludar.
   mixer.chan.postMessage({ type: 'hi' });
@@ -7257,8 +7264,12 @@ function guessTitle(lines) {
 /** La web de donde viene una canción importada: «ultimate-guitar.com». */
 const importHost = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') || 'otra web'; } catch { return 'otra web'; } };
 
+/** La canción montada en la ventana del mezclador, para el editor de esa canción (una vez). */
+let aiDraft = null;
 function showEditor(id, from = null) {
   const existing = id ? findSong(id) : null;
+  const ai = existing && aiDraft?.id === existing.id ? aiDraft : null;
+  aiDraft = null;
   if (id && !existing) return go('#/');
   if (noEdit(existing)) return go(from?.back || songHref(existing.id));
   const draft = existing
@@ -7272,8 +7283,10 @@ function showEditor(id, from = null) {
     draft.artist = pre.artist || p.meta.artist || '';
     draft.lines = p.lines;
   }
+  // Montada con IA: la letra y los acordes nuevos (sin guardar: se repasa y se guarda, o se cancela)
+  if (ai) draft.lines = parse(ai.text).lines;
   const durStr = (sec) => (sec > 0 ? formatDuration(sec) : '');
-  const snapshot = pre ? '' : JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines, draft.key || null, audioUrl(audioOf(draft))]);
+  const snapshot = pre || ai ? '' : JSON.stringify([draft.title, draft.artist, durStr(draft.duration), draft.lines, draft.key || null, audioUrl(audioOf(draft))]);
   const backTo = from?.back || (existing ? songHref(existing.id) : '#/');
   let textDirty = false;
   let lastRows = '';
@@ -7287,6 +7300,7 @@ function showEditor(id, from = null) {
       <button class="btn primary" data-act="save">Guardar</button>
     </header>
     <main class="editor">
+      ${ai ? '<p class="import-note">Letra y acordes <b>sacados con IA</b> en el mezclador (en lugar de lo que había). Repásalos en «Vista previa» y guarda; si no te convencen, cancela y la canción se queda como estaba.</p>' : ''}
       ${pre ? `<p class="import-note">Traída de <b>${esc(importHost(pre.url))}</b>. Revisa que los acordes y las secciones estén bien (en «Vista previa») y guarda.${pre.dup ? ` Ya tienes una canción «${esc(pre.dup)}».` : ''}</p>` : ''}
       <div class="fields">
         <input id="f-title" class="field" placeholder="Título" value="${esc(draft.title)}" autocomplete="off" aria-label="Título">

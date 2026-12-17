@@ -124,3 +124,21 @@ test('acordes en texto: con bajo («C/E»), ida y vuelta y transportado', () => 
   assert.deepEqual(parseChords(txt, { off: 2 }), { ev, errors: [] });
   assert.deepEqual(parseChords('0:00 Do/Mi 2').ev, [[0, 2, 0, '', 4]]);
 });
+
+test('tocar los acordes desde un segundo de la canción', async () => {
+  const { synthChords } = await import('../js/harmony.js');
+  const starts = [];
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = () => ({ gain: param(), frequency: param(), connect(x) { return x || this; }, disconnect() {}, start(at) { this.at = at; }, stop(at) { starts.push([this.at, at]); } });
+  const ctx = { currentTime: 0, destination: {}, createGain: node, createOscillator: node };
+  const ev = [[0, 2, 0, ''], [2, 2, 9, 'm'], [4, 2, 5, '']];
+  const p = synthChords(ctx, ev, { from: 3 });
+  p.stop();
+  // El La menor por su segundo que queda (desde ya) y el Fa, un segundo después
+  const ats = [...new Set(starts.map(([a]) => +a.toFixed(2)))];
+  assert.deepEqual(ats, [0.1, 1.1]);
+  assert.equal(p.dur, 3);
+  const all = synthChords(ctx, ev, {});
+  all.stop();
+  assert.equal(all.dur, 6);
+});

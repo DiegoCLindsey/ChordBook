@@ -17,9 +17,10 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor } from './music.js';
-import { STEMS, OUT_SR, MODEL_BYTES, CHORD_FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
+import { STEMS, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
+import { splitLines, lyricsText, parseLyrics, buildSong } from './lyrics-ai.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -227,7 +228,10 @@ function playChords() {
   const ev = currentEv();
   if (!ev.length) return;
   const ctx = new AudioContext();
-  synth = { ctx, play: synthChords(ctx, ev, { off: songOff(), onAt: (i) => {
+  // Desde donde va el reproductor (si suena, a la vez que la canción); si no se sabe o ya acabó, desde el principio
+  const t = local() ? localT : songPos();
+  const from = Number.isFinite(t) && t > 0.5 && t < ev.at(-1)[0] + ev.at(-1)[1] - 0.2 ? t : null;
+  synth = { ctx, play: synthChords(ctx, ev, { off: songOff(), from, onAt: (i) => {
     if (i < 0) { stopSynth(); return; }
     $('#mx-ch-cur').textContent = evName(ev[i]);
     $('#mx-ch-next').textContent = ev[i + 1] ? `→ ${evName(ev[i + 1])}` : '';
@@ -329,21 +333,20 @@ function aiSource() {
   if (heard >= 10) return { ok: true, why: `Escuchar lo grabado (${clock(heard)}) y sacar sus acordes` };
   return { ok: false, why: 'Hace falta la canción: sepárala (Pistas IA) o ponla entera con «Empezar» pulsado (se graba al sonar).' };
 }
-/** El audio (mono, a 48 kHz) del que sacarlos y qué es. */
-async function aiAudio() {
+/** El audio (mono) de unas pistas (o, sin pistas, lo grabado) y de qué es; note(texto) va avisando. */
+async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true); }) {
   const st = stemsOf();
   if (st) {
     const end = stemsSpan(st).end, blocks = Math.ceil(end / 4), x = new Float32Array(Math.ceil(end * OUT_SR));
     for (let k = 0; k < blocks; k++) {
       const bufs = await decodeBlock(st, k), at = k * 4 * OUT_SR;
-      for (const i of HARM) {
+      for (const i of which) {
         const L = bufs[i].getChannelData(0), R = bufs[i].getChannelData(1);
         for (let j = 0; j < L.length && at + j < x.length; j++) x[at + j] += 0.5 * (L[j] + R[j]);
       }
-      aiMsg = `Juntando las pistas… ${Math.round(((k + 1) / blocks) * 100)} %`;
-      drawChords(true);
+      note(`Juntando las pistas… ${Math.round(((k + 1) / blocks) * 100)} %`);
     }
-    return { x, sr: OUT_SR, from: 'de las pistas, sin batería ni voz' };
+    return { x, sr: OUT_SR, from: which === HARM ? 'de las pistas, sin batería ni voz' : `de la pista de ${which.map((i) => STEMS[i].name.toLowerCase()).join(' y ')}` };
   }
   const tape = tapes.get(stemKey), runs = tape.runs(0.2), end = runs.at(-1)[1];
   const [L, R] = tape.read(0, Math.ceil(end * tape.sr)), x = new Float32Array(L.length);
@@ -433,6 +436,202 @@ $('#mx-ch-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(text); $('#mx-ch-copy').textContent = 'Copiado'; setTimeout(() => { $('#mx-ch-copy').textContent = 'Copiar'; }, 1500); } catch { /* sin permiso */ }
 });
 
+// ---------- Letra con IA ----------
+// Con Whisper (lyrics-ai.js, unos 760 MB, se descarga al usarlo por primera vez), de la pista de voz
+// si la canción está separada (si no, de lo grabado). Sale por frases con su minuto y el tiempo de
+// cada palabra; se corrige como texto y se monta con los acordes en una canción de ChordBook.
+let lyOpen = false, lyJob = null, lyMsg = '', lyReady = false, lyProg = null;
+try { lyOpen = localStorage.getItem('chordbook.mixer.lyrics') === '1'; } catch { /* cerrado */ }
+let lyLang = '';
+try { lyLang = localStorage.getItem('chordbook.mixer.lylang') || ''; } catch { /* que lo detecte */ }
+const lyrics = new Map(); // enlace → { lines, lang, from, at, edit? } o null
+modelReady(LYRICS_FILES).then((ok) => { lyReady = ok; recState(); drawLyrics(); }).catch(() => {});
+const VOX = [STEMS.findIndex((x) => x.id === 'vocals')];
+const lyReq = (key) => new Request(new URL(`ai/lyrics/${encodeURIComponent(key)}`, location.href).href);
+async function lyLoad(key) {
+  if (!key || lyrics.has(key)) return;
+  lyrics.set(key, null);
+  try {
+    const r = await (await caches.open(AI_CACHE)).match(lyReq(key));
+    if (r) lyrics.set(key, await r.json());
+  } catch { /* nada */ }
+  if (key === stemKey) drawLyrics(true);
+}
+async function lySave(key, v) {
+  lyrics.set(key, v);
+  try { await (await caches.open(AI_CACHE)).put(lyReq(key), new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } })); } catch { /* sin sitio */ }
+}
+function lySource() {
+  const tape = stemKey && tapes.get(stemKey), heard = tape ? tape.secs() : 0;
+  if (!stemKey) return { ok: false, why: 'Abre una canción en ChordBook.' };
+  if (stemsOf()) return { ok: true, why: 'Escuchar la pista de voz y sacar la letra de toda la canción' };
+  if (heard >= 10) return { ok: true, why: `Escuchar lo grabado (${clock(heard)}; mejor con la canción separada: de la voz sola) y sacar la letra` };
+  return { ok: false, why: 'Hace falta la canción: sepárala (Pistas IA, mejor: así escucha la voz sola) o ponla entera con «Empezar» pulsado (se graba al sonar).' };
+}
+/** Las líneas que valen: lo corregido (si se entiende) o lo sacado. */
+function lyLines(got = lyrics.get(stemKey)) {
+  if (!got) return [];
+  return got.edit != null ? parseLyrics(got.edit, got.lines).lines : got.lines;
+}
+function lyNote(t) { lyMsg = t; drawLyrics(true); }
+async function lyRun() {
+  const key = stemKey;
+  if (lyJob || !key || !lySource().ok) return;
+  lyJob = { key, worker: null, ctrl: new AbortController() };
+  lyProg = null;
+  stopSynth();
+  try {
+    if (!(await modelReady(LYRICS_FILES))) {
+      const total = LYRICS_FILES.reduce((a, f) => a + f.bytes, 0);
+      await downloadModel((got) => { lyProg = got / total; lyNote(`Descargando el modelo de voz a texto… ${mb(got)} de ${mb(total)}`); }, lyJob.ctrl.signal, LYRICS_FILES);
+      lyReady = true;
+      recState();
+    }
+    lyProg = null;
+    const { x, sr, from } = await aiAudio(stemsOf() ? VOX : HARM, lyNote);
+    const lang = lyLang;
+    const r = await new Promise((res, rej) => {
+      const w = lyJob.worker = new Worker(new URL('./lyrics-worker.js', import.meta.url), { type: 'module' });
+      lyJob.rej = rej;
+      w.onmessage = (e) => {
+        const m = e.data || {};
+        if (m.type === 'status') lyNote(m.text);
+        else if (m.type === 'progress') { lyProg = m.total ? m.done / m.total : null; lyNote(`Escuchando la voz… ${clock(m.done)} de ${clock(m.total)}`); }
+        else if (m.type === 'done') res(m);
+        else if (m.type === 'error') rej(new Error(m.text));
+      };
+      w.onerror = (e) => rej(new Error(e.message || 'error en el worker'));
+      w.postMessage({ cmd: 'lyrics', x, sr, lang }, [x.buffer]);
+    });
+    const lines = splitLines(r.segs);
+    await lySave(key, { lines, lang: r.lang, from, at: Date.now() });
+    lyMsg = lines.length ? `${lines.length} frases${r.lang ? ` (${r.lang})` : ''}.` : 'No se ha oído letra.';
+  } catch (e) {
+    lyMsg = e?.name === 'AbortError' ? 'Parado.' : `No se ha podido sacar: ${e?.message || e}`;
+  } finally {
+    lyJob?.worker?.terminate();
+    lyJob = null; lyProg = null;
+    drawLyrics(true);
+  }
+}
+let lyAt = 0;
+function drawLyrics(force = false) {
+  const box = $('#mx-ly');
+  box.hidden = !lyOpen;
+  $('#mx-ly-btn').setAttribute('aria-pressed', String(lyOpen));
+  if (!lyOpen) return;
+  const now = Date.now();
+  if (force || now - lyAt > 1000) {
+    lyAt = now;
+    const got = lyrics.get(stemKey) || null, src = lySource();
+    $('#mx-ly-of').textContent = `Letra con IA${got ? ` (${got.from})` : ''}`;
+    $('#mx-ly-lang').value = lyLang;
+    $('#mx-ly-run').hidden = !!lyJob;
+    $('#mx-ly-run').textContent = got ? 'Volver a sacar' : 'Sacar la letra';
+    $('#mx-ly-run').disabled = !src.ok;
+    $('#mx-ly-run').title = src.why;
+    $('#mx-ly-stop').hidden = !lyJob;
+    $('#mx-ly-msg').textContent = lyMsg;
+    $('#mx-ly-prog').hidden = lyProg == null;
+    if (lyProg != null) $('#mx-ly-prog').value = lyProg;
+    $('#mx-ly-dl').hidden = lyReady || !!lyJob;
+    $('#mx-ly-del').hidden = !lyReady || !!lyJob;
+    const ta = $('#mx-ly-text');
+    if (document.activeElement !== ta) {
+      const want = got ? (got.edit ?? lyricsText(got.lines)) : '';
+      if (ta.value !== want) ta.value = want;
+    }
+    ta.placeholder = lyJob ? '' : src.ok ? 'Pulsa «Sacar la letra»: escucha la canción entera (la voz, si está separada) y saca la letra con el minuto de cada frase.' : src.why;
+    $('#mx-ly-edited').hidden = got?.edit == null;
+    const n = lyLines(got).length;
+    $('#mx-ly-copy').disabled = $('#mx-ly-build').disabled = !n;
+    if (!n) $('#mx-ly-song').hidden = true;
+  }
+  // La frase que suena
+  const t = local() ? localT : songPos(), lines = lyLines();
+  $('#mx-ly-now').hidden = !lines.length || t === null;
+  if (!lines.length || t === null) return;
+  let i = -1;
+  for (let k = 0; k < lines.length; k++) if (lines[k].t <= t + 0.1) i = k;
+  const cur = i >= 0 && t < Math.max(lines[i].e + 1.5, lines[i + 1]?.t ?? 0) ? lines[i].text : '…';
+  if ($('#mx-ly-cur').textContent !== cur) $('#mx-ly-cur').textContent = cur;
+}
+setInterval(() => drawLyrics(), 250);
+$('#mx-ly-btn').addEventListener('click', () => {
+  lyOpen = !lyOpen;
+  try { localStorage.setItem('chordbook.mixer.lyrics', lyOpen ? '1' : '0'); } catch { /* da igual */ }
+  recState();
+  drawLyrics(true);
+});
+$('#mx-ly-lang').addEventListener('change', (e) => {
+  lyLang = e.target.value;
+  try { localStorage.setItem('chordbook.mixer.lylang', lyLang); } catch { /* da igual */ }
+});
+$('#mx-ly-run').addEventListener('click', lyRun);
+$('#mx-ly-stop').addEventListener('click', () => {
+  if (!lyJob) return;
+  lyJob.ctrl.abort();
+  lyJob.worker?.terminate();
+  lyJob.rej?.(new DOMException('Parado', 'AbortError'));
+});
+let lyTimer = 0;
+$('#mx-ly-text').addEventListener('input', (e) => {
+  const key = stemKey, got = lyrics.get(key);
+  if (!got) return;
+  const r = parseLyrics(e.target.value, got.lines);
+  got.edit = e.target.value;
+  $('#mx-ly-err').textContent = r.errors.length ? `No se entiende${r.errors.length > 1 ? 'n las líneas' : ' la línea'} ${r.errors.join(', ')} (minuto y frase: «0:12.5 la frase»)` : '';
+  clearTimeout(lyTimer);
+  lyTimer = setTimeout(() => lySave(key, got), 600);
+  drawLyrics(true);
+});
+$('#mx-ly-edited').addEventListener('click', () => {
+  const got = lyrics.get(stemKey);
+  if (!got) return;
+  delete got.edit;
+  $('#mx-ly-err').textContent = '';
+  lySave(stemKey, got);
+  drawLyrics(true);
+});
+$('#mx-ly-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#mx-ly-text').value); $('#mx-ly-copy').textContent = 'Copiado'; setTimeout(() => { $('#mx-ly-copy').textContent = 'Copiar'; }, 1500); } catch { /* sin permiso */ }
+});
+$('#mx-ly-cpcopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#mx-ly-cp').value); $('#mx-ly-cpcopy').textContent = 'Copiado'; setTimeout(() => { $('#mx-ly-cpcopy').textContent = 'Copiar'; }, 1500); } catch { /* sin permiso */ }
+});
+/** Los acordes para montar la canción: los de IA (o lo corregido de ellos) o, si no, los de al oído. */
+function songChords() {
+  const ia = edited.get(`ia|${stemKey}`)?.ev || aiChords.get(stemKey)?.ev;
+  if (ia?.length) return { ev: ia, from: 'los acordes con IA' };
+  const ear = edited.get(`${gramKey()}|${minIdx}`)?.ev || chordsShown?.ev;
+  if (ear?.length) return { ev: ear, from: 'los acordes al oído (sácalos con IA en «Acordes» para que salgan mejor)' };
+  return { ev: [], from: null };
+}
+const chordName = (e) => `${pcText(e[2])}${e[3]}${Number.isInteger(e[4]) ? `/${pcText(e[4])}` : ''}`;
+$('#mx-ly-build').addEventListener('click', () => {
+  const lines = lyLines();
+  if (!lines.length) return;
+  const { ev, from } = songChords();
+  $('#mx-ly-cp').value = buildSong(lines, ev, chordName);
+  $('#mx-ly-songnote').textContent = from ? `Con ${from}, en el tono original. Repásala aquí o en el editor.` : 'Sin acordes: sácalos en «Acordes» (con IA, mejor) y vuelve a pulsar «Montar la canción».';
+  $('#mx-ly-send').disabled = !songId;
+  $('#mx-ly-send').title = songId ? 'Abre la canción en el editor de ChordBook con esta letra y estos acordes, para repasarla y guardarla' : 'Abre una canción de ChordBook para llevarla allí';
+  $('#mx-ly-song').hidden = false;
+});
+$('#mx-ly-send').addEventListener('click', () => {
+  if (!songId) return;
+  say({ type: 'draft', id: songId, text: $('#mx-ly-cp').value });
+  $('#mx-ly-songnote').textContent = 'Abierta en el editor de ChordBook (sin guardar): repásala y guarda allí.';
+});
+$('#mx-ly-del').addEventListener('click', async () => {
+  if (!confirm('¿Borrar el modelo de voz a texto de este navegador? Lo sacado se queda; para sacar más letras, habrá que descargarlo otra vez (unos 760 MB).')) return;
+  await deleteModel(LYRICS_FILES.slice(2));
+  lyReady = false;
+  lyMsg = 'Modelo borrado.';
+  recState();
+  drawLyrics(true);
+});
+
 // ---------- Pistas con IA ----------
 // Con el modelo descargado (stems.js), lo que se oye se graba en su sitio de la canción (la cinta);
 // «Separar lo escuchado» lo pasa por el modelo en un worker (stems-worker.js) y guarda las 6
@@ -453,6 +652,8 @@ const stemsOf = () => (stemKey && stems.get(stemKey)) || null;
 function stemSong(m) {
   stemKey = m.audio || m.mix?.track || (m.id ? `song:${m.id}` : null);
   aiLoad(stemKey);
+  lyLoad(stemKey);
+  $('#mx-ly-song').hidden = true;
   rec.head = null; rec.pend = null;
   player?.load(null);
   if (stemKey && !stems.has(stemKey)) {
@@ -467,7 +668,7 @@ function stemSong(m) {
 const CAPTURE_LAG = 0.05;
 const rec = { head: null, pend: null };
 // Se graba si se puede usar lo grabado: con el modelo de separar o el de acordes (o el de acordes, para descargar)
-function recState() { recNode?.port.postMessage({ on: model === 'ready' || model === 'downloading' || aiReady || aiOn() }); }
+function recState() { recNode?.port.postMessage({ on: model === 'ready' || model === 'downloading' || aiReady || aiOn() || lyReady || lyOpen }); }
 function tapeOf(key) {
   if (!tapes.has(key)) {
     tapes.set(key, new Tape(ac.sampleRate));
@@ -602,7 +803,7 @@ $('#mx-st-get').addEventListener('click', async () => {
 });
 $('#mx-st-del').addEventListener('click', async () => {
   if (!confirm('¿Borrar el modelo de este navegador? Las pistas ya separadas se quedan; para separar más, habrá que descargarlo otra vez.')) return;
-  await deleteModel();
+  await deleteModel([FILES[2]]);
   stMsg = 'Modelo borrado.';
   await checkModel();
 });
@@ -1701,4 +1902,4 @@ document.querySelectorAll('[data-map]').forEach((b) => b.addEventListener('click
 setMap(mapView);
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get aiMsg() { return aiMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get aiMsg() { return aiMsg; }, get ly() { return lyrics.get(stemKey) || null; }, get lyMsg() { return lyMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
