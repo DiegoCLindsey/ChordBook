@@ -3,7 +3,7 @@
 // principal y los coros en Opus (WebCodecs), como las capas.
 // Mensajes: { cmd: 'split', L, R, sr, files } → { type: 'status' | 'progress' | 'done' | 'error' }.
 import { OUT_SR, resample, modelFile } from './stems.js';
-import { K_SR, stft2, features, applyMask, istft2, KaraokeJoin } from './karaoke.js';
+import { K_SR, stft2, features, normFrames, applyMask, istft2, KaraokeJoin } from './karaoke.js';
 
 let ort = null, session = null, opened = '';
 const say = (m, tr) => self.postMessage(m, tr || []);
@@ -56,9 +56,9 @@ async function split({ L, R, sr, files }) {
     const t = performance.now(), [a, b] = join.input(i);
     if (quiet(a, b)) { join.add(i, [new Float32Array(a.length), new Float32Array(b.length)]); say({ type: 'progress', done: i + 1, total: count }); continue; }
     const S = stft2(a, b);
-    const out = await session.run({ stft_features: new ort.Tensor('float32', features(S), [1, S.T, 4100]) });
+    const out = await session.run({ stft_features: new ort.Tensor('float32', normFrames(features(S), S.T), [1, S.T, 4100]) });
     const m = (out.mask || Object.values(out)[0]).data;
-    if (!Number.isFinite(m[0]) || !Number.isFinite(m[m.length >> 1])) throw new Error('el modelo ha dado números inválidos (NaN)');
+    for (let k = 0; k < m.length; k += 64) if (!Number.isFinite(m[k])) { const e = new Error('el modelo ha dado números inválidos (NaN)'); e.nan = true; throw e; }
     join.add(i, istft2(applyMask(S, m), a.length));
     say({ type: 'progress', done: i + 1, total: count, secs: (performance.now() - t) / 1000 });
   }
@@ -73,5 +73,5 @@ async function split({ L, R, sr, files }) {
 self.onmessage = async (e) => {
   const m = e.data || {};
   if (m.cmd !== 'split') return;
-  try { await split(m); } catch (err) { say({ type: 'error', text: err?.message || String(err) }); }
+  try { await split(m); } catch (err) { say({ type: 'error', text: err?.message || String(err), nan: !!err?.nan }); }
 };

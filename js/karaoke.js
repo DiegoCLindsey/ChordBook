@@ -75,6 +75,26 @@ export function features(S) {
   return out;
 }
 
+/**
+ * Cada trama de las entradas, a una escala fija (norma `target`), y lo que queda por debajo de
+ * `floor`, a cero. El modelo normaliza cada banda en cada trama (L2), así que el resultado no
+ * cambia; pero en media precisión (f16, en la tarjeta gráfica) la suma de cuadrados se desborda
+ * con una pista fuerte (> 65504) o se queda en 0 con una banda casi en silencio, y salen NaN.
+ */
+export function normFrames(feat, T, target = 64, floor = 3e-4) {
+  for (let t = 0; t < T; t++) {
+    const o = t * K_FEAT;
+    let s = 0;
+    for (let i = 0; i < K_FEAT; i++) s += feat[o + i] * feat[o + i];
+    const g = s > 0 ? target / Math.sqrt(s) : 0;
+    for (let i = 0; i < K_FEAT; i++) {
+      const v = feat[o + i] * g;
+      feat[o + i] = Math.abs(v) < floor ? 0 : v;
+    }
+  }
+  return feat;
+}
+
 /** La máscara compleja que devuelve ([1, 1, 2050, T, 2], 2050 = f × canal), por el espectro. */
 export function applyMask(S, mask) {
   const { T, re, im } = S;
