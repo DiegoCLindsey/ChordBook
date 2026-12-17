@@ -604,7 +604,7 @@ function studyPanel() {
           <button class="chip-btn" data-sp="stems" id="sp-stems" aria-pressed="false" title="Oír las pistas separadas con IA (las del mezclador) en vez del enlace: cada instrumento se puede quitar" hidden><span>Pistas</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
           ${mixerButton()}
-          <button class="chip-btn" data-sp="solo" id="sp-link" aria-pressed="true" hidden>${ICON.radio}<span>Conectado</span></button>
+          <button class="chip-btn" data-sp="solo" id="sp-link" aria-pressed="true" aria-label="Conectado" hidden>${ICON.link}</button>
           <details class="menu sp-send" id="sp-send" hidden>
             <summary class="chip-btn" aria-label="Seguir en otro dispositivo" title="Seguir en otro de tus dispositivos">${ICON.radio}</summary>
             <div class="menu-pop sp-send-pop" role="menu"></div>
@@ -2198,7 +2198,8 @@ function remoteDraw() {
   if (link) {
     link.hidden = !remoteLive();
     link.setAttribute('aria-pressed', String(!soloOn()));
-    link.querySelector('span').textContent = soloOn() ? 'Por libre' : 'Conectado';
+    link.setAttribute('aria-label', soloOn() ? 'Por libre' : 'Conectado');
+    if (link.dataset.solo !== String(soloOn())) { link.dataset.solo = String(soloOn()); link.innerHTML = soloOn() ? ICON.unlink : ICON.link; }
     link.title = soloOn() ? 'Por libre: este dispositivo va a su aire. Toca para volver al reproductor de la cuenta' : 'El mismo reproductor en todos tus dispositivos. Toca para ir por libre en este';
   }
   const d = remoteTarget();
