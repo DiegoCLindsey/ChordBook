@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { figures, voiceBars, meterOf, posOf, scoreOf, beatsOf, keyOfChords, fifthsOf, Q } from '../js/score.js';
+import { figures, voiceBars, meterOf, posOf, scoreOf, beatsOf, keyOfChords, fifthsOf, fromSheet, chordOfName, Q } from '../js/score.js';
 
 test('figuras bien colocadas (y silencios sin puntillo)', () => {
   assert.deepEqual(figures(0, 16, 16), [16]);
@@ -71,4 +71,17 @@ test('de lo sacado a MusicXML: 4/4, el 1 en su sitio, cifrado, letra y bajo', ()
       assert.equal(tot, 4 * Q);
     }
   }
+});
+
+test('lo corregido en la hoja: acordes y letra con los tiempos de Whisper', () => {
+  const text = '[C]\n\n[Am]And so, my [F]fellow ameri[G7]canos,\n[Dm]ask';
+  const rowT = [0, null, 2, 5];
+  const timed = [['And', 2, 2.3], ['so,', 2.3, 2.6], ['my', 2.6, 2.9], ['fellow', 3, 3.4], ['Americans,', 3.5, 4.5], ['ask', 5, 5.4]].map(([w, t, e]) => ({ w, t, e }));
+  const ev = [[0.1, 2, 0, ''], [2, 1, 9, 'm']];
+  const r = fromSheet(text, rowT, timed, ev, 6);
+  assert.deepEqual(r.words.map((w) => w.w), ['And', 'so,', 'my', 'fellow', 'americanos,', 'ask']);
+  assert.deepEqual(r.chords.map((e) => [e[0], e[2], e[3]]), [[0.1, 0, ''], [2, 9, 'm'], [3, 5, ''], [3.955, 7, '7'], [5, 2, 'm']]);
+  assert.equal(r.chords[0][1], 1.9);
+  assert.deepEqual(chordOfName('Lam/Do'), [9, 'm', 0]);
+  assert.equal(chordOfName('x?'), null);
 });

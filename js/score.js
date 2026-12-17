@@ -1,7 +1,7 @@
 // Partitura: de lo sacado de una canción (tiempos, acordes, bajo, palabras) a compases y MusicXML
 // (lo abren MuseScore, Sibelius, Dorico, Guitar Pro…). Unidades: semicorcheas (Q por negra). Todo va
 // sobre la rejilla de los tiempos de verdad (no un bpm fijo), así que aguanta que el tempo se mueva.
-import { beatTrack, PSTEP } from './harmony.js';
+import { beatTrack, PSTEP, parseChords } from './harmony.js';
 
 export const Q = 4; // divisiones por negra
 
@@ -344,4 +344,70 @@ export function keyOfChords(ev) {
     }
   }
   return { pc: best.pc, minor: best.minor };
+}
+
+// ---------- Lo corregido en la hoja ----------
+/** Un nombre de acorde («Am7», «Lam/Do») → [raíz, sufijo, bajo?], o null. */
+export function chordOfName(name) {
+  const e = parseChords(`0 ${String(name).trim()} 1`).ev[0];
+  return e ? e.slice(2) : null;
+}
+/**
+ * Los acordes y la letra de la hoja (ChordPro, quizá corregida a mano) con sus tiempos: cada línea
+ * lleva su minuto (rowT, null en las vacías); sus palabras toman el tiempo de las que entendió
+ * Whisper en ese tramo (en orden; si no son tantas, repartidas), y cada acorde, el de la palabra en
+ * la que cae (dentro de ella, en proporción). Las líneas solo de acordes: los sacados de ese tramo
+ * si son tantos, o repartidos. → { chords: [[t, d, raíz, sufijo, bajo?]…], words: [{ w, t, e }…] }
+ */
+export function fromSheet(text, rowT, timed = [], ev = [], end = null) {
+  const rows = String(text || '').split('\n');
+  const tOf = rows.map((_, i) => (Number.isFinite(rowT?.[i]) ? rowT[i] : null));
+  const lastT = Math.max(0, ...timed.map((w) => w.e ?? w.t), ...ev.map((e) => e[0] + e[1]), ...tOf.filter((t) => t != null));
+  const fin = Number.isFinite(end) ? end : lastT + 2;
+  const nextT = (i) => { for (let k = i + 1; k < rows.length; k++) if (tOf[k] != null) return tOf[k]; return Math.max(fin, (tOf[i] ?? 0) + 1); };
+  const marks = [], words = [];
+  rows.forEach((row, i) => {
+    const t0 = tOf[i];
+    if (t0 == null || !row.trim()) return;
+    const t1 = Math.max(t0 + 0.2, nextT(i));
+    // La letra sin acordes, y dónde cae cada acorde en ella
+    let lyric = '';
+    const ch = [];
+    for (const part of row.split(/(\[[^\]]*\])/)) {
+      const m = /^\[([^\]]*)\]$/.exec(part);
+      if (m) { const c = chordOfName(m[1]); if (c) ch.push({ at: lyric.length, c }); } else lyric += part;
+    }
+    const ws = [...lyric.matchAll(/\S+/g)].map((m) => ({ w: m[0], a: m.index, b: m.index + m[0].length }));
+    if (!ws.length) {
+      // Solo acordes: los sacados de este tramo, si cuadran; si no, repartidos
+      const got = ev.filter((e) => e[0] >= t0 - 0.05 && e[0] < t1 - 0.05);
+      ch.forEach((x, k) => marks.push({ t: got.length === ch.length ? got[k][0] : t0 + ((t1 - t0) * k) / ch.length, c: x.c }));
+      return;
+    }
+    const tw = timed.filter((w) => w.t >= t0 - 0.05 && w.t < t1 - 0.05);
+    const tim = ws.map((w, k) => {
+      if (tw.length) { const x = tw[tw.length === ws.length ? k : Math.min(tw.length - 1, Math.floor((k * tw.length) / ws.length))]; return { t: x.t, e: x.e ?? x.t + 0.3 }; }
+      const step = Math.min(0.6, (t1 - t0) / ws.length);
+      return { t: t0 + k * step, e: t0 + (k + 1) * step };
+    });
+    // Si varias palabras de la hoja cayeron en la misma de Whisper, se reparten su tiempo
+    for (let k = 0; k < tim.length;) {
+      let j = k; while (j + 1 < tim.length && tim[j + 1].t === tim[k].t) j++;
+      if (j > k) { const a = tim[k].t, b = Math.max(tim[j].e, a + 0.1 * (j - k + 1)); for (let q = k; q <= j; q++) tim[q] = { t: a + ((b - a) * (q - k)) / (j - k + 1), e: a + ((b - a) * (q - k + 1)) / (j - k + 1) }; }
+      k = j + 1;
+    }
+    ws.forEach((w, k) => words.push({ w: w.w, t: +tim[k].t.toFixed(3), e: +tim[k].e.toFixed(3) }));
+    for (const x of ch) {
+      const k = ws.findIndex((w) => x.at < w.b);
+      if (k < 0) { marks.push({ t: tim.at(-1).e, c: x.c }); continue; }
+      const w = ws[k], f = x.at <= w.a ? 0 : (x.at - w.a) / (w.b - w.a);
+      marks.push({ t: tim[k].t + f * (tim[k].e - tim[k].t), c: x.c });
+    }
+  });
+  marks.sort((a, b) => a.t - b.t);
+  const chords = marks.map((m, k) => {
+    const nx = marks[k + 1]?.t ?? Math.max(fin, m.t + 1);
+    return [+m.t.toFixed(3), +Math.max(0.1, nx - m.t).toFixed(3), ...m.c];
+  });
+  return { chords, words };
 }

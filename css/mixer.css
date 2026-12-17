@@ -244,3 +244,14 @@ button:disabled { cursor: default; }
 .mx-sc-one { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
 .mx-sc-one button { min-height: 34px; padding: 0 10px; }
 .mx-sc-view { background: #fff; color: #000; border-radius: 10px; border: 1px solid var(--line); overflow: auto; max-height: 70vh; min-height: 0; }
+
+/* La partitura para imprimir (o guardar en PDF): fuera de la vista; al imprimir, solo ella */
+.mx-print { position: fixed; left: -10000px; top: 0; width: 794px; background: #fff; }
+@media print {
+  @page { size: A4; margin: 0; }
+  html, body { background: #fff !important; padding: 0 !important; margin: 0 !important; display: block !important; height: auto !important; }
+  body > :not(.mx-print) { display: none !important; }
+  .mx-print { position: static; width: auto; }
+  .mx-print svg { display: block; width: 100% !important; height: auto !important; break-after: page; }
+  .mx-print svg:last-child { break-after: auto; }
+}

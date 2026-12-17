@@ -147,7 +147,8 @@
                 <button type="button" data-per="3" aria-pressed="false">3/4</button>
               </div>
               <span class="mx-sc-one">El 1 <button type="button" id="mx-sc-prev" title="Si los compases empiezan tarde: el 1, un tiempo antes" aria-label="El 1, un tiempo antes">◀</button><button type="button" id="mx-sc-next" title="Si los compases empiezan pronto: el 1, un tiempo después" aria-label="El 1, un tiempo después">▶</button></span>
-              <button type="button" id="mx-sc-dl" class="mx-primary" disabled>Descargar (.musicxml)</button>
+              <button type="button" id="mx-sc-dl" class="mx-primary" disabled title="Para abrirla y seguir editándola en MuseScore, Sibelius, Dorico, Guitar Pro…">Descargar (.musicxml)</button>
+              <button type="button" id="mx-sc-pdf" disabled title="La partitura en páginas A4, en el diálogo de imprimir: elige «Guardar como PDF»">PDF</button>
             </div>
             <p class="mx-guide" id="mx-sc-msg" aria-live="polite"></p>
             <div class="mx-sc-view" id="mx-sc-view" hidden></div>
@@ -247,6 +248,7 @@
     <button type="button" role="menuitemradio" data-layer="harm">Todo menos golpes</button>
     <button type="button" role="menuitemradio" data-layer="all">Todo</button>
   </div>
+  <div class="mx-print" id="mx-print" aria-hidden="true"></div>
   <script type="module" src="js/mixer-page.js"></script>
 </body>
 </html>

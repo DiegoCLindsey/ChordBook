@@ -279,8 +279,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     cambia la letra y los acordes de la canción por estos; **Abrir en el editor**, sin guardar;
     copiarla en ChordPro; y la **Partitura**: el cifrado y el ritmo de la letra en un pentagrama
     —las alturas de la voz, más adelante— y la línea de bajo en clave de fa, con figuras,
-    ligaduras, silencios y barras de unión, vista con OpenSheetMusicDisplay y para **descargar en
-    MusicXML**, que abren MuseScore, Sibelius, Dorico o Guitar Pro. Va sobre los tiempos de
+    ligaduras, silencios y barras de unión, vista con OpenSheetMusicDisplay, para **descargar en
+    MusicXML** (que abren MuseScore, Sibelius, Dorico o Guitar Pro) o en **PDF** (en páginas A4,
+    con el diálogo de imprimir: «Guardar como PDF»; el archivo se llama como la canción). Si la
+    hoja se ha corregido a mano, va con lo corregido (acordes y letra): cada palabra toma el tiempo
+    de la que entendió Whisper en esa línea y cada acorde, el de la palabra en la que cae. Va sobre los tiempos de
     verdad: el pulso se saca de la batería y el bajo separados (o de lo escuchado), y el compás y
     dónde cae el 1, de dónde cambian los acordes; se puede elegir 4/4 o 3/4 y mover el 1 un
     tiempo. Ver `js/score.js`; el visor, [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org)
