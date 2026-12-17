@@ -19,6 +19,8 @@ import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, parseHeat, savedOf, mixFrom, newMix, MIX_V } from './mixer.js';
 import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, otherDevices, sendTargets, cmdDue, liveChanged, pickTarget, BEAT, TAKE_WAIT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
+import { STEMS, loadStems, stemsBytes, putStemsBytes, stemKeys, stemsSpan, canPlayStems } from './stems.js';
+import { StemPlayer } from './stem-player.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
 
@@ -456,6 +458,9 @@ function mixerChannel() {
     // Solo de una ventana de esta versión: una de otra no entiende lo guardado y lo estropearía.
     // Y solo guarda la que le ha contado qué suena.
     else if (m.type === 'mix' && m.v === MIX_V && mixer.song) saveMix(findSong(m.id), m.mix);
+    // Mandar las pistas separadas a mis otros dispositivos (las sube la pestaña de la ventana)
+    else if (m.type === 'stemsSend' && typeof m.audio === 'string' && mixer.song) sendStems(m);
+    else if (m.type === 'stemsChanged') refreshStems(); // separadas o borradas en la ventana
   };
   // Si la ventana ya estaba abierta (la app se ha recargado o actualizado), que vuelva a saludar.
   mixer.chan.postMessage({ type: 'hi' });
@@ -589,12 +594,13 @@ function studyPanel() {
           <button class="icon-btn sm sp-close" data-sp="close" aria-label="Cerrar el reproductor">${ICON.close}</button>
         </div>
         <div class="sp-prog" id="sp-prog" aria-hidden="true"><i></i></div>
-        <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}</div>
+        <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}<div class="sp-src" data-src="stems" hidden><div id="sp-host-stems" class="sp-stems"></div></div></div>
         <div class="sp-none" id="sp-none" hidden><p class="muted small">Esta canción no tiene enlace de audio.</p><button class="chip-btn" data-sp="link">Añadir enlace</button></div>
         <div class="sp-foot">
           <div class="sp-tools">
           <button class="chip-btn" data-sp="auto" aria-pressed="true" title="Al acabar una canción, pasar a la siguiente de la lista"><span>Seguir con la siguiente</span></button>
           <button class="chip-btn" data-sp="marks" id="sp-marks" aria-pressed="false" title="Marcar dónde empieza cada sección en el audio"><span>Secciones</span></button>
+          <button class="chip-btn" data-sp="stems" id="sp-stems" aria-pressed="false" title="Oír las pistas separadas con IA (las del mezclador) en vez del enlace: cada instrumento se puede quitar" hidden><span>Pistas</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
           ${mixerButton()}
           <details class="menu sp-send" id="sp-send" hidden>
@@ -838,7 +844,7 @@ const studyIndex = () => {
  * isPaused, isBuffering, position y duration en ms) y, al estar listos, con studyReady.
  */
 const players = {};
-const playerFor = (src) => (players[src] ||= (src === 'youtube' ? makeYouTube : makeSpotify)(document.getElementById(`sp-host-${src}`)));
+const playerFor = (src) => (players[src] ||= ({ youtube: makeYouTube, stems: makeStems }[src] || makeSpotify)(document.getElementById(`sp-host-${src}`)));
 const studyFail = (name) => { const t = document.getElementById('sp-s'); if (t) t.textContent = `No se ha podido cargar ${name} (¿sin conexión?)`; };
 
 function makeSpotify(host) {
@@ -926,6 +932,156 @@ function makeYouTube(host) {
   return p;
 }
 
+/**
+ * Pistas separadas con IA (las del mezclador, de este dispositivo o mandadas desde otro, ver
+ * stems.js): suenan aquí, con cada instrumento encendido o no. Hace de reproductor como los otros,
+ * con su propio reloj (el del audio).
+ */
+const STEMS_ON_KEY = 'chordbook.stems.on';
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+function makeStems(host) {
+  let ac = null, master = null, sp = null, st = null, dur = 0, playing = false, base = 0, ctx0 = 0, n = 0;
+  let on = STEMS.map(() => true);
+  try { const v = JSON.parse(kv.get(STEMS_ON_KEY)); if (Array.isArray(v) && v.length === STEMS.length) on = v.map((x) => x !== false); } catch { /* todas */ }
+  const now = () => (playing ? base + (ac.currentTime - ctx0) : base);
+  const report = () => { if (study.ctrl === p) studyUpdate({ isPaused: !playing, isBuffering: false, position: now() * 1000, duration: dur * 1000 }); };
+  const gains = () => sp?.setGains(on.map((x) => (x ? 1 : 0)));
+  const audio = () => {
+    if (!ac) {
+      ac = new AudioContext({ latencyHint: 'playback' });
+      master = ac.createGain();
+      master.gain.value = studyVolume() / 100;
+      master.connect(ac.destination);
+      sp = new StemPlayer(ac, master, ac.createGain()); // sin nada capturado: el «directo» no va a ninguna parte
+      sp.load(st);
+      gains();
+    }
+    return ac;
+  };
+  const draw = () => {
+    const span = st && stemsSpan(st);
+    host.innerHTML = !st ? '<p class="small muted">Cargando las pistas…</p>'
+      : `<p class="small muted">Pistas separadas con IA${span.secs < span.end - 1 ? ` (separado ${clock(span.secs)} de ${clock(span.end)}: lo demás, en silencio)` : ` · ${clock(span.end)}`}. Toca una para quitarla o ponerla; doble toque: solo esa.</p>
+      <div class="sp-stems-row" role="group" aria-label="Pistas">${STEMS.map((x, i) => `<button type="button" class="chip-btn" data-stem="${i}" aria-pressed="${on[i]}">${esc(x.name)}</button>`).join('')}</div>`;
+  };
+  const save = () => { kv.set(STEMS_ON_KEY, JSON.stringify(on)).catch(() => {}); gains(); host.querySelectorAll('[data-stem]').forEach((b) => b.setAttribute('aria-pressed', String(on[b.dataset.stem]))); };
+  host.addEventListener('click', (e) => { const b = e.target.closest('[data-stem]'); if (!b) return; on[b.dataset.stem] = !on[b.dataset.stem]; save(); });
+  host.addEventListener('dblclick', (e) => { const b = e.target.closest('[data-stem]'); if (!b) return; on = on.map((_, i) => i === Number(b.dataset.stem)); save(); });
+  const tick = () => {
+    if (!playing || study.ctrl !== p) return;
+    const t = now();
+    if (t >= dur) { base = dur; playing = false; sp.sync(null); report(); return; }
+    sp.sync(t);
+    if (++n % 3 === 0) report();
+  };
+  steadyTick(tick, 150);
+  const p = {
+    load() {
+      const key = study.loaded;
+      if (playing) p.pause();
+      st = null; dur = 0; base = 0;
+      sp?.load(null);
+      draw();
+      loadStems(key).then((x) => {
+        if (study.loaded !== key || study.ctrl !== p) return;
+        st = x; dur = x ? stemsSpan(x).end : 0;
+        sp?.load(st);
+        draw(); report(); studyReady();
+      }).catch(() => { host.innerHTML = '<p class="small muted">No se han podido cargar las pistas.</p>'; });
+    },
+    play() {
+      audio().resume();
+      if (!st) return;
+      if (base >= dur - 0.05) base = 0;
+      ctx0 = ac.currentTime; playing = true;
+      tick(); report();
+    },
+    pause() { if (ac) base = now(); playing = false; sp?.sync(null); report(); },
+    toggle() { if (playing) p.pause(); else p.play(); },
+    seek(t) {
+      base = Math.max(0, Math.min(Number(t) || 0, dur));
+      if (playing) { ctx0 = ac.currentTime; sp.sync(base); }
+      report();
+    },
+    hasVolume: () => true,
+    volume(v) { if (master) master.gain.value = v / 100; },
+  };
+  return p;
+}
+
+// Las pistas de este dispositivo y si se quieren oír (en vez del enlace)
+const USE_STEMS_KEY = 'chordbook.useStems';
+const useStems = () => kv.get(USE_STEMS_KEY) !== '0';
+let stemsHere = new Set(), stemsOk = false;
+const stemsFor = (a) => stemsOk && stemsHere.has(a) && useStems();
+function studyStemsBtn() {
+  const b = document.getElementById('sp-stems');
+  if (!b) return;
+  b.hidden = !stemsOk || !study.loaded || !stemsHere.has(study.loaded);
+  b.setAttribute('aria-pressed', String(study.src === 'stems'));
+}
+/** Si cambia lo que toca oír de la canción del reproductor (pistas o enlace), se cambia ahí mismo. */
+function studyResrc() {
+  const song = studySong(), a = audioOf(song);
+  if (!song || !a || study.loaded !== a) return studyStemsBtn();
+  if ((stemsFor(a) ? 'stems' : audioSrc(a)) === study.src) return studyStemsBtn();
+  const pos = studyNow(), was = study.playing;
+  study.ctrl?.pause();
+  study.loaded = null;
+  study.wantPlay = was;
+  if (pos > 1) { study.resumeAt = pos; study.resumeSong = song.id; }
+  studyLoad(song);
+  studyHead();
+}
+async function refreshStems() {
+  try { stemsOk = await canPlayStems(); stemsHere = new Set(stemsOk ? await stemKeys() : []); } catch { stemsHere = new Set(); }
+  studyResrc();
+}
+
+// Pistas de paso por la nube (Firebase, 7 días): las manda la ventana del mezclador y los demás
+// dispositivos de la cuenta se las bajan solos (al abrir la app, al volver a ella y al poner una canción).
+const STEMS_SEEN = 'chordbook.stems.seen'; // { id: at } lo ya bajado (o subido) aquí
+const seenStems = () => { try { return JSON.parse(kv.get(STEMS_SEEN)) || {}; } catch { return {}; } };
+const fbOn = async () => cloud.provider?.id === 'firebase' && (await providers.firebase.prepare().catch(() => false)) && providers.firebase.isConnected();
+async function sendStems(m) {
+  const reply = (x) => mixer.chan?.postMessage({ type: 'stemsSent', audio: m.audio, ...x });
+  try {
+    if (!(await fbOn())) return reply({ error: 'Para mandarlas a tus otros dispositivos, conecta ChordBook con «Google (ChordBook)» en Ajustes → Copia en la nube (aquí y en el móvil).' });
+    const bytes = await stemsBytes(m.audio);
+    if (!bytes) return reply({ error: 'No están guardadas en este navegador.' });
+    const song = findSong(m.id);
+    const r = await providers.firebase.stems.send({ audio: m.audio, title: song?.title || '', artist: song?.artist || '' }, bytes, (done, total) => reply({ done, total }));
+    kv.set(STEMS_SEEN, JSON.stringify({ ...seenStems(), [r.id]: r.at })).catch(() => {});
+    reply({ ok: true });
+  } catch (e) { reply({ error: e?.message || String(e) }); }
+}
+let stemsPulled = 0, stemsPulling = false;
+async function pullStems(force = false) {
+  if (stemsPulling || cloud.provider?.id !== 'firebase' || (!force && Date.now() - stemsPulled < 5 * 60e3)) return;
+  stemsPulling = true;
+  stemsPulled = Date.now();
+  let got = false;
+  try {
+    if (!(await fbOn())) return;
+    const fb = providers.firebase, seen = seenStems();
+    for (const it of await fb.stems.list()) {
+      if (it.expired) { await fb.stems.remove(it).catch(() => {}); delete seen[it.id]; continue; }
+      if (!it.parts || typeof it.audio !== 'string' || seen[it.id] === it.at) continue;
+      await putStemsBytes(it.audio, await fb.stems.get(it));
+      seen[it.id] = it.at;
+      got = true;
+      toast(`Pistas separadas de «${it.title || 'una canción'}» en este dispositivo: en el reproductor, «Pistas».`);
+    }
+    kv.set(STEMS_SEEN, JSON.stringify(seen)).catch(() => {});
+  } catch (e) {
+    plog('pistas', e?.message || e);
+  } finally {
+    stemsPulling = false;
+    refreshStems(); // también las nuevas del mezclador de este navegador
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pullStems(); });
+
 /** El reproductor tiene lista la canción: si se pidió que sonara, suena. */
 function studyReady(a = null) {
   if (!study.wantPlay || !study.ctrl || (a && study.loaded !== a)) return;
@@ -961,7 +1117,8 @@ function studyLoad(song) {
   open.hidden = src !== 'spotify' || !IS_MOBILE;
   if (src === 'spotify') open.href = spotifyUrl(audioId(a));
   studyTint(src === 'spotify' ? a : null);
-  document.querySelectorAll('#sp-frame .sp-src').forEach((w) => { w.hidden = w.dataset.src !== src; });
+  const use = a && stemsFor(a) ? 'stems' : src; // las pistas separadas, si las hay y se quieren
+  document.querySelectorAll('#sp-frame .sp-src').forEach((w) => { w.hidden = w.dataset.src !== use; });
   if (!a) study.marking = false;
   studyMarks();
   if (!a) {
@@ -969,8 +1126,9 @@ function studyLoad(song) {
     study.wantPlay = false; // sin enlace: la hoja se queda en ella y el reproductor espera
     return;
   }
-  if (study.loaded === a) return studyReady();
-  const pl = playerFor(src);
+  if (study.loaded === a && study.src === use) return studyReady();
+  const pl = playerFor(use);
+  study.src = use;
   if (study.ctrl && study.ctrl !== pl && study.playing) study.ctrl.pause(); // la otra fuente se calla
   study.ctrl = pl;
   study.loaded = a;
@@ -986,6 +1144,8 @@ function studyLoad(song) {
   plog('carga', a);
   pl.load(audioId(a));
   studyLogin();
+  studyStemsBtn();
+  pullStems();
   savePlayer(true);
 }
 
@@ -1396,6 +1556,7 @@ async function studyClick(e) {
       break;
     case 'aid': study.aid?.(); break;
     case 'mixer': openMixer(); break;
+    case 'stems': kv.set(USE_STEMS_KEY, useStems() ? '0' : '1').catch(() => {}); studyResrc(); break;
     case 'send': b.closest('details').open = false; remoteSendHere(b.dataset.dev); break;
     case 'open': if (study.playing) study.ctrl?.pause(); break; // suena en la app de Spotify
     case 'prev': studyStep(-1); break;
@@ -3283,6 +3444,7 @@ function watchShared() {
   const on = cloud.provider?.id === 'firebase' && providers.firebase.configured;
   if (on && !stopShared) {
     stopShared = providers.firebase.groups.watch((list) => { if (list) applyShared(list); });
+    pullStems(true);
   } else if (!on && stopShared) {
     stopShared();
     stopShared = null;
@@ -7522,6 +7684,7 @@ try {
   setTimeout(() => toast(e.message || String(e)), 0);
 }
 watchShared();
+refreshStems();
 route();
 setTimeout(studyBoot, 0);
 // Canciones con el mapa de calor dentro (de antes): pasa a este navegador y se suben ya sin él.

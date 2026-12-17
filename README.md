@@ -409,6 +409,19 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     así que sin batería ni voz los acordes salen más limpios. Para usar varios núcleos, la
     ventana del mezclador va aislada (`Document-Isolation-Policy`, que pone el service worker:
     GitHub Pages no deja poner cabeceras); sin eso va con uno solo, unas tres veces más lento.
+    **En el móvil (y tus otros dispositivos)**: «Enviar a mis dispositivos» (en la ventana, con
+    las pistas de la canción) las sube a tu cuenta de Firebase, de paso: la pestaña de ChordBook
+    las sube (hace falta la copia en la nube con «Google (ChordBook)») a
+    `users/{uid}/data/stems/items/{enlace}`, en trozos de 900 KB (`…/parts/{i}`), con las
+    mismas reglas que la copia de la biblioteca (no hay que publicar nada nuevo). Los demás
+    dispositivos de la cuenta se las bajan solos al abrir la app, al volver a ella o al poner
+    una canción (como mucho cada 5 minutos) y avisan; a los 7 días, el primero que las ve
+    caducadas las borra de la nube. Se asocian solas por el enlace de audio: en el reproductor
+    sale **Pistas** (encendido de entrada) y la canción suena con ellas en vez de Spotify o
+    YouTube, con su reloj, la barra, las secciones y el paso a la siguiente como siempre; cada
+    pista se quita o se pone tocándola (doble toque: solo esa). Lo que no esté separado suena en
+    silencio. Hace falta un navegador que decodifique Opus con WebCodecs (Chrome, Edge; en
+    Safari, según la versión): si no, el botón no sale.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
     canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
     luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas

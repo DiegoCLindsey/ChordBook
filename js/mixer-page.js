@@ -327,6 +327,7 @@ $('#mx-ch-copy').addEventListener('click', async () => {
 // pistas en Opus en este navegador, por enlace de audio. «Sonar con las pistas» las pone en vez de
 // lo capturado donde estén separadas (stem-player.js), con lo que se quiera de cada una.
 let stOpen = false, model = 'unknown', dl = null, sepJob = null, stMsg = '';
+let sending = null; // { audio, timer, heard }: mandando las pistas a mis dispositivos
 try { stOpen = localStorage.getItem('chordbook.mixer.stems') === '1'; } catch { /* cerrado */ }
 let stUse = false;
 try { stUse = localStorage.getItem('chordbook.mixer.stems.use') === '1'; } catch { /* no */ }
@@ -432,6 +433,10 @@ function drawStems() {
     grid.querySelectorAll('[data-stem]').forEach((el) => el.setAttribute('aria-pressed', String(vols[el.dataset.stem].on)));
     grid.querySelectorAll('[data-vol]').forEach((el) => { el.value = String(Math.round(vols[el.dataset.vol].v * 100)); el.title = `${el.value} %`; });
     $('#mx-st-size').textContent = `Lo separado de esta canción ocupa ${mb(st.bytes || 0)}`;
+    const send = $('#mx-st-send');
+    send.hidden = !stemKey || stemKey.startsWith('song:');
+    send.disabled = !!sending;
+    send.textContent = sending ? 'Enviando…' : 'Enviar a mis dispositivos';
   }
 }
 setInterval(() => { if (stOpen) drawStems(); }, 1000);
@@ -493,10 +498,33 @@ function saveVols() {
   stemVols();
   try { localStorage.setItem('chordbook.mixer.stems.vols', JSON.stringify(vols)); } catch { /* da igual */ }
 }
+// Enviar a mis dispositivos: las sube la pestaña de ChordBook (con la cuenta de Google conectada)
+$('#mx-st-send').addEventListener('click', () => {
+  if (sending || !stemKey || !chan) return;
+  const audio = stemKey;
+  const timer = setTimeout(() => { if (sending?.audio === audio && !sending.heard) { sending = null; stMsg = 'ChordBook no contesta: ¿está abierta la pestaña con el reproductor? (Si es de antes de actualizar, recárgala.)'; drawStems(); } }, 8000);
+  sending = { audio, timer, heard: false };
+  stMsg = 'Enviando…';
+  say({ type: 'stemsSend', audio, id: songId });
+  drawStems();
+});
+function onSent(m) {
+  if (!sending || m.audio !== sending.audio) return;
+  sending.heard = true;
+  if (m.done && !m.ok) stMsg = `Enviando… ${m.done} de ${m.total}`;
+  if (m.ok || m.error) {
+    clearTimeout(sending.timer);
+    sending = null;
+    stMsg = m.ok ? 'Enviadas. Tus otros dispositivos con ChordBook (y la misma cuenta de Google) se las bajan solos al abrir la app; en la nube duran 7 días.' : `No se han podido enviar: ${m.error}`;
+  }
+  drawStems();
+}
+
 $('#mx-st-drop').addEventListener('click', async () => {
   if (!stemKey || !confirm('¿Borrar lo separado de esta canción?')) return;
   await deleteStems(stemKey);
   stems.set(stemKey, null); player?.load(null); stMsg = '';
+  say({ type: 'stemsChanged' });
   drawStems();
 });
 $('#mx-st-dropall').addEventListener('click', async () => {
@@ -504,6 +532,7 @@ $('#mx-st-dropall').addEventListener('click', async () => {
   if (!confirm(`¿Borrar lo separado de todas las canciones (${u.songs}, ${mb(u.bytes)})?`)) return;
   await deleteAllStems();
   stems.clear(); player?.load(null); stMsg = '';
+  say({ type: 'stemsChanged' });
   drawStems();
 });
 
@@ -540,6 +569,7 @@ function separate() {
       try { st.bytes = await saveStems(job.key, st); } catch (err) { stMsg = `No se han podido guardar las pistas (${err?.message || err}): ¿falta sitio?`; }
       stems.set(job.key, st);
       if (job.key === stemKey) player?.load(st);
+      say({ type: 'stemsChanged' }); // el reproductor de la app ya puede tocarlas
     } else if (m.type === 'done' || m.type === 'error') {
       worker.terminate();
       sepJob = null;
@@ -954,6 +984,7 @@ if (chan) {
       posState = m;
       if (was !== local()) { chordsShown = null; drawChords(true); } // ya sabe por dónde va (o deja de saberlo)
     }
+    else if (m.type === 'stemsSent') onSent(m);
     else if (m.type === 'hi') say({ type: 'hello', v: MIX_V });
     else if (m.type === 'ask') say({ type: 'on', on: !!stream });
   };

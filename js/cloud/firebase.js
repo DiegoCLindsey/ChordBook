@@ -375,6 +375,69 @@ export function firebaseProvider() {
     send: (cmd) => liveRef().collection('cmds').doc(cmd.to).set(cmd),
   };
 
+  /**
+   * Pistas separadas con IA, de paso a otros dispositivos de la misma cuenta (7 días):
+   * users/{uid}/data/stems/items/{enlace} = { audio, title, artist, bytes, parts, at, expires, by }
+   * y sus trozos de bytes en …/{enlace}/parts/{i} = { b } (Firestore admite 1 MiB por documento).
+   * Va bajo data/: las mismas reglas que la copia de la biblioteca (solo la cuenta).
+   */
+  const STEM_CHUNK = 900000;
+  const STEM_DAYS = 7;
+  const stemsCol = () => {
+    if (!user) throw new AuthError('Hay que iniciar sesión con Google.');
+    return db().collection('users').doc(user.uid).collection('data').doc('stems').collection('items');
+  };
+  const stemId = (audio) => encodeURIComponent(audio).slice(0, 400);
+  const toBytes = (b) => (b?.toUint8Array ? b.toUint8Array() : b instanceof Uint8Array ? b : new Uint8Array(0));
+  const stems = {
+    /** Sube las pistas de un enlace (onProgress(hecho, total)); devuelve { id, at }. */
+    async send({ audio, title = '', artist = '' }, bytes, onProgress) {
+      const ref = stemsCol().doc(stemId(audio));
+      try {
+        const old = await ref.get();
+        const oldParts = old.exists ? Number(old.data().parts) || 0 : 0;
+        const n = Math.max(1, Math.ceil(bytes.length / STEM_CHUNK));
+        // Mientras se suben los trozos, el principal dice que no está (por si se manda otra vez)
+        if (old.exists) await ref.set({ ...old.data(), parts: 0 });
+        for (let i = 0; i < n; i++) {
+          await ref.collection('parts').doc(String(i)).set({ b: firebase.firestore.Blob.fromUint8Array(bytes.subarray(i * STEM_CHUNK, (i + 1) * STEM_CHUNK)) });
+          onProgress?.(i + 1, n);
+        }
+        for (let i = n; i < oldParts; i++) await ref.collection('parts').doc(String(i)).delete();
+        const at = Date.now();
+        await ref.set({ audio, title, artist, bytes: bytes.length, parts: n, at, expires: firebase.firestore.Timestamp.fromMillis(at + STEM_DAYS * 864e5), by: me() });
+        return { id: ref.id, at };
+      } catch (e) { throw denied(e); }
+    },
+    /** Lo que hay subido: [{ id, audio, title, artist, bytes, parts, at, expired }]. */
+    async list() {
+      try {
+        const snap = await stemsCol().get();
+        return snap.docs.map((d) => ({ ...d.data(), id: d.id })).map((x) => ({ ...x, expired: Date.now() > (Number(x.at) || 0) + STEM_DAYS * 864e5 }));
+      } catch (e) { throw denied(e); }
+    },
+    /** Los bytes de unas pistas subidas (onProgress(hecho, total)). */
+    async get(item, onProgress) {
+      const ref = stemsCol().doc(item.id), out = new Uint8Array(item.bytes);
+      let o = 0;
+      try {
+        for (let i = 0; i < item.parts; i++) {
+          const b = toBytes((await ref.collection('parts').doc(String(i)).get()).data()?.b);
+          if (o + b.length > out.length) throw new Error('Las pistas de la nube están a medias.');
+          out.set(b, o); o += b.length;
+          onProgress?.(i + 1, item.parts);
+        }
+      } catch (e) { throw denied(e); }
+      if (o !== out.length) throw new Error('Las pistas de la nube están a medias.');
+      return out;
+    },
+    async remove(item) {
+      const ref = stemsCol().doc(item.id);
+      for (let i = 0; i < (Number(item.parts) || 0); i++) await ref.collection('parts').doc(String(i)).delete();
+      await ref.delete();
+    },
+  };
+
   return {
     id: 'firebase',
     name: 'Google (ChordBook)',
@@ -392,6 +455,7 @@ export function firebaseProvider() {
     notes,
     sessions,
     live,
+    stems,
     millis,
     isConnected: () => !!user,
 
