@@ -32,7 +32,7 @@ self.onmessage = async (e) => {
     say({ type: 'status', text: 'Escuchando la voz…' });
     const r = await transcribe(y, model, {
       lang: m.lang || null,
-      onProgress: (done, total) => say({ type: 'progress', done: done / WH_SR, total: total / WH_SR }),
+      onProgress: (done, total, info = {}) => say({ type: 'progress', done: done / WH_SR, total: total / WH_SR, phase: info.phase || null, text: info.text || '' }),
     });
     say({ type: 'done', ...r });
   } catch (err) {
