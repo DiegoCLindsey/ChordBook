@@ -257,7 +257,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     se está leyendo esa misma canción: abrir el reproductor nunca mueve la hoja a otra. No
     arranca sola: el navegador pide un toque.
   - **Mezclador** (el icono de deslizadores en el pie del reproductor; Chrome o Edge en el ordenador): abre una
-    ventana aparte (`mixer.html`) con dos pestañas. **De la canción a la hoja** (la de entrada) saca
+    pestaña aparte (`mixer.html`; en Chrome se pone al lado de ChordBook con «Añadir pestaña a la
+    vista dividida», y la primera vez lo recuerda), con los colores de la app (día o noche, según
+    Ajustes → Tema, y si se cambia, cambia también; el mapa de frecuencias va siempre en oscuro,
+    como una pantalla). Tiene dos pestañas. **De la canción a la hoja** (la de entrada) saca
     de la canción la letra con acordes y la línea de bajo, en pasos numerados, cada uno con su
     estado (pendiente, listo, en marcha, hecho ✓) y un resumen, y desplegable (al cambiar de
     canción se abre el primero que falta): **1 Separar en capas** (grabar la canción al sonar y

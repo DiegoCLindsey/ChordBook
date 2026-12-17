@@ -662,8 +662,9 @@ function openMixer() {
   }
   mixerChannel();
   if (mixer.win && !mixer.win.closed) { mixer.win.focus(); return; }
-  mixer.win = window.open('mixer.html', 'chordbook-mixer', 'popup,width=560,height=780');
-  if (!mixer.win) toast('El navegador ha bloqueado la ventana del mezclador: permite las ventanas emergentes de ChordBook.');
+  // En una pestaña (no una ventana suelta): en Chrome se puede poner al lado con la vista dividida
+  mixer.win = window.open('mixer.html', 'chordbook-mixer');
+  if (!mixer.win) toast('El navegador no ha dejado abrir el mezclador: permite las ventanas emergentes de ChordBook.');
 }
 
 /**
