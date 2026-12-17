@@ -1239,6 +1239,8 @@ function batchNext() {
   }
   batch.cur = it;
   batch.curAt = Date.now();
+  batch.top = 0;
+  batch.endAt = 0;
   tapes.delete(it.audio); // desde cero (de otra vez puede haber trozos sueltos)
   say({ type: 'batchPlay', id: it.id });
   drawStems();
@@ -1280,6 +1282,19 @@ setInterval(() => {
   if (!it || Date.now() - batch.curAt < BATCH_NOTHING || tapes.get(it.audio)?.runs(0.2).length) return;
   batchEnded({ id: it.id, error: true });
 }, 5000);
+// Por si ChordBook no se entera del final (Spotify a veces vuelve al principio sin avisar bien):
+// si ya ha sonado hasta el final y luego se para, vuelve atrás o se pasa de lo que dura, ha acabado.
+const BATCH_END_GRACE = 8000;
+setInterval(() => {
+  const it = batch.cur, p = posState;
+  if (!it || !p || p.id !== it.id || !(p.dur > 5)) { batch.endAt = 0; return; }
+  const now = p.pos + (p.playing ? (Date.now() - p.at) / 1000 : 0);
+  batch.top = Math.max(batch.top || 0, Math.min(now, p.dur));
+  const over = batch.top >= p.dur - 5 && (!p.playing || now < batch.top - 5 || now > p.dur + 5);
+  if (!over) { batch.endAt = 0; return; }
+  batch.endAt ||= Date.now();
+  if (Date.now() - batch.endAt >= BATCH_END_GRACE) batchEnded({ id: it.id });
+}, 1000);
 
 /** Subir unas pistas a la nube (lo hace la pestaña de ChordBook): una detrás de otra. */
 function batchUp(it) {
