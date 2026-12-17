@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stft2, istft2, features, applyMask, framesOf, chunkPlan, KaraokeJoin, K_BINS, K_FEAT, K_HOP, K_SR } from '../js/karaoke.js';
+import { stft2, istft2, features, normFrames, applyMask, framesOf, chunkPlan, KaraokeJoin, K_BINS, K_FEAT, K_HOP, K_SR } from '../js/karaoke.js';
 
 const noise = (n, seed) => { let s = seed; const x = new Float32Array(n); for (let i = 0; i < n; i++) { s = (s * 1103515245 + 12345) >>> 0; x[i] = s / 2 ** 31 - 1; } return x; };
 const maxDiff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
@@ -48,4 +48,20 @@ test('trozos con solape: con la máscara 1, la principal es todo y los coros nad
   assert.ok(maxDiff(lead[0], L) < 1e-5 && maxDiff(lead[1], R) < 1e-5);
   assert.ok(Math.max(...back[0].map(Math.abs)) < 1e-5);
   assert.equal(K_HOP, 441);
+});
+
+test('normFrames: cada trama a la misma norma (en media precisión no se desborda), sin cambiar sus proporciones', () => {
+  const T = 3, f = new Float32Array(T * K_FEAT);
+  for (let i = 0; i < K_FEAT; i++) { f[i] = 400 * Math.sin(i); f[K_FEAT + i] = 1e-3 * Math.cos(i); }
+  f[5] = 1e-9; // casi nada, al lado de lo fuerte: a cero
+  const ratio = f[1] / f[2];
+  normFrames(f, T);
+  for (let t = 0; t < 2; t++) {
+    let s = 0; for (let i = 0; i < K_FEAT; i++) s += f[t * K_FEAT + i] ** 2;
+    assert.ok(Math.abs(Math.sqrt(s) - 64) < 0.05, `trama ${t}: ${Math.sqrt(s)}`);
+  }
+  assert.ok(Math.abs(f[1] / f[2] - ratio) < 1e-4);
+  assert.equal(f[5], 0);
+  assert.ok(f.subarray(2 * K_FEAT).every((x) => x === 0), 'el silencio sigue en silencio');
+  assert.ok(f.every((x) => Math.abs(x) < 255), 'nada que al cuadrado pase de lo que cabe en f16');
 });

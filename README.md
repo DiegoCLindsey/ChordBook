@@ -505,6 +505,10 @@ o al final, desde el primero). **Mínimo
     para WebGPU de Project42, MIT, fijada y comprobada con su SHA-256) que va **con la tarjeta
     gráfica** (WebGPU: Chrome o Edge recientes; si no, lo dice y no se puede). Se descarga una vez
     (unos 490 MB a media precisión, o 950 MB si la tarjeta no la tiene) hasta «Borrar el modelo».
+    En media precisión (f16), las entradas van con cada trama a la misma escala (el modelo normaliza
+    cada banda, así que da lo mismo) para que las sumas de cuadrados no se desborden con una pista
+    fuerte ni se queden en 0 en una banda casi en silencio; si aun así esa tarjeta da números
+    inválidos (NaN), desde entonces se usa la versión completa (f32) y la ligera se borra.
     Saca la voz principal y los coros son lo demás de la voz; probado con multipistas de verdad
     (voz principal y coros grabados aparte), con los coros casi en el centro, que es cuando lo de
     separar por el estéreo se queda sucio: deja la principal mucho más limpia (unos 12 dB, frente

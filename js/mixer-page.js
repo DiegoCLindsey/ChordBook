@@ -831,11 +831,23 @@ function kaMark(key, on) {
   if (on) kaSet.add(key); else kaSet.delete(key);
   try { localStorage.setItem(KA_K, JSON.stringify([...kaSet])); } catch { /* da igual */ }
 }
+// Si con esta tarjeta la versión ligera (f16) ha dado números inválidos, se usa la completa
+const KA_F32_K = 'chordbook.mixer.kara.f32';
 /** La tarjeta gráfica (WebGPU): 'f16' (con media precisión), 'f32' o '' (no hay). */
 function gpuKind() {
   return (kaGpu ||= (async () => {
-    try { const a = await navigator.gpu?.requestAdapter(); return a ? (a.features.has('shader-f16') ? 'f16' : 'f32') : ''; } catch { return ''; }
+    let f32 = false;
+    try { f32 = localStorage.getItem(KA_F32_K) === '1'; } catch { /* no */ }
+    try { const a = await navigator.gpu?.requestAdapter(); return a ? (a.features.has('shader-f16') && !f32 ? 'f16' : 'f32') : ''; } catch { return ''; }
   })());
+}
+/** La versión ligera falla con esta tarjeta: desde ahora, la completa (y la ligera se borra). */
+async function kaUseF32() {
+  try { localStorage.setItem(KA_F32_K, '1'); } catch { /* no */ }
+  kaGpu = Promise.resolve('f32');
+  kaKind = 'f32';
+  await deleteModel([KARAOKE_FILES.f16[2]]).catch(() => {});
+  kaReady = await modelReady(KARAOKE_FILES.f32).catch(() => false);
 }
 gpuKind().then(async (k) => { kaKind = k; if (k) kaReady = await modelReady(KARAOKE_FILES[k]).catch(() => false); drawKara(); });
 const kaNote = (t) => { kaMsg = t; drawKara(); };
@@ -882,7 +894,7 @@ async function karaokeRun(key = stemKey, st0 = null) {
           const left = ((performance.now() - j.t0) / 1000 / m.done) * (m.total - m.done);
           kaNote(`Separando la voz principal de los coros… ${m.done} de ${m.total} trozos${m.done > 1 && left > 0 ? ` · ${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`}` : ''}`);
         } else if (m.type === 'done') res(m);
-        else if (m.type === 'error') rej(new Error(m.text));
+        else if (m.type === 'error') rej(Object.assign(new Error(m.text), { nan: m.nan }));
       };
       w.onerror = (e) => rej(new Error(e.message || 'error en el worker'));
       w.postMessage({ cmd: 'split', L, R, sr: OUT_SR, files }, [L.buffer, R.buffer]);
@@ -899,6 +911,10 @@ async function karaokeRun(key = stemKey, st0 = null) {
     kaMsg = 'Hecho: la voz va ahora en dos, «Voz principal» y «Coros»: elige arriba cuáles suenan (y en ChordBook, en «Pistas»).';
   } catch (e) {
     kaMsg = e?.name === 'AbortError' ? 'Parado.' : `No se ha podido: ${e?.message || e}`;
+    if (e?.nan && kind === 'f16' && !kaTest) {
+      await kaUseF32();
+      kaMsg = `Con esta tarjeta gráfica, la versión ligera del modelo da números inválidos. Vuelve a pulsar para usar la completa (${mb(KARAOKE_FILES.f32.reduce((a, f) => a + f.bytes, 0))}, algo más lenta); la ligera se ha borrado.`;
+    }
   } finally {
     kaJob?.worker?.terminate();
     kaJob = null;
