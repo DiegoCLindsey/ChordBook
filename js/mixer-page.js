@@ -17,7 +17,7 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor } from './music.js';
-import { STEMS, OUT_SR, MODEL_BYTES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, addSeg, sepRuns, missing, mb } from './stems.js';
+import { STEMS, OUT_SR, MODEL_BYTES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, mb } from './stems.js';
 import { StemPlayer } from './stem-player.js';
 
 const $ = (s) => document.querySelector(s);
@@ -327,7 +327,7 @@ $('#mx-ch-copy').addEventListener('click', async () => {
 // pistas en Opus en este navegador, por enlace de audio. «Sonar con las pistas» las pone en vez de
 // lo capturado donde estén separadas (stem-player.js), con lo que se quiera de cada una.
 let stOpen = false, model = 'unknown', dl = null, sepJob = null, stMsg = '';
-let sending = null; // { audio, timer, heard }: mandando las pistas a mis dispositivos
+let sending = null; // enlace de las pistas que se están mandando a mis dispositivos
 try { stOpen = localStorage.getItem('chordbook.mixer.stems') === '1'; } catch { /* cerrado */ }
 let stUse = false;
 try { stUse = localStorage.getItem('chordbook.mixer.stems.use') === '1'; } catch { /* no */ }
@@ -417,13 +417,14 @@ function drawStems() {
       : !stream ? 'Pulsa «Empezar» y pon la canción: lo que se oiga se graba para separarlo.'
         : `Grabado: ${clock(h)}${sep ? ` · separado: ${clock(sep)}` : ''}`;
     const b = $('#mx-st-sep');
-    b.hidden = !!sepJob;
+    b.hidden = !!sepJob || batch.on;
     const left = todo.reduce((a, [x, y]) => a + y - x, 0);
     b.disabled = !todo.length;
     b.textContent = left ? `Separar lo escuchado (${clock(left)})` : 'Separar lo escuchado';
     b.title = todo.length ? 'Pasar lo grabado que falta por el modelo (puedes seguir escuchando mientras)' : 'Pon la canción: lo que suene se graba y luego se separa';
     $('#mx-st-cancel').hidden = !sepJob;
   }
+  drawBatch(ready);
   const st = stemsOf();
   $('#mx-st-play').hidden = !st;
   if (st) {
@@ -438,6 +439,32 @@ function drawStems() {
     send.disabled = !!sending;
     send.textContent = sending ? 'Enviando…' : 'Enviar a mis dispositivos';
   }
+}
+/** «Separar toda la lista»: cuántas faltan y, en marcha, por dónde va. */
+function drawBatch(ready) {
+  const box = $('#mx-st-batch'), busy = batch.on || batch.wait.length > 0 || !!batch.sep;
+  box.hidden = !ready || (!list.items.length && !busy);
+  if (box.hidden) return;
+  const todo = todoItems(), name = list.name ? `«${list.name}»` : 'que suena';
+  const songs = (n) => (n === 1 ? 'una canción' : `${n} canciones`);
+  let txt;
+  if (busy) {
+    const parts = [];
+    if (batch.cur) parts.push(`sonando «${batch.cur.title || 'sin título'}»`);
+    if (batch.wait.length) parts.push(`esperando turno: ${batch.wait.map((x) => `«${x.title || 'sin título'}»`).join(', ')}`);
+    parts.push(`separadas: ${batch.done} de ${batch.total}`);
+    if (upOn && batch.done) parts.push(`subidas: ${batch.up}`);
+    const up = [...batch.ups.values()].find((x) => x.prog);
+    if (up) parts.push(`subiendo… ${up.prog}`);
+    txt = `Lista ${name}: ${parts.join(' · ')}`;
+  } else txt = todo.length ? `Lista ${name}: ${songs(todo.length)} sin pistas en este navegador` : `Lista ${name}: todas sus canciones tienen ya pistas`;
+  $('#mx-st-btxt').textContent = txt;
+  const all = $('#mx-st-ball');
+  all.hidden = busy;
+  all.disabled = !todo.length || !!sepJob;
+  all.title = sepJob ? 'Espera a que termine lo que se está separando' : 'ChordBook pone una a una, enteras, las canciones de la lista sin pistas; cada una se separa al acabar (puedes dejarlo trabajando)';
+  $('#mx-st-bstop').hidden = !batch.on;
+  $('#mx-st-up').checked = upOn;
 }
 setInterval(() => { if (stOpen) drawStems(); }, 1000);
 
@@ -465,8 +492,13 @@ $('#mx-st-del').addEventListener('click', async () => {
   stMsg = 'Modelo borrado.';
   await checkModel();
 });
-$('#mx-st-sep').addEventListener('click', separate);
-$('#mx-st-cancel').addEventListener('click', () => { sepJob?.worker.terminate(); sepJob = null; stMsg = 'Separación cancelada: lo ya separado se queda.'; drawStems(); });
+$('#mx-st-sep').addEventListener('click', () => separate());
+$('#mx-st-cancel').addEventListener('click', () => {
+  sepJob?.worker.terminate(); sepJob = null;
+  if (batch.on || batch.wait.length) batchStop('Lista parada: lo ya separado se queda.', true);
+  else stMsg = 'Separación cancelada: lo ya separado se queda.';
+  drawStems();
+});
 $('#mx-st-use').addEventListener('change', (e) => {
   stUse = e.target.checked;
   try { localStorage.setItem('chordbook.mixer.stems.use', stUse ? '1' : '0'); } catch { /* da igual */ }
@@ -498,31 +530,22 @@ function saveVols() {
   stemVols();
   try { localStorage.setItem('chordbook.mixer.stems.vols', JSON.stringify(vols)); } catch { /* da igual */ }
 }
-// Enviar a mis dispositivos: las sube la pestaña de ChordBook (con la cuenta de Google conectada)
-$('#mx-st-send').addEventListener('click', () => {
-  if (sending || !stemKey || !chan) return;
-  const audio = stemKey;
-  const timer = setTimeout(() => { if (sending?.audio === audio && !sending.heard) { sending = null; stMsg = 'ChordBook no contesta: ¿está abierta la pestaña con el reproductor? (Si es de antes de actualizar, recárgala.)'; drawStems(); } }, 8000);
-  sending = { audio, timer, heard: false };
+// Enviar a mis dispositivos: se las bajan todos solos (al abrir ChordBook)
+$('#mx-st-send').addEventListener('click', async () => {
+  if (sending || !stemKey) return;
+  sending = stemKey;
   stMsg = 'Enviando…';
-  say({ type: 'stemsSend', audio, id: songId });
+  drawStems();
+  const r = await sendStems(stemKey, songId);
+  sending = null;
+  stMsg = r.ok ? 'Enviadas. Tus otros dispositivos con ChordBook (y la misma cuenta de Google) se las bajan solos al abrir la app; en la nube duran 7 días.' : `No se han podido enviar: ${r.error}`;
   drawStems();
 });
-function onSent(m) {
-  if (!sending || m.audio !== sending.audio) return;
-  sending.heard = true;
-  if (m.done && !m.ok) stMsg = `Enviando… ${m.done} de ${m.total}`;
-  if (m.ok || m.error) {
-    clearTimeout(sending.timer);
-    sending = null;
-    stMsg = m.ok ? 'Enviadas. Tus otros dispositivos con ChordBook (y la misma cuenta de Google) se las bajan solos al abrir la app; en la nube duran 7 días.' : `No se han podido enviar: ${m.error}`;
-  }
-  drawStems();
-}
 
 $('#mx-st-drop').addEventListener('click', async () => {
   if (!stemKey || !confirm('¿Borrar lo separado de esta canción?')) return;
   await deleteStems(stemKey);
+  have.delete(stemKey);
   stems.set(stemKey, null); player?.load(null); stMsg = '';
   say({ type: 'stemsChanged' });
   drawStems();
@@ -531,17 +554,20 @@ $('#mx-st-dropall').addEventListener('click', async () => {
   const u = await stemsUsage();
   if (!confirm(`¿Borrar lo separado de todas las canciones (${u.songs}, ${mb(u.bytes)})?`)) return;
   await deleteAllStems();
+  have.clear();
   stems.clear(); player?.load(null); stMsg = '';
   say({ type: 'stemsChanged' });
   drawStems();
 });
 
-/** Pasa por el modelo lo escuchado que falta de esta canción. */
-function separate() {
-  const key = stemKey, tape = tapes.get(key);
-  if (sepJob || !tape) return;
+/** Pasa por el modelo lo escuchado que falta de una canción (la de ahora); then(ok) al acabar. */
+async function separate(key = stemKey, then = null) {
+  const tape = tapes.get(key);
+  if (sepJob || !tape) return then?.(false);
+  if (!stems.has(key)) stems.set(key, await loadStems(key).catch(() => null));
+  if (sepJob) return then?.(false);
   const todo = missing(tape.runs(0.2), sepRuns(stems.get(key)));
-  if (!todo.length) return;
+  if (!todo.length) return then?.(false);
   const segs = todo.map(([a, b]) => {
     const p0 = Math.round(a * tape.sr), [L, R] = tape.read(p0, Math.round(b * tape.sr));
     return { t0: p0 / tape.sr, sr: tape.sr, L, R };
@@ -574,12 +600,147 @@ function separate() {
       worker.terminate();
       sepJob = null;
       stMsg = m.type === 'done' ? 'Separado. Marca «Sonar con las pistas» y elige qué oír.' : `No se ha podido separar: ${m.text}`;
+      if (m.type === 'done') have.add(key);
+      then?.(m.type === 'done');
     }
     drawStems();
   };
-  worker.onerror = (e) => { worker.terminate(); if (sepJob?.worker === worker) { sepJob = null; stMsg = `No se ha podido separar: ${e.message || 'error en el worker'}`; drawStems(); } };
+  worker.onerror = (e) => { worker.terminate(); if (sepJob?.worker === worker) { sepJob = null; stMsg = `No se ha podido separar: ${e.message || 'error en el worker'}`; then?.(false); drawStems(); } };
   worker.postMessage({ cmd: 'sep', segs }, segs.flatMap((s) => [s.L.buffer, s.R.buffer]));
 }
+
+// ---------- Separar toda la lista ----------
+// Para dejarlo trabajando: ChordBook va poniendo, enteras y desde el principio, las canciones de
+// la lista que suena que aún no tienen pistas en este navegador; lo que se oye se graba y se
+// separa por orden (separar tarda bastante más que oír, así que como mucho una canción grabada
+// espera turno: la siguiente no empieza hasta que haya sitio). Con «Subir a la nube», cada una
+// se sube al acabar y queda disponible para los demás dispositivos de la cuenta.
+let list = { name: '', items: [] }; // la lista del reproductor de ChordBook: [{ id, title, audio }]
+const have = new Set(); // enlaces con pistas en este navegador
+let upOn = false;
+try { upOn = localStorage.getItem('chordbook.mixer.stems.up') === '1'; } catch { /* no */ }
+const batch = { on: false, cur: null, curAt: 0, wait: [], sep: null, done: 0, up: 0, fail: 0, lock: null, upQ: Promise.resolve(), ups: new Map() };
+const BATCH_NOTHING = 45000; // si en este rato no se ha grabado nada de una canción, se salta
+const todoItems = () => list.items.filter((x) => x.audio && !x.audio.startsWith('song:') && !have.has(x.audio));
+async function refreshHave() {
+  try { for (const k of await stemKeys()) have.add(k); } catch { /* sin caché */ }
+  drawStems();
+}
+
+async function batchStart() {
+  if (batch.on || model !== 'ready') return;
+  if (!stream) await start(); // hace falta capturar la pestaña de ChordBook
+  if (!stream) return;
+  await refreshHave();
+  if (!todoItems().length) { stMsg = 'Todas las canciones de la lista tienen ya pistas en este navegador.'; drawStems(); return; }
+  Object.assign(batch, { on: true, cur: null, done: 0, up: 0, fail: 0, total: todoItems().length });
+  try { batch.lock = await navigator.wakeLock?.request('screen'); } catch { batch.lock = null; } // que el ordenador no se duerma
+  say({ type: 'batch', on: true });
+  stMsg = '';
+  batchNext();
+}
+/** Para de poner canciones (lo grabado que espera turno, y lo que se separa, se termina). */
+function batchStop(msg, drop = false) {
+  if (batch.on) say({ type: 'batch', on: false });
+  batch.on = false;
+  batch.cur = null;
+  if (drop) batch.wait = [];
+  if (msg) stMsg = msg;
+  if (!sepJob && !batch.sep && !batch.wait.length) batchRelease();
+  drawStems();
+}
+function batchRelease() { batch.lock?.release().catch(() => {}); batch.lock = null; }
+/** La siguiente canción, si hay sitio (como mucho una grabada esperando a separarse). */
+function batchNext() {
+  if (!batch.on || batch.cur) return;
+  if (batch.wait.length && (sepJob || batch.sep)) return drawStems();
+  const busy = new Set([...batch.wait, batch.sep].filter(Boolean).map((x) => x.audio));
+  const it = todoItems().find((x) => !busy.has(x.audio) && !(batch.skip || new Set()).has(x.audio));
+  if (!it) {
+    batch.on = false;
+    say({ type: 'batch', on: false });
+    if (!sepJob && !batch.sep && !batch.wait.length) batchDone();
+    return drawStems();
+  }
+  batch.cur = it;
+  batch.curAt = Date.now();
+  tapes.delete(it.audio); // desde cero (de otra vez puede haber trozos sueltos)
+  say({ type: 'batchPlay', id: it.id });
+  drawStems();
+}
+/** Ha acabado de sonar la canción de la lista (o no ha podido sonar). */
+function batchEnded(m) {
+  const it = batch.cur;
+  if (!it || m.id !== it.id) return;
+  batch.cur = null;
+  if (m.error || !tapes.get(it.audio)?.runs(0.2).length) {
+    batch.fail++;
+    (batch.skip ||= new Set()).add(it.audio);
+  } else batch.wait.push(it);
+  batchSep();
+  batchNext();
+}
+function batchSep() {
+  if (sepJob || batch.sep || !batch.wait.length) return;
+  const it = batch.sep = batch.wait.shift();
+  separate(it.audio, (ok) => {
+    batch.sep = null;
+    tapes.delete(it.audio); // la memoria: lo grabado ya no hace falta
+    if (ok) { batch.done++; if (upOn) batchUp(it); } else batch.fail++;
+    batchSep();
+    batchNext();
+    if (!batch.on && !sepJob && !batch.wait.length && !batch.cur) batchDone();
+  });
+}
+function batchDone() {
+  batchRelease();
+  batch.skip = null;
+  const n = batch.done, f = batch.fail;
+  stMsg = `Lista terminada: ${n === 1 ? 'una canción separada' : `${n} canciones separadas`}${f ? ` (${f} no ${f === 1 ? 'ha' : 'han'} podido sonar o separarse)` : ''}${upOn && n ? ' y subidas a la nube' : ''}.`;
+  drawStems();
+}
+// Si una canción no llega a sonar (sin conexión, sin sesión de Spotify…), se salta.
+setInterval(() => {
+  const it = batch.cur;
+  if (!it || Date.now() - batch.curAt < BATCH_NOTHING || tapes.get(it.audio)?.runs(0.2).length) return;
+  batchEnded({ id: it.id, error: true });
+}, 5000);
+
+/** Subir unas pistas a la nube (lo hace la pestaña de ChordBook): una detrás de otra. */
+function batchUp(it) {
+  batch.upQ = batch.upQ.then(() => sendStems(it.audio, it.id, true)).then((r) => { if (r.ok) batch.up++; }, () => {});
+}
+/**
+ * Manda unas pistas (las sube la pestaña de ChordBook, con la cuenta de Google conectada):
+ * avail, solo disponibles (se las baja quien las quiera); si no, a todos los dispositivos.
+ * Devuelve { ok } o { error }.
+ */
+function sendStems(audio, id, avail = false) {
+  return new Promise((res) => {
+    const end = (r) => { clearTimeout(t.timer); batch.ups.delete(audio); res(r); };
+    const t = { heard: false, end, timer: setTimeout(() => { if (!t.heard) end({ error: 'ChordBook no contesta: ¿está abierta la pestaña con el reproductor? (Si es de antes de actualizar, recárgala.)' }); }, 8000) };
+    batch.ups.get(audio)?.end({ error: 'otra vez' });
+    batch.ups.set(audio, t);
+    say({ type: 'stemsSend', audio, id, avail });
+  });
+}
+function onSent(m) {
+  const t = batch.ups.get(m.audio);
+  if (t) {
+    t.heard = true;
+    clearTimeout(t.timer);
+    if (m.ok || m.error) t.end(m.ok ? { ok: true } : { error: m.error });
+    else t.prog = `${m.done} de ${m.total}`;
+  }
+  drawStems();
+}
+$('#mx-st-ball').addEventListener('click', batchStart);
+$('#mx-st-bstop').addEventListener('click', () => batchStop(`Lista parada.${batch.wait.length || sepJob ? ' Lo ya grabado se termina de separar.' : ''}`));
+$('#mx-st-up').addEventListener('change', (e) => {
+  upOn = e.target.checked;
+  try { localStorage.setItem('chordbook.mixer.stems.up', upOn ? '1' : '0'); } catch { /* da igual */ }
+});
+refreshHave();
 checkModel();
 
 // ---------- Mapa de calor ----------
@@ -985,6 +1146,9 @@ if (chan) {
       if (was !== local()) { chordsShown = null; drawChords(true); } // ya sabe por dónde va (o deja de saberlo)
     }
     else if (m.type === 'stemsSent') onSent(m);
+    else if (m.type === 'list') { list = { name: m.name || '', items: Array.isArray(m.items) ? m.items : [] }; drawStems(); }
+    else if (m.type === 'batchEnd') batchEnded(m);
+    else if (m.type === 'batchStop' && batch.on) batchStop(`Lista parada: has tocado el reproductor de ChordBook.${batch.wait.length || sepJob ? ' Lo ya grabado se termina de separar.' : ''}`);
     else if (m.type === 'hi') say({ type: 'hello', v: MIX_V });
     else if (m.type === 'ask') say({ type: 'on', on: !!stream });
   };
@@ -1423,4 +1587,4 @@ document.querySelectorAll('[data-map]').forEach((b) => b.addEventListener('click
 setMap(mapView);
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, get tape() { return tapes.get(stemKey); }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };

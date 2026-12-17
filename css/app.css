@@ -1081,7 +1081,7 @@ body.study-dock:has(.tabbar) .aid:not([hidden]) {
 body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.8rem); }
 .sp-stems { padding: 0.55rem 0.7rem; display: grid; gap: 0.45rem; }
 .sp-stems p { margin: 0; }
-.sp-stems-row { display: flex; justify-content: space-between; gap: 0.3rem; }
+.sp-stems-row { display: flex; justify-content: space-between; gap: 0.3rem; max-width: 22rem; } /* juntos aunque el reproductor sea ancho */
 .sp-stems .fx-defs { position: absolute; }
 .sp-stem { flex: none; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%; justify-content: center; overflow: visible; font-size: 1.2rem; line-height: 1; }
 .sp-stem .emo { display: block; line-height: 1.3; padding: 0.15em; } /* con aire: que el filtro no recorte lo que sobresale del emoji */
@@ -1888,9 +1888,9 @@ body:has(.controls) .rc-float { bottom: calc(66px + 0.5rem + env(safe-area-inset
 .sp-send-pop button svg { width: 17px; height: 17px; color: var(--muted); }
 body.aid-on .sp-send .menu-pop { top: calc(100% + 6px); bottom: auto; }
 /* El pie del reproductor: sus botones en una fila (si no cabe, «Seguir con la siguiente» se acorta). */
-.sp-tools { position: relative; display: flex; align-items: center; gap: 0.35rem; flex: 1 1 100%; min-width: 0; }
+.sp-tools { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; flex: 1 1 100%; min-width: 0; }
 .sp-tools > * { flex: none; }
-.sp-tools [data-sp=auto] { flex: 0 1 auto; min-width: 0; }
+.sp-tools [data-sp=auto] { max-width: 100%; } /* si no cabe todo, a otra fila (no se encoge hasta quedarse vacío) */
 .sp-tools [data-sp=auto] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-tools .sp-send { position: static; }
 .sp-tools .chip-btn:has(> svg:only-child), .sp-tools .sp-send summary { padding-inline: 0.55rem; }
