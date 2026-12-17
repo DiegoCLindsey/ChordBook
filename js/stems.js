@@ -12,11 +12,28 @@
 export const ORT_V = '1.31.1';
 export const ORT_CDN = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ORT_V}/dist/`;
 
-/** La tarjeta gráfica (WebGPU) más potente: con dos (la integrada y la dedicada), la dedicada. null si no hay. */
-export async function gpuAdapter() {
+/**
+ * Una tarjeta gráfica (WebGPU): la potente ('high-performance', la dedicada si hay dos) o la de
+ * poco consumo ('low-power', la integrada). Si no la hay de ese tipo, la que haya; null si ninguna.
+ */
+export async function gpuAdapter(pref = 'high-performance') {
   const g = globalThis.navigator?.gpu;
   if (!g) return null;
-  try { return (await g.requestAdapter({ powerPreference: 'high-performance' })) || (await g.requestAdapter()); } catch { return null; }
+  try { return (await g.requestAdapter({ powerPreference: pref })) || (await g.requestAdapter()); } catch { return null; }
+}
+const gpuId = (a) => { const i = a?.info || {}; return [i.vendor, i.architecture, i.device, i.description].join('|'); };
+/**
+ * Las tarjetas gráficas distintas que deja usar el navegador, la potente primero:
+ * [{ pref, name }] (pref: lo que hay que pedir para usar esa). Con dos, se puede trabajar en las dos a la vez.
+ */
+export async function gpuList() {
+  const out = [];
+  for (const pref of ['high-performance', 'low-power']) {
+    const a = await gpuAdapter(pref);
+    if (!a || out.some((x) => x.id === gpuId(a))) continue;
+    out.push({ pref, id: gpuId(a), name: gpuName(a), f16: a.features.has('shader-f16') });
+  }
+  return out;
 }
 /** Nombre corto de la tarjeta para enseñarlo («NVIDIA», «Intel»…), o ''. */
 export function gpuName(a) {

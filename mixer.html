@@ -34,6 +34,7 @@
   <div class="mx-pipe" id="mx-pipe">
     <div class="mx-pipe-h">
       <p id="mx-pipe-intro" class="mx-pipe-intro"></p>
+      <p class="mx-hw" id="mx-hw1"></p>
       <button type="button" id="mx-all-run" class="mx-primary" title="Hace los pasos que falten, uno tras otro: separar, acordes y bajo, letra y montarla">Sacarlo todo</button>
       <button type="button" id="mx-all-stop" hidden>Parar</button>
       <span id="mx-all-msg" class="mx-all-msg"></span>
@@ -41,7 +42,7 @@
     </div>
     <ol class="mx-steps">
       <li class="mx-step" id="mx-s1" data-step="1">
-        <button type="button" class="mx-step-h" aria-expanded="false" aria-controls="mx-s1-b"><span class="mx-step-n" aria-hidden="true">1</span><span class="mx-step-t"><b>Separar en capas</b><small>voz, bajo, batería, guitarra, piano y otros (IA)</small></span><span class="mx-step-sum" id="mx-s1-sum"></span></button>
+        <button type="button" class="mx-step-h" aria-expanded="false" aria-controls="mx-s1-b"><span class="mx-step-n" aria-hidden="true">1</span><span class="mx-step-t"><b>Separar en capas</b><small>voz, bajo, batería, guitarra, piano y otros (IA)</small><span class="mx-step-eng" id="mx-s1-eng"></span></span><span class="mx-step-sum" id="mx-s1-sum"></span></button>
         <div class="mx-step-b" id="mx-s1-b" hidden>
           <p class="mx-guide" id="mx-s1-guide"></p>
     <section class="mx-st" id="mx-st" aria-label="Capas separadas con IA">
@@ -88,14 +89,14 @@
         </div>
       </li>
       <li class="mx-step" id="mx-s2" data-step="2">
-        <button type="button" class="mx-step-h" aria-expanded="false" aria-controls="mx-s2-b"><span class="mx-step-n" aria-hidden="true">2</span><span class="mx-step-t"><b>Acordes y línea de bajo</b><small>de las capas sin batería ni voz, y de la del bajo (IA)</small></span><span class="mx-step-sum" id="mx-s2-sum"></span></button>
+        <button type="button" class="mx-step-h" aria-expanded="false" aria-controls="mx-s2-b"><span class="mx-step-n" aria-hidden="true">2</span><span class="mx-step-t"><b>Acordes y línea de bajo</b><small>de las capas sin batería ni voz, y de la del bajo (IA)</small><span class="mx-step-eng" id="mx-s2-eng"></span></span><span class="mx-step-sum" id="mx-s2-sum"></span></button>
         <div class="mx-step-b" id="mx-s2-b" hidden>
           <div class="mx-row"><button type="button" id="mx-s2-run" class="mx-primary">Sacar acordes y bajo</button><span class="mx-run-msg" id="mx-s2-msg"></span></div>
           <div id="mx-s2-ch"></div>
         </div>
       </li>
       <li class="mx-step" id="mx-s3" data-step="3">
-        <button type="button" class="mx-step-h" aria-expanded="false" aria-controls="mx-s3-b"><span class="mx-step-n" aria-hidden="true">3</span><span class="mx-step-t"><b>Letra</b><small>de la capa de voz (IA), con el tiempo de cada palabra</small></span><span class="mx-step-sum" id="mx-s3-sum"></span></button>
+        <button type="button" class="mx-step-h" aria-expanded="false" aria-controls="mx-s3-b"><span class="mx-step-n" aria-hidden="true">3</span><span class="mx-step-t"><b>Letra</b><small>de la capa de voz (IA), con el tiempo de cada palabra</small><span class="mx-step-eng" id="mx-s3-eng"></span></span><span class="mx-step-sum" id="mx-s3-sum"></span></button>
         <div class="mx-step-b" id="mx-s3-b" hidden>
           <section class="mx-ly" id="mx-ly" aria-label="Letra con IA">
             <div class="mx-ch-h">
@@ -171,6 +172,7 @@
   <section class="mx-mass" id="mx-mass" aria-label="Toda la lista" hidden>
     <div class="mx-pipe-h">
       <p id="mx-mass-intro"></p>
+      <p class="mx-hw" id="mx-hw2"></p>
       <div class="mx-mass-opts" role="group" aria-label="Qué hacer con cada canción">
         <label><input type="checkbox" id="mx-mass-sep" checked> Separar en capas <small>las que falten: ChordBook las pone enteras, una a una, para grabarlas</small></label>
         <label><input type="checkbox" id="mx-mass-ch" checked> Acordes y línea de bajo</label>
@@ -189,7 +191,7 @@
     </div>
     <div class="mx-mass-wrap">
       <table class="mx-mass-t">
-        <thead><tr><th scope="col">Canción</th><th scope="col">Capas</th><th scope="col">Acordes</th><th scope="col">Bajo</th><th scope="col">Letra</th><th scope="col">Coros</th><th scope="col">Hoja</th><th scope="col">Le queda</th><th scope="col"><span class="sr">Repasar</span></th></tr></thead>
+        <thead><tr><th scope="col">Canción</th><th scope="col">Capas <small class="mx-th-eng" id="mx-th-sep"></small></th><th scope="col">Acordes <small class="mx-th-eng">procesador</small></th><th scope="col">Bajo <small class="mx-th-eng">procesador</small></th><th scope="col">Letra <small class="mx-th-eng">procesador</small></th><th scope="col">Coros <small class="mx-th-eng" id="mx-th-ka"></small></th><th scope="col">Hoja</th><th scope="col">Le queda</th><th scope="col"><span class="sr">Repasar</span></th></tr></thead>
         <tbody id="mx-mass-rows"></tbody>
       </table>
     </div>

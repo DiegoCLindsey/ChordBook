@@ -17,7 +17,7 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor, hue } from './music.js';
-import { STEMS, ORT_GPU, gpuAdapter, gpuName, PARTS, visibleParts, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
+import { STEMS, ORT_GPU, gpuList, PARTS, visibleParts, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
@@ -833,16 +833,50 @@ function kaMark(key, on) {
 }
 // Si con esta tarjeta la versión ligera (f16) ha dado números inválidos, se usa la completa
 const KA_F32_K = 'chordbook.mixer.kara.f32';
-let gpuLabel = ''; // «NVIDIA», «Intel»… (la que se usa)
-const withGpu = () => ` con la tarjeta gráfica${gpuLabel ? ` (${gpuLabel})` : ''}`;
+// Las tarjetas gráficas de este equipo (la potente primero) y qué hace cada una ahora: con dos, se
+// reparte el trabajo (dos canciones separándose a la vez, o voz y coros en la otra).
+let gpus = []; // [{ pref, name, f16 }]
+const gpuBusy = new Map(); // pref → 'sep' | 'sep2' | 'kara'
+const gpuNameOf = (pref) => gpus.find((g) => g.pref === pref)?.name || '';
+/** Una tarjeta libre (la potente si lo está), de las que valen (ok), o null. */
+const freeGpu = (ok = () => true) => gpus.find((g) => ok(g) && !gpuBusy.has(g.pref))?.pref || null;
+/** «tarjeta gráfica NVIDIA» o «procesador»: con qué se hace algo (pref: la tarjeta; null: el procesador). */
+const engTxt = (pref) => (pref ? `tarjeta gráfica${gpuNameOf(pref) ? ` ${gpuNameOf(pref)}` : ''}` : 'procesador');
+const withGpu = (pref) => ` con la tarjeta gráfica${gpuNameOf(pref) ? ` (${gpuNameOf(pref)})` : ''}`;
+const cores = () => Math.max(1, (navigator.hardwareConcurrency || 2) - 1);
+const cap1 = (t) => t[0].toUpperCase() + t.slice(1);
+/** Con qué cuenta este equipo (tarjetas y procesador), arriba del todo y en «Toda la lista». */
+function drawHw() {
+  const names = gpus.map((g) => g.name || 'sin nombre'), cpu = `procesador: ${navigator.hardwareConcurrency || '?'} hilos`;
+  let t = !gpus.length ? `Este navegador no deja usar la tarjeta gráfica (WebGPU): todo va con el ${cpu}.`
+    : gpus.length > 1 ? `Tarjetas gráficas: ${names.join(' y ')} (con las dos, en «Toda la lista» se separan dos canciones a la vez, o voz y coros en la que esté libre) · ${cpu}.`
+      : `Tarjeta gráfica: ${names[0]} · ${cpu}.`;
+  if (gpus.length && sepNoGpu()) t += ' Separar en capas va con el procesador: con la tarjeta falló en este navegador.';
+  if (gpus.length === 1 && /intel|amd|qualcomm/i.test(names[0])) t += ' ¿Tienes otra más potente (NVIDIA, por ejemplo)? En Windows: Configuración → Sistema → Pantalla → Gráficos → tu navegador → «Alto rendimiento», y reinícialo.';
+  for (const id of ['#mx-hw1', '#mx-hw2']) { const el = document.querySelector(id); if (el && el.textContent !== t) el.textContent = t; }
+  const sep = document.querySelector('#mx-th-sep'), ka = document.querySelector('#mx-th-ka');
+  if (sep) sep.textContent = gpus.length && !sepNoGpu() ? names.join(' + ') : 'procesador';
+  if (ka) ka.textContent = gpus.length ? names.join(' / ') : '—';
+}
+/** El aviso de con qué va un paso (el chip bajo su título): la tarjeta y cuál, o el procesador. */
+function engChip(n, pref, run) {
+  const el = document.querySelector(`#mx-s${n}-eng`);
+  if (!el) return;
+  const t = pref === undefined ? '' : cap1(pref ? engTxt(pref) : `procesador (${cores()} hilos)`);
+  if (el.textContent !== t) el.textContent = t;
+  el.toggleAttribute('data-gpu', !!pref);
+  el.toggleAttribute('data-run', !!run);
+  el.title = run ? 'Con esto se está haciendo ahora' : 'Con esto se hará en este equipo';
+}
 /** La tarjeta gráfica (WebGPU): 'f16' (con media precisión), 'f32' o '' (no hay). */
 function gpuKind() {
   return (kaGpu ||= (async () => {
     let f32 = false;
     try { f32 = localStorage.getItem(KA_F32_K) === '1'; } catch { /* no */ }
-    const a = await gpuAdapter();
-    gpuLabel = gpuName(a);
-    return a ? (a.features.has('shader-f16') && !f32 ? 'f16' : 'f32') : '';
+    gpus = await gpuList().catch(() => []);
+    drawHw();
+    const a = gpus[0];
+    return a ? (a.f16 && !f32 ? 'f16' : 'f32') : '';
   })());
 }
 /** La versión ligera falla con esta tarjeta: desde ahora, la completa (y la ligera se borra). */
@@ -871,7 +905,10 @@ async function karaokeRun(key = stemKey, st0 = null) {
   const kind = await gpuKind();
   if (!kind) { kaNote('Para esto hace falta la tarjeta gráfica (WebGPU), en Chrome o Edge recientes: este navegador no la deja usar.'); return; }
   const files = kaTest || KARAOKE_FILES[kind];
-  kaJob = { key, worker: null, ctrl: new AbortController(), t0: 0, done: 0, total: 0, times: [], frac: null };
+  // En una tarjeta libre (con dos, la que no esté separando); la ligera (f16), solo donde vale
+  const fits = (g) => kind !== 'f16' || g.f16, pref = freeGpu(fits) || gpus.find(fits)?.pref || gpus[0]?.pref;
+  kaJob = { key, worker: null, ctrl: new AbortController(), t0: 0, done: 0, total: 0, times: [], frac: null, pref };
+  if (!gpuBusy.has(pref)) gpuBusy.set(pref, 'kara');
   try {
     if (!(await modelReady(files))) {
       const total = files.reduce((a, f) => a + f.bytes, 0);
@@ -896,14 +933,15 @@ async function karaokeRun(key = stemKey, st0 = null) {
           j.done = m.done; j.total = m.total;
           if (m.secs) j.times.push(m.secs);
           const left = ((performance.now() - j.t0) / 1000 / m.done) * (m.total - m.done);
-          kaNote(`Separando la voz principal de los coros${withGpu()}… ${m.done} de ${m.total} trozos${m.done > 1 && left > 0 ? ` · ${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`}` : ''}`);
+          kaNote(`Separando la voz principal de los coros${withGpu(j.pref)}… ${m.done} de ${m.total} trozos${m.done > 1 && left > 0 ? ` · ${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`}` : ''}`);
         } else if (m.type === 'done') res(m);
         else if (m.type === 'error') rej(Object.assign(new Error(m.text), { nan: m.nan }));
       };
       w.onerror = (e) => rej(new Error(e.message || 'error en el worker'));
-      w.postMessage({ cmd: 'split', L, R, sr: OUT_SR, files }, [L.buffer, R.buffer]);
+      kaNote(`Preparando el modelo en la ${engTxt(pref)}…`);
+      w.postMessage({ cmd: 'split', L, R, sr: OUT_SR, files, pref }, [L.buffer, R.buffer]);
     });
-    tookSecs('karaoke', (performance.now() - kaJob.t0) / 1000, secs);
+    tookSecs('karaoke', (performance.now() - kaJob.t0) / 1000, secs, `gpu:${gpuNameOf(pref)}`);
     // Con las capas: así va también a ChordBook («Pistas»), a la nube y a los del grupo
     const cur = (key === stemKey && stemsOf()) || st;
     const nst = { sr: cur.sr, desc: cur.desc, segs: cur.segs, subs: { vocals: { segs: [{ t0: 0, n: r.n, stems: r.stems }] } } };
@@ -921,6 +959,7 @@ async function karaokeRun(key = stemKey, st0 = null) {
     }
   } finally {
     kaJob?.worker?.terminate();
+    if (gpuBusy.get(kaJob?.pref) === 'kara') gpuBusy.delete(kaJob.pref);
     kaJob = null;
     drawKara(); drawStems();
   }
@@ -1021,7 +1060,7 @@ function drawStems() {
 let batchTxt = '', batchWaitSaid = '';
 /** «Separar toda la lista»: cuántas faltan y, en marcha, por dónde va. */
 function drawBatch(ready) {
-  const box = $('#mx-st-batch'), busy = batch.on || batch.wait.length > 0 || !!batch.sep;
+  const box = $('#mx-st-batch'), busy = batch.on || batch.wait.length > 0 || !!batch.sep || !!batch.side;
   box.hidden = true; // ahora va en la pestaña «Toda la lista» (aquí queda su motor y su estado)
   if (!list.items.length && !busy) { batchTxt = ''; return; }
   const todo = todoItems(), name = list.name ? `«${list.name}»` : 'que suena';
@@ -1030,13 +1069,19 @@ function drawBatch(ready) {
   let wait = '';
   if (busy) {
     const parts = [], t = (x) => `«${x.title || 'sin título'}»`;
+    const how = (j) => (j ? (j.gpu ? withGpu(j.pref) : ' con el procesador') : '');
     if (batch.cur) parts.push(`sonando ${t(batch.cur)}`);
-    else if (batch.wait.length && batch.sep) {
+    if (!batch.cur && batch.wait.length && batch.sep) {
       // Ya hay una grabada esperando: no se pone otra hasta que acabe de separarse la de ahora
       const j = sepJob, left = j?.done > 0 ? ((performance.now() - j.t0) / 1000 / j.done) * (j.total - j.done) : null;
       wait = `${batch.wait.map(t).join(', ')} ya está grabada y espera a que termine de separarse ${t(batch.sep)}${left ? ` (${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`})` : ''}; luego ChordBook pondrá la siguiente.`;
       parts.push(wait);
-    } else if (batch.wait.length) parts.push(`esperando turno: ${batch.wait.map(t).join(', ')}`);
+    } else {
+      if (batch.sep) parts.push(`separando ${t(batch.sep)}${how(sepJob)}`);
+      if (!batch.cur && batch.wait.length) parts.push(`esperando turno: ${batch.wait.map(t).join(', ')}`);
+    }
+    // Con dos tarjetas, otra a la vez
+    if (batch.side) parts.push(`a la vez, separando ${t(batch.side)}${how(sideJob)}`);
     parts.push(`separadas: ${batch.done} de ${batch.total}`);
     if (upOn && batch.done) parts.push(`subidas: ${batch.up}`);
     const up = [...batch.ups.values()].find((x) => x.prog);
@@ -1081,7 +1126,13 @@ $('#mx-st-del').addEventListener('click', async () => {
 });
 $('#mx-st-sep').addEventListener('click', () => separate());
 $('#mx-st-cancel').addEventListener('click', () => {
-  sepJob?.worker.terminate(); sepJob = null;
+  for (const j of [sepJob, sideJob]) {
+    if (!j) continue;
+    j.worker.terminate();
+    if (j.pref && /^sep/.test(gpuBusy.get(j.pref) || '')) gpuBusy.delete(j.pref);
+  }
+  sepJob = sideJob = null;
+  batch.sep = batch.side = null;
   if (batch.on || batch.wait.length) batchStop('Lista parada: lo ya separado se queda.', true);
   else stMsg = 'Separación cancelada: lo ya separado se queda.';
   drawStems();
@@ -1148,17 +1199,23 @@ $('#mx-st-dropall').addEventListener('click', async () => {
   drawStems();
 });
 
-/** Pasa por el modelo lo escuchado que falta de una canción (la de ahora); then(ok) al acabar. */
 // Si la separación con la tarjeta gráfica ha fallado en este navegador, desde entonces, el procesador
 const SEP_CPU_K = 'chordbook.mixer.sep.cpu';
 function sepNoGpu(why) {
   try { if (why) localStorage.setItem(SEP_CPU_K, String(why).slice(0, 200)); return !!localStorage.getItem(SEP_CPU_K); } catch { return false; }
 }
-async function separate(key = stemKey, then = null) {
+let sideJob = null, sideNo = false; // la segunda separación, en la otra tarjeta (solo en «Toda la lista»)
+let gpuEngine = false; // el motor para la tarjeta ya está guardado
+/**
+ * Pasa por el modelo lo escuchado que falta de una canción (la de ahora); then(ok) al acabar.
+ * side: en la segunda tarjeta, a la vez que la otra (then(null) si al final no se puede: vuelve a la cola).
+ */
+async function separate(key = stemKey, then = null, side = false) {
+  const busy = () => (side ? sideJob : sepJob);
   const tape = tapes.get(key);
-  if (sepJob || !tape) return then?.(false);
+  if (busy() || !tape) return then?.(false);
   if (!stems.has(key)) stems.set(key, await loadStems(key).catch(() => null));
-  if (sepJob) return then?.(false);
+  if (busy()) return then?.(false);
   const todo = missing(tape.runs(0.2), sepRuns(stems.get(key)));
   if (!todo.length) return then?.(false);
   const segs = todo.map(([a, b]) => {
@@ -1167,52 +1224,67 @@ async function separate(key = stemKey, then = null) {
   });
   // Con la tarjeta gráfica si la hay (su motor, ~29 MB, se baja una vez), salvo si ya falló aquí
   let gpu = !!(await gpuKind()) && !sepNoGpu();
-  if (gpu && !(await modelReady(ORT_GPU).catch(() => false))) {
+  if (gpu && !side && !(gpuEngine ||= await modelReady(ORT_GPU).catch(() => false))) {
     stMsg = 'Descargando el motor para la tarjeta gráfica…'; drawStems();
-    try { await downloadModel((got, total) => { stMsg = `Descargando el motor para la tarjeta gráfica… ${mb(got)} de ${mb(total)}`; drawStems(); }, undefined, ORT_GPU); } catch { gpu = false; }
+    try { await downloadModel((got, total) => { stMsg = `Descargando el motor para la tarjeta gráfica… ${mb(got)} de ${mb(total)}`; drawStems(); }, undefined, ORT_GPU); gpuEngine = true; } catch { gpu = false; }
   }
-  if (sepJob) return then?.(false);
+  if (busy()) return then?.(false);
+  const pref = gpu ? (side ? freeGpu() : freeGpu() || gpus[0]?.pref) : null;
+  if (side && (!gpu || !gpuEngine || !pref)) return then?.(null);
   const worker = new Worker(new URL('./stems-worker.js', import.meta.url), { type: 'module' });
-  sepJob = { worker, key, done: 0, total: 0, times: [], t0: performance.now(), secs: segs.reduce((a, x) => a + x.L.length / x.sr, 0), gpu };
-  const sepSecs = sepJob.secs, sepT0 = sepJob.t0;
-  stMsg = 'Cargando el modelo…';
+  const job = { worker, key, done: 0, total: 0, times: [], t0: performance.now(), secs: segs.reduce((a, x) => a + x.L.length / x.sr, 0), gpu, pref, side, msg: '' };
+  if (side) sideJob = job; else sepJob = job;
+  if (pref && !gpuBusy.has(pref)) gpuBusy.set(pref, side ? 'sep2' : 'sep');
+  const free = () => { if (job.pref && gpuBusy.get(job.pref) === (side ? 'sep2' : 'sep')) gpuBusy.delete(job.pref); };
+  const note = (t) => { job.msg = t; if (!side) stMsg = t; };
+  const sepSecs = job.secs, sepT0 = job.t0;
+  note('Cargando el modelo…');
   drawStems();
+  if (!side) setTimeout(batchSep, 0); // con dos tarjetas, la otra puede ir con la siguiente
+  const finish = (ok, text) => {
+    worker.terminate();
+    free();
+    if (side) sideJob = null; else sepJob = null;
+    note(text);
+    then?.(ok);
+    drawStems();
+  };
   // En orden: lo de guardar un tramo tarda, y «terminado» no puede adelantarse
   let queue = Promise.resolve();
   worker.onmessage = (e) => { queue = queue.then(() => onSep(e.data || {})).catch(() => {}); };
   const onSep = async (m) => {
-    const job = sepJob;
-    if (!job || job.worker !== worker) return;
-    if (m.type === 'status') stMsg = m.text;
-    else if (m.type === 'gpuFail') { job.gpu = false; job.times = []; sepNoGpu(m.text); }
-    else if (m.type === 'progress') {
+    if (busy() !== job) return;
+    if (m.type === 'status') note(m.text);
+    else if (m.type === 'gpuFail') {
+      // En la segunda tarjeta no se sigue con el procesador: esa canción vuelve a la cola
+      if (side) { sideNo = true; return finish(null, ''); }
+      free(); job.gpu = false; job.pref = null; job.times = []; sepNoGpu(m.text);
+    } else if (m.type === 'progress') {
       job.done = m.done; job.total = m.total;
       if (m.secs) job.times.push(m.secs);
       const per = job.times.length ? job.times.slice(-4).reduce((x, y) => x + y, 0) / Math.min(4, job.times.length) : 0;
       const left = per * (job.total - job.done);
-      stMsg = `Separando${job.gpu ? withGpu() : ''}… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
-      if (!self.crossOriginIsolated && !job.gpu) stMsg += ' (Va con un solo núcleo: cierra esta ventana y vuelve a abrirla desde ChordBook para que vaya más rápido.)';
+      let t = `Separando${job.gpu ? withGpu(job.pref) : ` con el procesador (${cores()} hilos)`}… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
+      if (!self.crossOriginIsolated && !job.gpu) t += ' (Va con un solo núcleo: cierra esta ventana y vuelve a abrirla desde ChordBook para que vaya más rápido.)';
+      note(t);
     } else if (m.type === 'seg') {
       const st = addSeg(stems.get(job.key), m.seg, OUT_SR, m.desc);
-      try { st.bytes = await saveStems(job.key, st); } catch (err) { stMsg = `No se han podido guardar las pistas (${err?.message || err}): ¿falta sitio?`; }
+      try { st.bytes = await saveStems(job.key, st); } catch (err) { note(`No se han podido guardar las pistas (${err?.message || err}): ¿falta sitio?`); }
       stems.set(job.key, st);
       if (job.key === stemKey) player?.load(st);
       say({ type: 'stemsChanged' }); // el reproductor de la app ya puede tocarlas
     } else if (m.type === 'done' || m.type === 'error') {
-      worker.terminate();
-      sepJob = null;
-      stMsg = m.type === 'done' ? 'Separado. Marca «Sonar con las capas» para oírlas y elegir cuáles.' : `No se ha podido separar: ${m.text}`;
       if (m.type === 'done') {
         have.add(key);
-        tookSecs('sep', (performance.now() - sepT0) / 1000, sepSecs, m.gpu ? `gpu${gpuLabel ? `:${gpuLabel}` : ''}` : 'cpu');
+        tookSecs(side ? 'sep2' : 'sep', (performance.now() - sepT0) / 1000, sepSecs, m.gpu ? `gpu:${gpuNameOf(job.pref)}` : 'cpu');
         noteDur(key, stDur(stems.get(key)));
       }
-      then?.(m.type === 'done');
+      return finish(m.type === 'done', m.type === 'done' ? 'Separado. Marca «Sonar con las capas» para oírlas y elegir cuáles.' : `No se ha podido separar: ${m.text}`);
     }
     drawStems();
   };
-  worker.onerror = (e) => { worker.terminate(); if (sepJob?.worker === worker) { sepJob = null; stMsg = `No se ha podido separar: ${e.message || 'error en el worker'}`; then?.(false); drawStems(); } };
-  worker.postMessage({ cmd: 'sep', segs, gpu }, segs.flatMap((s) => [s.L.buffer, s.R.buffer]));
+  worker.onerror = (e) => { if (busy() === job) finish(false, `No se ha podido separar: ${e.message || 'error en el worker'}`); };
+  worker.postMessage({ cmd: 'sep', segs, gpu, pref }, segs.flatMap((s) => [s.L.buffer, s.R.buffer]));
 }
 
 // ---------- Separar toda la lista ----------
@@ -1254,20 +1326,20 @@ function batchStop(msg, drop = false) {
   speakers();
   if (drop) batch.wait = [];
   if (msg) stMsg = msg;
-  if (!sepJob && !batch.sep && !batch.wait.length) batchRelease();
+  if (!sepBusy() && !batch.wait.length) batchRelease();
   drawStems();
 }
 function batchRelease() { batch.lock?.release().catch(() => {}); batch.lock = null; speakers(); }
 /** La siguiente canción, si hay sitio (como mucho una grabada esperando a separarse). */
 function batchNext() {
   if (!batch.on || batch.cur) return;
-  if (batch.wait.length && (sepJob || batch.sep)) return drawStems();
-  const busy = new Set([...batch.wait, batch.sep].filter(Boolean).map((x) => x.audio));
+  if (batch.wait.length && sepBusy()) return drawStems();
+  const busy = new Set([...batch.wait, batch.sep, batch.side].filter(Boolean).map((x) => x.audio));
   const it = todoItems().find((x) => !busy.has(x.audio) && !(batch.skip || new Set()).has(x.audio));
   if (!it) {
     batch.on = false;
     say({ type: 'batch', on: false });
-    if (!sepJob && !batch.sep && !batch.wait.length) batchDone();
+    if (!sepBusy() && !batch.wait.length) batchDone();
     return drawStems();
   }
   batch.cur = it;
@@ -1292,17 +1364,28 @@ function batchEnded(m) {
   batchSep();
   batchNext();
 }
+/** ¿Se puede separar otra a la vez, en la segunda tarjeta? (la primera ya separa con la suya) */
+const sideOk = () => gpus.length > 1 && !sideNo && !sideJob && !batch.side && !!sepJob?.gpu && gpuEngine && !!freeGpu();
+const sepBusy = () => !!(sepJob || sideJob || batch.sep || batch.side);
 function batchSep() {
-  if (sepJob || batch.sep || !batch.wait.length) return;
-  const it = batch.sep = batch.wait.shift();
-  separate(it.audio, (ok) => {
-    batch.sep = null;
+  if (!batch.wait.length) return;
+  const after = (it, ok) => {
     tapes.delete(it.audio); // la memoria: lo grabado ya no hace falta
     if (ok) { batch.done++; if (upOn) batchUp(it); } else batch.fail++;
     batchSep();
     batchNext();
-    if (!batch.on && !sepJob && !batch.wait.length && !batch.cur) batchDone();
-  });
+    if (!batch.on && !sepBusy() && !batch.wait.length && !batch.cur) batchDone();
+  };
+  if (!sepJob && !batch.sep) {
+    const it = batch.sep = batch.wait.shift();
+    separate(it.audio, (ok) => { batch.sep = null; after(it, ok); });
+  } else if (sideOk()) {
+    const it = batch.side = batch.wait.shift();
+    separate(it.audio, (ok) => {
+      batch.side = null;
+      if (ok === null) { batch.wait.unshift(it); batchSep(); drawStems(); } else after(it, ok);
+    }, true);
+  }
 }
 function batchDone() {
   batchRelease();
@@ -2501,6 +2584,12 @@ function drawSteps(force = false) {
     el.querySelector('.mx-step-h').setAttribute('aria-expanded', String(open));
     $(`#mx-s${n}-b`).hidden = !open;
   }
+  // Con qué va cada paso: separar, con la tarjeta (cuál) o el procesador; acordes y letra, con el procesador
+  const sj = sepJob || sideJob;
+  engChip(1, sj ? (sj.gpu ? sj.pref : null) : kaJob ? kaJob.pref : gpus.length && !sepNoGpu() ? gpus[0].pref : null, !!(sj || kaJob));
+  engChip(2, null, !!aiJob);
+  engChip(3, null, !!lyJob);
+  drawHw();
   const title = $('#mx-song').textContent;
   $('#mx-pipe-intro').textContent = !key ? 'Abre una canción en ChordBook (con su enlace de Spotify o YouTube) y ponla en el reproductor.'
     : `${title ? `«${title}»: ` : ''}sigue los pasos o pulsa «Sacarlo todo». Todo se hace en este navegador; lo sacado se guarda aquí, por canción.`;
@@ -2562,61 +2651,95 @@ function massSave() {
   try { localStorage.setItem(MASS_K, JSON.stringify(massOpt)); } catch { /* da igual */ }
 }
 const waitFor = async (ok) => { while (!ok()) await new Promise((r) => setTimeout(r, 1000)); };
+/** ¿Lo demás puede ir a la vez que se separa? Sí si separa la tarjeta gráfica (el procesador está libre). */
+const massPar = () => gpus.length > 0 && !sepNoGpu() && (!sepJob || sepJob.gpu);
+/** Una canción ya hecha: cuenta como sacada si tiene todo lo marcado. */
+function massTally(key) {
+  const ok = (!massOpt.ch || !!aiChords.get(key)) && (!massOpt.ly || !!lyrics.get(key)) && (!massOpt.kara || kaSet.has(key));
+  build(key);
+  if (ok) mass.done++; else mass.fail++;
+}
+/**
+ * Lo que falte de una canción con capas (acordes, bajo, letra, voz y coros). sepping: se está separando
+ * a la vez; entonces voz y coros, si no hay tarjeta libre, a later. false si se ha parado.
+ */
+async function massOne(it, name, sepping, later) {
+  const key = it.audio;
+  mass.cur = it;
+  await massLoad(key);
+  const wantC = massOpt.ch && (massOpt.redo || !aiChords.get(key));
+  const wantB = massOpt.ch && (massOpt.redo || !bassLines.get(key));
+  const wantL = massOpt.ly && (massOpt.redo || !lyrics.get(key));
+  const wantK = massOpt.kara && (massOpt.redo || !kaSet.has(key));
+  if (!wantC && !wantB && !wantL && !wantK) { build(key); mass.past.add(it.id); return true; }
+  mass.note(`${name}: leyendo sus capas…`);
+  const st = key === stemKey && stemsOf() ? stemsOf() : await loadStems(key).catch(() => null);
+  if (!st) { mass.fail++; mass.past.add(it.id); return true; }
+  noteDur(key, stDur(st));
+  // Si la canción de ahora está sacando algo, se espera a que acabe
+  await waitFor(() => mass.stop || (!aiJob && !lyJob && !allJob && !kaJob));
+  if (mass.stop) return false;
+  // Cada paso, con lo que lleva (para estimar lo que queda)
+  const step = async (kind, txt, run) => { mass.step = { id: it.id, kind, t0: performance.now() }; mass.note(`${name}: ${txt}`); await run(); (mass.did ||= new Set()).add(kind); };
+  mass.did = new Set();
+  const cpu = ` (procesador${sepping ? ', mientras la tarjeta separa' : ''})`;
+  if (wantC) await step('chords', `acordes…${cpu}`, () => aiRun('chords', key, st));
+  if (mass.stop) return false;
+  if (wantB) await step('bass', `línea de bajo…${cpu}`, () => bassRun(key, st));
+  if (mass.stop) return false;
+  if (wantL) await step('lyrics', `letra (lo que más tarda)…${cpu}`, () => lyRun(key, st));
+  if (mass.stop) return false;
+  if (wantK && sepping && !kaFree()) { later.push([it, name, st]); mass.step = null; return true; }
+  if (wantK) await step('karaoke', `voz principal y coros… (${engTxt(kaFree() || gpus[0]?.pref)})`, () => karaokeRun(key, st));
+  mass.step = null; mass.past.add(it.id);
+  if (mass.stop) return false;
+  massTally(key);
+  return true;
+}
+const kaFree = () => freeGpu((g) => kaKind !== 'f16' || g.f16);
 async function massRun() {
   if (mass.on) return;
   Object.assign(mass, { on: true, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0, step: null, past: new Set(), at: Date.now() });
   try { mass.lock = await navigator.wakeLock?.request('screen'); } catch { mass.lock = null; }
   speakers();
-  const note = (t) => { mass.msg = t; drawMass(true); };
+  const note = mass.note = (t) => { mass.msg = t; drawMass(true); };
   try {
     await refreshHave();
-    // 1. Separar las que falten
+    // 1. Separar las que falten: ChordBook las pone una a una y se separan en cola (sigue solo)
     const need = massKeys().filter((x) => !have.has(x.audio));
     if (massOpt.sep && need.length) {
       if (model !== 'ready') { note('Descargando el modelo de separar…'); if (!(await getStemModel())) { note('No se ha podido bajar el modelo de separar.'); return; } }
       mass.phase = 'sep';
       note(`Separando las que faltan (${need.length}): ChordBook las pone una a una, enteras.`);
       await batchStart();
-      if (batch.on) await waitFor(() => mass.stop || (!batch.on && !batch.cur && !batch.wait.length && !batch.sep && !sepJob));
-      else if (!stream) { note('Para separar hace falta compartir el audio de la pestaña de ChordBook: pulsa «Procesar la lista» otra vez y elígela.'); return; }
-      if (mass.stop) return;
-      await refreshHave();
+      if (!batch.on && !stream) { note('Para separar hace falta compartir el audio de la pestaña de ChordBook: pulsa «Procesar la lista» otra vez y elígela.'); return; }
     }
-    // 2. Lo demás, con las capas de cada una
-    mass.phase = 'ai';
-    const items = massKeys().filter((x) => have.has(x.audio));
-    for (const [i, it] of items.entries()) {
+    // 2. Lo demás, con las capas de cada una. Si separa la tarjeta gráfica, a la vez: cada canción en
+    // cuanto está separada (acordes, bajo y letra van con el procesador; voz y coros, en una tarjeta
+    // libre o, si no la hay, al final). Si separa el procesador, al acabar de separar todas.
+    const sepping = () => !!(batch.on || batch.cur || batch.wait.length || sepBusy());
+    const seen = new Set(), later = [], count = massKeys().length;
+    for (;;) {
       if (mass.stop) return;
-      const key = it.audio, name = `«${it.title || 'sin título'}» (${i + 1} de ${items.length})`;
+      const on = sepping();
+      mass.phase = on ? 'sep' : 'ai';
+      const busyA = new Set([batch.cur, batch.sep, batch.side, ...batch.wait].filter(Boolean).map((x) => x.audio));
+      const it = !on || massPar() ? massKeys().find((x) => have.has(x.audio) && !seen.has(x.id) && !busyA.has(x.audio)) : null;
+      if (!it) { if (!on) break; mass.cur = null; drawMass(); await new Promise((r) => setTimeout(r, 1500)); continue; }
+      seen.add(it.id);
+      if (!(await massOne(it, `«${it.title || 'sin título'}» (${seen.size} de ${count})`, on, later))) return;
+    }
+    // Voz principal y coros que esperaban a que quedara libre la tarjeta
+    for (const [it, name, st] of later) {
+      if (mass.stop) return;
       mass.cur = it;
-      await massLoad(key);
-      const wantC = massOpt.ch && (massOpt.redo || !aiChords.get(key));
-      const wantB = massOpt.ch && (massOpt.redo || !bassLines.get(key));
-      const wantL = massOpt.ly && (massOpt.redo || !lyrics.get(key));
-      const wantK = massOpt.kara && (massOpt.redo || !kaSet.has(key));
-      if (!wantC && !wantB && !wantL && !wantK) { build(key); mass.past.add(it.id); continue; }
-      note(`${name}: leyendo sus capas…`);
-      const st = key === stemKey && stemsOf() ? stemsOf() : await loadStems(key).catch(() => null);
-      if (!st) { mass.fail++; mass.past.add(it.id); continue; }
-      noteDur(key, stDur(st));
-      // Si la canción de ahora está sacando algo, se espera a que acabe
       await waitFor(() => mass.stop || (!aiJob && !lyJob && !allJob && !kaJob));
       if (mass.stop) return;
-      // Cada paso, con lo que lleva (para estimar lo que queda)
-      const step = async (kind, txt, run) => { mass.step = { id: it.id, kind, t0: performance.now() }; note(`${name}: ${txt}`); await run(); (mass.did ||= new Set()).add(kind); };
-      mass.did = new Set();
-      if (wantC) await step('chords', 'acordes…', () => aiRun('chords', key, st));
-      if (mass.stop) return;
-      if (wantB) await step('bass', 'línea de bajo…', () => bassRun(key, st));
-      if (mass.stop) return;
-      if (wantL) await step('lyrics', 'letra (lo que más tarda)…', () => lyRun(key, st));
-      if (mass.stop) return;
-      if (wantK) await step('karaoke', 'voz principal y coros…', () => karaokeRun(key, st));
+      mass.step = { id: it.id, kind: 'karaoke', t0: performance.now() }; mass.did = new Set();
+      note(`${name}: voz principal y coros…`);
+      await karaokeRun(it.audio, st);
       mass.step = null; mass.past.add(it.id);
-      if (mass.stop) return;
-      const ok = (!massOpt.ch || !!aiChords.get(key)) && (!massOpt.ly || !!lyrics.get(key)) && (!massOpt.kara || kaSet.has(key));
-      build(key);
-      if (ok) mass.done++; else mass.fail++;
+      massTally(it.audio);
     }
     const n = mass.done, f = mass.fail;
     note(`Lista terminada: ${n === 1 ? 'una canción sacada' : `${n} canciones sacadas`}${f ? ` (${f} no ${f === 1 ? 'ha' : 'han'} salido del todo)` : ''}. Repásalas una a una con «Repasar».`);
@@ -2634,9 +2757,10 @@ function massStop() {
   if (!mass.on) return;
   mass.stop = true;
   if (batch.on || batch.wait.length) batchStop('', true);
-  if (sepJob) $('#mx-st-cancel').click();
+  if (sepJob || sideJob) $('#mx-st-cancel').click();
   if (aiJob?.worker) aiJob.worker.terminate();
   if (lyJob) $('#mx-ly-stop').click();
+  if (kaJob) karaokeStop();
   drawMass(true);
 }
 $('#mx-mass-run').addEventListener('click', massRun);
@@ -2648,7 +2772,7 @@ for (const [id, k] of MASS_OPTS) {
 $('#mx-mass-up').addEventListener('change', (e) => { $('#mx-st-up').checked = e.target.checked; $('#mx-st-up').dispatchEvent(new Event('change')); });
 /** El estado de una canción de la lista, por pasos. */
 // Lo que queda, por paso, por canción y la lista (con lo medido en este ordenador)
-const STEP_NAME = { sep: 'separar', chords: 'acordes', bass: 'el bajo', lyrics: 'la letra', karaoke: 'voz principal y coros' };
+const STEP_NAME = { sep: 'separar', sep2: 'separar en la segunda tarjeta', chords: 'acordes', bass: 'el bajo', lyrics: 'la letra', karaoke: 'voz principal y coros' };
 let massEta = null;
 function massPlan() {
   const on = mass.on, items = massKeys();
@@ -2658,7 +2782,7 @@ function massPlan() {
     const key = it.audio, past = on && mass.past.has(it.id), cur = on && mass.step?.id === it.id;
     const skip = batch.on && batch.skip?.has(key);
     const sep = !past && massOpt.sep && !have.has(key) && !skip && (!on || mass.phase === 'sep');
-    const stemsWill = have.has(key) || sep || (batch.on && [batch.cur, batch.sep, ...batch.wait].some((x) => x?.audio === key));
+    const stemsWill = have.has(key) || sep || (batch.on && [batch.cur, batch.sep, batch.side, ...batch.wait].some((x) => x?.audio === key));
     const want = (k, got) => !past && stemsWill && (cur ? !mass.did?.has(k) && (massOpt.redo || !got || mass.step.kind === k) : massOpt.redo || !got);
     const dur = durOf(it);
     if (!dur || it.durEst && !songDurs[key]) guessed++;
@@ -2670,9 +2794,10 @@ function massPlan() {
     const r = byKey.get(batch.cur.audio);
     now.cap = { id: r.id, left: Math.max(0, r.dur - (tapes.get(batch.cur.audio)?.secs() || 0)) };
   }
-  if (sepJob && batch.sep?.audio === sepJob.key && byKey.has(sepJob.key)) {
-    const e = el(sepJob.t0), j = sepJob;
-    now.run = { id: byKey.get(j.key).id, left: j.done > 0 ? (e * (j.total - j.done)) / j.done : Math.max(rateOf(speed, 'sep') * j.secs - e, 10) };
+  for (const [j, b, k] of [[sepJob, batch.sep, 'run'], [sideJob, batch.side, 'run2']]) {
+    if (!j || b?.audio !== j.key || !byKey.has(j.key)) continue;
+    const e = el(j.t0);
+    now[k] = { id: byKey.get(j.key).id, left: j.done > 0 ? (e * (j.total - j.done)) / j.done : Math.max(rateOf(speed, j.side ? 'sep2' : 'sep') * j.secs - e, 10) };
   }
   now.wait = batch.wait.filter((x) => byKey.has(x.audio)).map((x) => byKey.get(x.audio).id);
   if (on && mass.step) {
@@ -2683,16 +2808,20 @@ function massPlan() {
     const byModel = Math.max(est - e, est * 0.05), byProg = frac > 0 ? (e * (1 - frac)) / frac : byModel;
     now.step = { id: mass.step.id, kind: mass.step.kind, left: frac * byProg + (1 - frac) * byModel };
   }
-  const p = etaPlan(rows, speed, now);
+  // Con dos tarjetas, dos a la vez; y si separa la tarjeta, lo demás a la vez (voz y coros, con una sola, al final)
+  const lanes = gpus.length > 1 && !sideNo && !sepNoGpu() ? 2 : 1;
+  const p = etaPlan(rows, speed, now, { lanes, overlap: massPar(), kLater: gpus.length < 2 });
   const used = new Set();
   for (const o of p.items.values()) for (const [k, v] of Object.entries(o.steps)) if (v > 0) used.add(k);
+  if (lanes > 1 && used.has('sep')) used.add('sep2');
   return { ...p, now, guessed, unmeasured: [...used].filter((k) => !measured(speed, k)) };
 }
 const dshort = (s) => (s < 60 ? '<1 min' : span(s));
 const hm = (s) => new Date(Date.now() + s * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
 function massRow(it) {
   const key = it.audio, c = aiChords.get(key), b = bassLines.get(key), l = lyrics.get(key), d = drafts.get(key);
-  const sepNow = batch.sep?.audio === key || sepJob?.key === key;
+  const sepNow = batch.sep?.audio === key || sepJob?.key === key || batch.side?.audio === key || sideJob?.key === key;
+  const sj = [sepJob, sideJob].find((j) => j?.key === key), on = sj ? ` <small>· ${sj.gpu ? gpuNameOf(sj.pref) || 'tarjeta' : 'procesador'}</small>` : '';
   const running = mass.cur?.audio === key || batch.cur?.audio === key || sepNow;
   const o = massEta?.items.get(it.id), st = o?.steps || {};
   const nowK = mass.on && mass.step?.id === it.id ? mass.step.kind : null;
@@ -2704,7 +2833,7 @@ function massRow(it) {
   if (d) sheet = d.savedAt ? '<span class="ok">Guardada</span>' : d.reviewed ? '<span class="ok">Repasada</span>' : '<span class="go">Por repasar</span>';
   else if (l && !l.lines.length) sheet = '<span class="no">Sin letra</span>';
   const sepLeft = st.sep > 0 ? ` <small>${dshort(st.sep)}</small>` : '';
-  const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? `<span class="go">sonando…</span>${sepLeft}` : sepNow ? `<span class="go">separando…</span>${sepLeft}` : batch.wait.some((x) => x.audio === key) ? `<span class="go">grabada · espera turno</span>${sepLeft}` : y(false, '', 'sep');
+  const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? `<span class="go">sonando…</span>${sepLeft}` : sepNow ? `<span class="go">separando…</span>${on}${sepLeft}` : batch.wait.some((x) => x.audio === key) ? `<span class="go">grabada · espera turno</span>${sepLeft}` : y(false, '', 'sep');
   const cells = [layers, y(c, c ? String(c.ev.length) : '', 'chords'), y(b, b ? String(b.ev.length) : '', 'bass'), y(l, l ? `${l.lines.length} fr.` : '', 'lyrics'), y(kaSet.has(key), '', 'karaoke'), sheet];
   const tip = o && o.total > 0 ? Object.entries(st).filter(([, v]) => v > 0).map(([k, v]) => `${STEP_NAME[k]}: ${dshort(v)}`).join(' · ') : '';
   cells.push(o && o.total > 0 ? `<span title="${esc(tip)}">${dshort(o.total)}</span> <small>· a las ${hm(o.end)}</small>` : '');
@@ -2726,6 +2855,7 @@ function drawMass(force = false) {
   $('#mx-mass-run').disabled = !items.length || !(massOpt.sep || massOpt.ch || massOpt.ly || massOpt.kara);
   $('#mx-mass-stop').hidden = !mass.on;
   $('#mx-mass-msg').textContent = mass.on && mass.phase === 'sep' && batchTxt ? `${mass.msg} ${batchTxt}` : mass.msg;
+  drawHw();
   massEta = items.length ? massPlan() : null;
   const e = massEta;
   let eta = '';

@@ -1,19 +1,19 @@
 // Worker de la separación con IA: carga el motor (onnxruntime-web) y el modelo guardados en el
 // navegador, separa cada tramo escuchado en 6 pistas y las devuelve en Opus (WebCodecs).
-// Mensajes: { cmd: 'sep', segs: [{ t0, sr, L, R }] } → { type: 'status' | 'progress' | 'seg' | 'done' | 'error' }.
+// Mensajes: { cmd: 'sep', segs: [{ t0, sr, L, R }], gpu, pref } → { type: 'status' | 'progress' | 'seg' | 'done' | 'error' }.
 import { FILES, ORT_GPU, MODEL_SR, SEG, STEMS, OUT_SR, Resampler, resample, chunkStarts, OverlapAdd, modelFile, onnxF64toF32, gpuAdapter } from './stems.js';
 
 let ort = null, session = null, gpu = false;
 const say = (m, tr) => self.postMessage(m, tr || []);
 
 /** Con la tarjeta gráfica (WebGPU): mucho más rápido. Si no se puede, false (y va con el procesador). */
-async function openGpu() {
+async function openGpu(pref) {
   try {
     const g = await import(URL.createObjectURL(new Blob([await modelFile(ORT_GPU[0].url)], { type: 'text/javascript' })));
     g.env.wasm.wasmBinary = await modelFile(ORT_GPU[1].url);
     g.env.wasm.numThreads = 1;
     g.env.logLevel = 'error';
-    const ad = await gpuAdapter(); // la dedicada si hay dos (si no, el navegador coge la integrada)
+    const ad = await gpuAdapter(pref); // la que toque (con dos, la potente para una y la otra para otra)
     if (ad) g.env.webgpu.adapter = ad;
     say({ type: 'status', text: 'Preparando el modelo en la tarjeta gráfica…' });
     const model = new Uint8Array(await modelFile(FILES[2].url));
@@ -110,7 +110,7 @@ self.onmessage = async (e) => {
   const m = e.data || {};
   if (m.cmd !== 'sep') return;
   try {
-    if (!session && !(m.gpu && await openGpu())) await open();
+    if (!session && !(m.gpu && await openGpu(m.pref))) await open();
     const job = { done: 0, total: m.segs.reduce((a, s) => a + chunkStarts(Math.ceil((s.L.length * MODEL_SR) / s.sr), SEG).length, 0) };
     say({ type: 'progress', done: 0, total: job.total });
     for (const s of m.segs) await separate(s, job);

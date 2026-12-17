@@ -312,7 +312,13 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     porque se captura; se graba igual) y **Subir las capas a la nube**. **Procesar la lista**
     primero separa las que falten (ChordBook las pone una a una, enteras: ver «Separar toda la
     lista» más abajo) y luego, una a una con sus capas, saca acordes, bajo y letra y monta su
-    hoja. Una tabla dice de cada canción qué tiene (capas, acordes, bajo, letra y la hoja: por
+    hoja. Si separa la tarjeta gráfica, no espera a que estén todas: cada canción, en cuanto está
+    separada, pasa a acordes, bajo y letra (van con el procesador, que está libre); voz principal y
+    coros va en una tarjeta libre o, si solo hay una y está separando, al final. **Con qué va cada
+    cosa**: arriba se ve lo que tiene el equipo (las tarjetas gráficas, por su nombre, y los hilos
+    del procesador); cada paso lleva debajo de su título con qué se hace («Tarjeta gráfica NVIDIA»,
+    «Procesador (11 hilos)»; con un punto, lo que está en marcha), y la tabla de la lista lo dice en
+    cada columna y en lo que se está separando («separando… · Intel»). Una tabla dice de cada canción qué tiene (capas, acordes, bajo, letra y la hoja: por
     repasar, repasada o guardada), qué se está haciendo y **cuánto le queda**: a cada paso, a cada
     canción (y a qué hora estará) y a la lista entera, con la hora a la que acabaría (para saber
     a qué hora volver). Lo calcula con lo que dura cada canción (lo oído en el reproductor, lo
@@ -516,7 +522,11 @@ o al final, desde el primero). **Mínimo
     potente (`powerPreference: 'high-performance'`, también para voz y coros) y el aviso dice cuál
     se usa («con la tarjeta gráfica (NVIDIA)»); si aun así sale la integrada, es Windows quien la
     elige: Configuración → Sistema → Pantalla → Gráficos → Chrome/Edge → «Alto rendimiento», y
-    reiniciar el navegador. Si la tarjeta falla o da números inválidos, sigue con el procesador (con
+    reiniciar el navegador. Si el navegador da dos tarjetas distintas (al pedir la potente y la de
+    poco consumo, `gpuList`), se usan las dos: en «Toda la lista», mientras una canción se separa en
+    la potente, la siguiente ya grabada se separa a la vez en la otra (si falla en esa, vuelve a la
+    cola y se sigue con una), y voz principal y coros va en la que esté libre; cada tarjeta mide lo
+    suyo para el tiempo estimado («sep» y «sep2»). Si la tarjeta falla o da números inválidos, sigue con el procesador (con
     varios núcleos; bastante más lento) y lo recuerda en ese navegador. El tiempo estimado de
     «Toda la lista» aprende por separado con una y con otro. Las pistas se guardan en Opus (unos 3 MB por minuto, las 6), por enlace de
     audio, y se borran por canción o todas. «Sonar con las pistas»: donde ya están separadas,
