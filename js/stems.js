@@ -26,12 +26,12 @@ export const MODEL_SR = 44100;
 export const SEG = 343980; // muestras por trozo (7,8 s): lo que espera el modelo
 /** Las pistas, en el orden en que salen del modelo. */
 export const STEMS = [
-  { id: 'drums', name: 'Batería' },
-  { id: 'bass', name: 'Bajo' },
-  { id: 'other', name: 'Otros' },
-  { id: 'vocals', name: 'Voz' },
-  { id: 'guitar', name: 'Guitarra' },
-  { id: 'piano', name: 'Piano' },
+  { id: 'drums', name: 'Batería', emoji: '🥁' },
+  { id: 'bass', name: 'Bajo', emoji: '🎵' },
+  { id: 'other', name: 'Otros', emoji: '🎼' },
+  { id: 'vocals', name: 'Voz', emoji: '🎤' },
+  { id: 'guitar', name: 'Guitarra', emoji: '🎸' },
+  { id: 'piano', name: 'Piano', emoji: '🎹' },
 ];
 export const OUT_SR = 48000; // las pistas se guardan y suenan a 48 kHz (lo de Opus)
 export const PACKET = 960; // 20 ms de Opus a 48 kHz
@@ -367,6 +367,34 @@ export async function saveStems(key, st) {
   await (await caches.open(STEMS_CACHE)).put(stemsReq(key), new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } }));
   return b.length;
 }
+/** Lo guardado tal cual (para mandarlo a otro dispositivo) o null. */
+export async function stemsBytes(key) {
+  if (!cachesOk() || !key) return null;
+  const r = await (await caches.open(STEMS_CACHE)).match(stemsReq(key));
+  return r ? new Uint8Array(await r.arrayBuffer()) : null;
+}
+/** Guarda lo que llega de otro dispositivo (si se entiende). */
+export async function putStemsBytes(key, bytes) {
+  if (!unpackStems(bytes)) throw new Error('Las pistas han llegado mal.');
+  await (await caches.open(STEMS_CACHE)).put(stemsReq(key), new Response(bytes, { headers: { 'Content-Type': 'application/octet-stream' } }));
+}
+/** Los enlaces de audio que tienen pistas en este navegador. */
+export async function stemKeys() {
+  if (!cachesOk() || !(await caches.has(STEMS_CACHE))) return [];
+  const ks = await (await caches.open(STEMS_CACHE)).keys();
+  return ks.map((r) => decodeURIComponent(new URL(r.url).pathname.split('/stems/').pop() || '')).filter(Boolean);
+}
+/** Hasta dónde llegan las pistas (segundos) y cuánto hay separado. */
+export function stemsSpan(st) {
+  const runs = sepRuns(st);
+  return { end: runs.reduce((a, [, b]) => Math.max(a, b), 0), secs: runs.reduce((a, [x, y]) => a + y - x, 0) };
+}
+/** Si este navegador puede decodificar las pistas (WebCodecs con Opus). */
+export async function canPlayStems() {
+  if (typeof AudioDecoder === 'undefined' || typeof AudioBuffer === 'undefined') return false;
+  try { return !!(await AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: OUT_SR, numberOfChannels: 2 })).supported; } catch { return false; }
+}
+
 export async function deleteStems(key) { if (cachesOk()) await (await caches.open(STEMS_CACHE)).delete(stemsReq(key)); }
 export async function deleteAllStems() { if (cachesOk()) await caches.delete(STEMS_CACHE); }
 /** Cuánto ocupan todas las pistas guardadas (bytes) y de cuántas canciones. */

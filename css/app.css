@@ -1079,6 +1079,15 @@ body.study-dock:has(.tabbar) .aid:not([hidden]) {
   border: 1px solid var(--border); border-radius: 20px; padding-bottom: 0.45rem;
 }
 body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.8rem); }
+.sp-stems { padding: 0.55rem 0.7rem; display: grid; gap: 0.45rem; }
+.sp-stems p { margin: 0; }
+.sp-stems-row { display: flex; justify-content: space-between; gap: 0.3rem; }
+.sp-stems .fx-defs { position: absolute; }
+.sp-stem { flex: none; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%; justify-content: center; overflow: visible; font-size: 1.2rem; line-height: 1; }
+.sp-stem .emo { display: block; line-height: 1.3; padding: 0.15em; } /* con aire: que el filtro no recorte lo que sobresale del emoji */
+html .study .sp-stems .sp-stem[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); color: inherit; }
+.sp-stem .emo { filter: url(#sp-poster); } /* los emojis, posterizados en 4 grises (como los de los integrantes; el piano conserva sus teclas) */
+.sp-stem[aria-pressed='false'] { opacity: 0.4; }
 .sp-src[data-src=youtube] iframe { display: block; width: 100%; height: 200px; border: 0; }
 .sp-frame:has(.sp-src[data-src=youtube]:not([hidden])) { min-height: 200px; }
 .entries .entry > .row-play { flex: none; }
@@ -1890,3 +1899,5 @@ body.aid-on .sp-send .menu-pop { top: calc(100% + 6px); bottom: auto; }
 .study.remote .sp-frame, .study.remote .sp-none { opacity: 0.4; }
 .study.remote .sp-play { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
 .study.remote #sp-s { color: var(--accent); }
+/* Pistas llegando de otro del grupo: «Pistas 42%» */
+#sp-stems.getting { opacity: 1; font-variant-numeric: tabular-nums; cursor: progress; }

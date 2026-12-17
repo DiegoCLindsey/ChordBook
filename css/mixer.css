@@ -132,6 +132,8 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #
 .mx-st-s button { border: 0; background: transparent; padding: 0; min-height: 26px; text-align: left; font-weight: 600; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .mx-st-s button::before { content: ''; width: 10px; height: 10px; border-radius: 3px; border: 2px solid var(--accent); }
 .mx-st-s button[aria-pressed=true] { color: var(--ink); }
+.mx-st-s .emo { filter: grayscale(1) brightness(1.4); font-size: 15px; opacity: 0.5; }
+.mx-st-s button[aria-pressed=true] .emo { opacity: 1; }
 .mx-st-s button[aria-pressed=true]::before { background: var(--accent); }
 .mx-st-s input { width: 100%; accent-color: var(--accent); }
 .mx-st-foot { margin-top: 8px; }
