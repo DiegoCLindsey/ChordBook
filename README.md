@@ -331,7 +331,14 @@ o al final, desde el primero). **Mínimo
     worker (`js/chords-worker.js`) y el camino más probable entre sus 301 acordes (Viterbi con
     penalización por cambio). «Sacar con IA» / «Volver a sacar»; lo sacado se guarda por
     canción en el navegador y se corrige igual que lo de al oído (lo corregido de cada modo va
-    aparte). **Letra** (al lado de «Acordes»): saca la letra con **Whisper** (large-v3-turbo de
+    aparte). **Bajo** (el tercer modo del panel): la línea de bajo, nota a nota, de la pista de bajo
+    (hace falta la canción separada; sin modelo, en `js/bass.js`): la frecuencia de cada tramo de
+    10 ms con YIN (a 4 kHz, de 35 a 420 Hz, el primer valle bajo el umbral para no coger la octava
+    de abajo), la afinación de la canción (la mediana de lo que se desvía), una mediana de 5 tramos
+    contra los saltos sueltos y, dentro de una misma nota, un corte donde el volumen sube de golpe
+    (se vuelve a pulsar: las corcheas repetidas salen una a una). Sale en el mismo texto
+    corregible (minuto, nota y duración); lo que suena se ve con su octava («La1») y **▶ Tocar**
+    toca solo el bajo. Una canción de 4 minutos, en un segundo. **Letra** (al lado de «Acordes»): saca la letra con **Whisper** (large-v3-turbo de
     OpenAI, licencia MIT, en la conversión a ONNX de
     [onnx-community](https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped),
     cuantizado a 4 bits), también en el navegador: la primera vez se descargan unos 760 MB
