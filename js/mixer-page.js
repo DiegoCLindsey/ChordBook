@@ -73,6 +73,7 @@ const say = (m) => chan?.postMessage(m);
 
 // ---------- Audio ----------
 let ac = null, node = null, stream = null, source = null, inL, inR, outL, outR;
+let spk = null; // lo que va a los altavoces
 let inBus = null, liveGain = null, recNode = null, player = null; // lo que entra al motor: lo capturado y las pistas
 
 // La escala para afinar: la de la tonalidad original de la canción (la guardada en ChordBook o, si
@@ -212,7 +213,7 @@ function pulse(make = false) {
 }
 // ---------- Vista: «De la canción a la hoja» (pasos) o «Frecuencias» (avanzado) ----------
 let tab = 'song';
-try { if (localStorage.getItem('chordbook.mixer.tab') === 'adv') tab = 'adv'; } catch { /* la canción */ }
+try { const t = localStorage.getItem('chordbook.mixer.tab'); if (t === 'adv' || t === 'list') tab = t; } catch { /* la canción */ }
 let earOn = false; // los acordes al oído, en Frecuencias
 try { earOn = localStorage.getItem('chordbook.mixer.chords') === '1'; } catch { /* cerrados */ }
 const stepOpen = new Set(); // los pasos desplegados (por número), de la canción stepsFor
@@ -393,8 +394,7 @@ function aiSource(kind = bassOn() ? 'bass' : 'chords') {
   return { ok: false, why: 'Hace falta la canción: sepárala (Pistas IA) o ponla entera con «Empezar» pulsado (se graba al sonar).' };
 }
 /** El audio (mono) de unas pistas (o, sin pistas, lo grabado) y de qué es; note(texto) va avisando. */
-async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true); }) {
-  const st = stemsOf();
+async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true); }, st = stemsOf()) {
   if (st) {
     const end = stemsSpan(st).end, blocks = Math.ceil(end / 4), x = new Float32Array(Math.ceil(end * OUT_SR));
     for (let k = 0; k < blocks; k++) {
@@ -413,13 +413,13 @@ async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true)
   return { x, sr: tape.sr, from: 'de lo grabado' };
 }
 /** La línea de bajo: de la pista de bajo, nota a nota (sin modelo: YIN, en esta ventana). */
-async function bassRun() {
-  const key = stemKey;
-  if (aiJob || !key || !aiSource('bass').ok) return;
+/** La línea de bajo de una canción: la de ahora o (en la lista) otra con sus capas (st). */
+async function bassRun(key = stemKey, st = null) {
+  if (aiJob || !key || (!st && !aiSource('bass').ok)) return;
   aiJob = { key, worker: null };
   stopSynth();
   try {
-    const { x, sr } = await aiAudio([STEMS.findIndex((st) => st.id === 'bass')]);
+    const { x, sr } = await aiAudio([STEMS.findIndex((x1) => x1.id === 'bass')], undefined, st || stemsOf());
     aiMsg = 'Escuchando el bajo…'; drawChords(true);
     const r = await bassLine(x, sr, { onProgress: (i, n) => { aiMsg = `Escuchando el bajo… ${Math.round((i / Math.max(1, n)) * 100)} %`; drawChords(true); } });
     const ev = r.notes.map((nt) => [nt.t, nt.d, mod12(nt.midi), '', null, nt.midi]);
@@ -434,10 +434,9 @@ async function bassRun() {
     drawChords(true);
   }
 }
-async function aiRun(kind = bassOn() ? 'bass' : 'chords') {
-  if (kind === 'bass') return bassRun();
-  const key = stemKey;
-  if (aiJob || !key || !aiSource('chords').ok) return;
+async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = null) {
+  if (kind === 'bass') return bassRun(key, st);
+  if (aiJob || !key || (!st && !aiSource('chords').ok)) return;
   aiJob = { key, worker: null };
   stopSynth();
   try {
@@ -446,7 +445,7 @@ async function aiRun(kind = bassOn() ? 'bass' : 'chords') {
       await downloadModel((got) => { aiMsg = `Descargando el modelo de acordes… ${mb(got)} de ${mb(total)}`; drawChords(true); }, undefined, CHORD_FILES);
       aiReady = true;
     }
-    const { x, sr, from } = await aiAudio();
+    const { x, sr, from } = await aiAudio(HARM, undefined, st || stemsOf());
     const r = await new Promise((res, rej) => {
       const w = aiJob.worker = new Worker(new URL('./chords-worker.js', import.meta.url), { type: 'module' });
       w.onmessage = (e) => {
@@ -575,9 +574,8 @@ function lyTick() {
   lyNote(`Escuchando la voz… por ${clock(l.done)} de ${clock(l.total)} (lleva ${clock((performance.now() - lyJob.t0) / 1000)})${l.heard}`);
 }
 setInterval(lyTick, 1000);
-async function lyRun() {
-  const key = stemKey;
-  if (lyJob || !key || !lySource().ok) return;
+async function lyRun(key = stemKey, st = null) {
+  if (lyJob || !key || (!st && !lySource().ok)) return;
   lyJob = { key, worker: null, ctrl: new AbortController(), t0: performance.now() };
   lyProg = null;
   stopSynth();
@@ -589,7 +587,8 @@ async function lyRun() {
       recState();
     }
     lyProg = null;
-    const { x, sr, from } = await aiAudio(stemsOf() ? VOX : HARM, lyNote);
+    const src = st || stemsOf();
+    const { x, sr, from } = await aiAudio(src ? VOX : HARM, lyNote, src);
     const lang = lyLang;
     const r = await new Promise((res, rej) => {
       const w = lyJob.worker = new Worker(new URL('./lyrics-worker.js', import.meta.url), { type: 'module' });
@@ -832,11 +831,12 @@ function drawStems() {
     send.textContent = sending ? 'Enviando…' : 'Enviar a mis dispositivos';
   }
 }
+let batchTxt = '';
 /** «Separar toda la lista»: cuántas faltan y, en marcha, por dónde va. */
 function drawBatch(ready) {
   const box = $('#mx-st-batch'), busy = batch.on || batch.wait.length > 0 || !!batch.sep;
-  box.hidden = !ready || (!list.items.length && !busy);
-  if (box.hidden) return;
+  box.hidden = true; // ahora va en la pestaña «Toda la lista» (aquí queda su motor y su estado)
+  if (!list.items.length && !busy) { batchTxt = ''; return; }
   const todo = todoItems(), name = list.name ? `«${list.name}»` : 'que suena';
   const songs = (n) => (n === 1 ? 'una canción' : `${n} canciones`);
   let txt;
@@ -851,6 +851,7 @@ function drawBatch(ready) {
     txt = `Lista ${name}: ${parts.join(' · ')}`;
   } else txt = todo.length ? `Lista ${name}: ${songs(todo.length)} sin pistas en este navegador` : `Lista ${name}: todas sus canciones tienen ya pistas`;
   $('#mx-st-btxt').textContent = txt;
+  batchTxt = busy ? txt : '';
   const all = $('#mx-st-ball');
   all.hidden = busy;
   all.disabled = !todo.length || !!sepJob;
@@ -1024,6 +1025,7 @@ async function batchStart() {
   await refreshHave();
   if (!todoItems().length) { stMsg = 'Todas las canciones de la lista tienen ya pistas en este navegador.'; drawStems(); return; }
   Object.assign(batch, { on: true, cur: null, done: 0, up: 0, fail: 0, total: todoItems().length });
+  speakers();
   try { batch.lock = await navigator.wakeLock?.request('screen'); } catch { batch.lock = null; } // que el ordenador no se duerma
   say({ type: 'batch', on: true });
   stMsg = '';
@@ -1034,12 +1036,13 @@ function batchStop(msg, drop = false) {
   if (batch.on) say({ type: 'batch', on: false });
   batch.on = false;
   batch.cur = null;
+  speakers();
   if (drop) batch.wait = [];
   if (msg) stMsg = msg;
   if (!sepJob && !batch.sep && !batch.wait.length) batchRelease();
   drawStems();
 }
-function batchRelease() { batch.lock?.release().catch(() => {}); batch.lock = null; }
+function batchRelease() { batch.lock?.release().catch(() => {}); batch.lock = null; speakers(); }
 /** La siguiente canción, si hay sitio (como mucho una grabada esperando a separarse). */
 function batchNext() {
   if (!batch.on || batch.cur) return;
@@ -1245,7 +1248,11 @@ async function engine() {
   outL = an(); outR = an();
   sOut.connect(outL, 0); sOut.connect(outR, 1);
   node.connect(sOut);
-  node.connect(ac.destination);
+  // A los altavoces (se calla mientras se procesa la lista, si se pide: lo grabado va aparte)
+  spk = ac.createGain();
+  node.connect(spk);
+  spk.connect(ac.destination);
+  speakers();
   // Lo que entra: lo capturado (que se calla donde suenan las pistas) más las pistas separadas
   inBus = ac.createGain();
   liveGain = ac.createGain();
@@ -1539,7 +1546,7 @@ if (chan) {
       if (was !== local()) { chordsShown = null; drawChords(true); } // ya sabe por dónde va (o deja de saberlo)
     }
     else if (m.type === 'stemsSent') onSent(m);
-    else if (m.type === 'list') { list = { name: m.name || '', items: Array.isArray(m.items) ? m.items : [] }; drawStems(); }
+    else if (m.type === 'list') { list = { name: m.name || '', items: Array.isArray(m.items) ? m.items : [] }; drawStems(); massLoadAll(); drawMass(true); }
     else if (m.type === 'batchEnd') batchEnded(m);
     else if (m.type === 'batchStop' && batch.on) batchStop(`Lista parada: has tocado el reproductor de ChordBook.${batch.wait.length || sepJob ? ' Lo ya grabado se termina de separar.' : ''}`);
     else if (m.type === 'hi') say({ type: 'hello', v: MIX_V });
@@ -2266,9 +2273,163 @@ function drawSteps(force = false) {
   $('#mx-b-run').disabled = !lyrics.get(key);
   for (const id of ['#mx-ly-send', '#mx-out-edit', '#mx-ly-cpcopy']) $(id).disabled = !d || (id !== '#mx-ly-cpcopy' && !songId);
   $('#mx-out-score').disabled = !d;
+  // La siguiente de la lista por repasar (lo sacado con «Toda la lista»)
+  const nx = mass.on ? null : nextToReview();
+  $('#mx-next').hidden = !nx;
+  if (nx) { $('#mx-next-t').textContent = `Siguiente de la lista por repasar: «${nx.title || 'sin título'}»`; $('#mx-next-go').dataset.id = nx.id; }
   if (!d && scoreOpen) toggleScore(false);
   drawSheet(force);
 }
+// --- Toda la lista: los pasos para todas las canciones de la lista que suena ---
+// Primero se separan las que falten (ChordBook las pone una a una, enteras: ver «Separar toda la
+// lista»), y luego, a cada una con sus capas, acordes, bajo y letra, y se monta su hoja. Lo deja
+// todo como borradores por canción, para repasarlas luego una a una («Repasar»).
+const MASS_K = 'chordbook.mixer.mass';
+let massOpt = { sep: true, ch: true, ly: true, redo: false, quiet: true };
+try { massOpt = { ...massOpt, ...JSON.parse(localStorage.getItem(MASS_K) || '{}') }; } catch { /* lo de entrada */ }
+const mass = { on: false, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0, lock: null };
+const massKeys = () => list.items.filter((x) => x.audio && !x.audio.startsWith('song:'));
+const MASS_OPTS = [['#mx-mass-sep', 'sep'], ['#mx-mass-ch', 'ch'], ['#mx-mass-ly', 'ly'], ['#mx-mass-redo', 'redo'], ['#mx-mass-quiet', 'quiet']];
+/** Lee lo guardado de cada canción de la lista (lo que ya tiene), sin esperar. */
+function massLoadAll() {
+  refreshHave();
+  for (const it of massKeys()) { aiLoad(it.audio); lyLoad(it.audio); draftLoad(it.audio); }
+}
+/** Espera a tener leído lo guardado de una canción. */
+async function massLoad(key) {
+  aiLoad(key); lyLoad(key); draftLoad(key);
+  for (let i = 0; i < 100 && !['ai', 'ly', 'draft'].every((w) => loaded.get(key)?.has(w)); i++) await new Promise((r) => setTimeout(r, 50));
+}
+/** Los altavoces: callados mientras la lista trabaja (si se ha pedido); lo grabado no cambia. */
+function speakers() {
+  if (spk) spk.gain.value = (mass.on || batch.on) && massOpt.quiet ? 0 : 1;
+}
+function massSave() {
+  try { localStorage.setItem(MASS_K, JSON.stringify(massOpt)); } catch { /* da igual */ }
+}
+const waitFor = async (ok) => { while (!ok()) await new Promise((r) => setTimeout(r, 1000)); };
+async function massRun() {
+  if (mass.on) return;
+  Object.assign(mass, { on: true, stop: false, cur: null, phase: '', msg: '', done: 0, fail: 0 });
+  try { mass.lock = await navigator.wakeLock?.request('screen'); } catch { mass.lock = null; }
+  speakers();
+  const note = (t) => { mass.msg = t; drawMass(true); };
+  try {
+    await refreshHave();
+    // 1. Separar las que falten
+    const need = massKeys().filter((x) => !have.has(x.audio));
+    if (massOpt.sep && need.length) {
+      if (model !== 'ready') { note('Descargando el modelo de separar…'); if (!(await getStemModel())) { note('No se ha podido bajar el modelo de separar.'); return; } }
+      mass.phase = 'sep';
+      note(`Separando las que faltan (${need.length}): ChordBook las pone una a una, enteras.`);
+      await batchStart();
+      if (batch.on) await waitFor(() => mass.stop || (!batch.on && !batch.cur && !batch.wait.length && !batch.sep && !sepJob));
+      else if (!stream) { note('Para separar hace falta compartir el audio de la pestaña de ChordBook: pulsa «Procesar la lista» otra vez y elígela.'); return; }
+      if (mass.stop) return;
+      await refreshHave();
+    }
+    // 2. Lo demás, con las capas de cada una
+    mass.phase = 'ai';
+    const items = massKeys().filter((x) => have.has(x.audio));
+    for (const [i, it] of items.entries()) {
+      if (mass.stop) return;
+      const key = it.audio, name = `«${it.title || 'sin título'}» (${i + 1} de ${items.length})`;
+      mass.cur = it;
+      await massLoad(key);
+      const wantC = massOpt.ch && (massOpt.redo || !aiChords.get(key));
+      const wantB = massOpt.ch && (massOpt.redo || !bassLines.get(key));
+      const wantL = massOpt.ly && (massOpt.redo || !lyrics.get(key));
+      if (!wantC && !wantB && !wantL) { build(key); continue; }
+      note(`${name}: leyendo sus capas…`);
+      const st = key === stemKey && stemsOf() ? stemsOf() : await loadStems(key).catch(() => null);
+      if (!st) { mass.fail++; continue; }
+      // Si la canción de ahora está sacando algo, se espera a que acabe
+      await waitFor(() => mass.stop || (!aiJob && !lyJob && !allJob));
+      if (mass.stop) return;
+      if (wantC) { note(`${name}: acordes…`); await aiRun('chords', key, st); }
+      if (mass.stop) return;
+      if (wantB) { note(`${name}: línea de bajo…`); await bassRun(key, st); }
+      if (mass.stop) return;
+      if (wantL) { note(`${name}: letra (lo que más tarda)…`); await lyRun(key, st); }
+      if (mass.stop) return;
+      const ok = (!massOpt.ch || !!aiChords.get(key)) && (!massOpt.ly || !!lyrics.get(key));
+      build(key);
+      if (ok) mass.done++; else mass.fail++;
+    }
+    const n = mass.done, f = mass.fail;
+    note(`Lista terminada: ${n === 1 ? 'una canción sacada' : `${n} canciones sacadas`}${f ? ` (${f} no ${f === 1 ? 'ha' : 'han'} salido del todo)` : ''}. Repásalas una a una con «Repasar».`);
+  } catch (e) {
+    note(`La lista se ha parado: ${e?.message || e}`);
+  } finally {
+    if (mass.stop) mass.msg = 'Parada: lo ya sacado se queda.';
+    mass.on = false; mass.cur = null; mass.phase = '';
+    mass.lock?.release().catch(() => {}); mass.lock = null;
+    speakers();
+    drawMass(true);
+  }
+}
+function massStop() {
+  if (!mass.on) return;
+  mass.stop = true;
+  if (batch.on || batch.wait.length) batchStop('', true);
+  if (sepJob) $('#mx-st-cancel').click();
+  if (aiJob?.worker) aiJob.worker.terminate();
+  if (lyJob) $('#mx-ly-stop').click();
+  drawMass(true);
+}
+$('#mx-mass-run').addEventListener('click', massRun);
+$('#mx-next-go').addEventListener('click', (e) => { if (e.target.dataset.id) say({ type: 'open', id: e.target.dataset.id }); });
+$('#mx-mass-stop').addEventListener('click', massStop);
+for (const [id, k] of MASS_OPTS) {
+  $(id).addEventListener('change', (e) => { massOpt[k] = e.target.checked; massSave(); speakers(); drawMass(true); });
+}
+$('#mx-mass-up').addEventListener('change', (e) => { $('#mx-st-up').checked = e.target.checked; $('#mx-st-up').dispatchEvent(new Event('change')); });
+/** El estado de una canción de la lista, por pasos. */
+function massRow(it) {
+  const key = it.audio, c = aiChords.get(key), b = bassLines.get(key), l = lyrics.get(key), d = drafts.get(key);
+  const sepNow = batch.sep?.audio === key || sepJob?.key === key;
+  const running = mass.cur?.audio === key || batch.cur?.audio === key || sepNow;
+  const y = (v, txt) => (v ? `<span class="ok">✓</span>${txt ? ` <small>${esc(txt)}</small>` : ''}` : '<span class="no">—</span>');
+  let sheet = '<span class="no">—</span>';
+  if (d) sheet = d.savedAt ? '<span class="ok">Guardada</span>' : d.reviewed ? '<span class="ok">Repasada</span>' : '<span class="go">Por repasar</span>';
+  else if (l && !l.lines.length) sheet = '<span class="no">Sin letra</span>';
+  const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? '<span class="go">sonando…</span>' : sepNow ? '<span class="go">separando…</span>' : y(false);
+  const cells = [layers, y(c, c ? String(c.ev.length) : ''), y(b, b ? String(b.ev.length) : ''), y(l, l ? `${l.lines.length} fr.` : ''), sheet];
+  const here = it.id === songId;
+  const btn = d || c || l ? `<button type="button" data-open="${esc(it.id)}"${here ? ' disabled' : ''}>${here ? 'Abierta' : d ? 'Repasar' : 'Abrir'}</button>` : '';
+  return `<tr class="${running ? 'run' : ''}${here ? ' cur' : ''}"><td>${esc(it.title || 'sin título')}</td>${cells.map((x) => `<td>${x}</td>`).join('')}<td>${btn}</td></tr>`;
+}
+let massHTML = '';
+function drawMass(force = false) {
+  if (tab !== 'list') return;
+  const items = massKeys(), skipped = list.items.length - items.length;
+  const name = list.name ? `«${list.name}»` : 'que suena';
+  $('#mx-mass-intro').textContent = items.length
+    ? `La lista ${name}: ${items.length === 1 ? 'una canción' : `${items.length} canciones`}${skipped ? ` (${skipped} sin enlace de audio, fuera)` : ''}. Elige qué sacar y déjalo trabajando (separar tarda unas cinco veces lo que dura cada canción, y la letra, otro rato); luego repásalas una a una.`
+    : 'Abre en ChordBook una canción de una lista (un bolo o un cancionero; suelta, vale toda la biblioteca): aquí salen todas sus canciones.';
+  for (const [id, k] of MASS_OPTS) { $(id).checked = !!massOpt[k]; $(id).disabled = mass.on; }
+  $('#mx-mass-up').checked = upOn; $('#mx-mass-up').disabled = mass.on;
+  $('#mx-mass-run').hidden = mass.on;
+  $('#mx-mass-run').disabled = !items.length || !(massOpt.sep || massOpt.ch || massOpt.ly);
+  $('#mx-mass-stop').hidden = !mass.on;
+  $('#mx-mass-msg').textContent = mass.on && mass.phase === 'sep' && batchTxt ? `${mass.msg} ${batchTxt}` : mass.msg;
+  const html = items.map(massRow).join('');
+  if (force || html !== massHTML) { $('#mx-mass-rows').innerHTML = html; massHTML = html; }
+}
+$('#mx-mass-rows').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-open]');
+  if (!b) return;
+  say({ type: 'open', id: b.dataset.open });
+  setTab('song');
+});
+setInterval(() => drawMass(), 1000);
+/** La siguiente de la lista por repasar (con su hoja montada y sin guardar), sin contar la de ahora. */
+function nextToReview() {
+  const items = massKeys(), i = items.findIndex((x) => x.id === songId);
+  const order = i < 0 ? items : [...items.slice(i + 1), ...items.slice(0, i)];
+  return order.find((x) => { const d = drafts.get(x.audio); return d && !d.savedAt; }) || null;
+}
+
 // --- La partitura (paso 6) ---
 // El pulso de cada canción (sacado de la batería y el bajo, o de lo grabado), guardado con lo demás
 const beatsReq = (key) => new Request(new URL(`ai/beats/${encodeURIComponent(key)}`, location.href).href);
@@ -2433,6 +2594,8 @@ function setTab(t) {
   document.querySelectorAll('#mx-tabs [data-tab]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
   $('#mx-pipe').hidden = tab !== 'song';
   $('#mx-adv').hidden = tab !== 'adv';
+  $('#mx-mass').hidden = tab !== 'list';
+  if (tab === 'list') { massLoadAll(); drawMass(true); }
   // Los acordes: en el paso 2 (con IA o el bajo) o en Frecuencias (al oído)
   (tab === 'song' ? $('#mx-s2-ch') : $('#mx-adv-ch')).append($('#mx-ch'));
   chSrc = tab === 'adv' ? 'ear' : songSrc;
@@ -2469,4 +2632,4 @@ $('#mx-layers').addEventListener('click', (e) => {
 setTab(tab);
 
 window.__mixer = {
-  score: () => scoreXML, beats: (k = stemKey) => beatsMap.get(k), listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get bass() { return bassLines.get(stemKey); }, get aiMsg() { return aiMsg; }, get ly() { return lyrics.get(stemKey) || null; }, get draft() { return drafts.get(stemKey) || null; }, get allMsg() { return allMsg; }, setTab, get lyMsg() { return lyMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+  get quiet() { return spk ? spk.gain.value : null; }, putDraft: (k, v) => draftSave(k, v), tapeOf: (k) => tapes.get(k), score: () => scoreXML, beats: (k = stemKey) => beatsMap.get(k), listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get bass() { return bassLines.get(stemKey); }, get aiMsg() { return aiMsg; }, get ly() { return lyrics.get(stemKey) || null; }, get draft() { return drafts.get(stemKey) || null; }, get allMsg() { return allMsg; }, setTab, get lyMsg() { return lyMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };

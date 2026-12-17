@@ -261,7 +261,7 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     vista dividida», y la primera vez lo recuerda), con los colores de la app (día o noche, según
     Ajustes → Tema, y si se cambia, cambia también; el mapa de frecuencias va siempre en oscuro,
     como una pantalla; con una canción de Spotify sonando, el acento es el de su portada, como en
-    el reproductor). Tiene dos pestañas. **De la canción a la hoja** (la de entrada) saca
+    el reproductor). Tiene tres pestañas. **De la canción a la hoja** (la de entrada) saca
     de la canción la letra con acordes y la línea de bajo, en pasos numerados, cada uno con su
     estado (pendiente, listo, en marcha, hecho ✓) y un resumen, y desplegable (al cambiar de
     canción se abre el primero que falta): **1 Separar en capas** (grabar la canción al sonar y
@@ -289,7 +289,19 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     tiempo. Ver `js/score.js`; el visor, [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org)
     1.9.9, BSD-3, en `js/vendor/`, 1,2 MB que solo se cargan al abrir la partitura). **Sacarlo todo** hace los pasos que falten, uno
     tras otro (para dejarlo trabajando); lo montado, lo corregido, si está repasada y cuándo se
-    guardó se quedan en el navegador, por canción. **Frecuencias** (avanzado) es lo de antes:
+    guardó se quedan en el navegador, por canción. **Toda la lista** hace lo mismo con todas las
+    canciones de la lista que suena (el bolo o cancionero; con una canción suelta, toda la
+    biblioteca), para dejarlo trabajando y repasarlas luego: se elige qué sacar (**Separar en
+    capas** las que falten, **Acordes y línea de bajo**, **Letra**), si **Rehacer lo ya sacado**
+    (si no, solo lo que falte; lo corregido a mano en la hoja no se toca nunca), **Sin sonido
+    mientras trabaja** (de entrada: los altavoces del mezclador se callan y ChordBook también,
+    porque se captura; se graba igual) y **Subir las capas a la nube**. **Procesar la lista**
+    primero separa las que falten (ChordBook las pone una a una, enteras: ver «Separar toda la
+    lista» más abajo) y luego, una a una con sus capas, saca acordes, bajo y letra y monta su
+    hoja. Una tabla dice de cada canción qué tiene (capas, acordes, bajo, letra y la hoja: por
+    repasar, repasada o guardada) y qué se está haciendo; **Repasar** la pone en el reproductor
+    de ChordBook (sin sonar) y abre sus pasos, y en ellos sale **Siguiente de la lista por
+    repasar**, para ir una tras otra. **Frecuencias** (avanzado) es lo de antes:
     el mapa del sonido, con un selector de **capa** (todo o una sola: voz, bajo, batería…) si la
     canción está separada, y los **acordes al oído**. Con él se puede oír solo la voz,
     solo el bajo, quitar la voz, un lado… sin IA. El mapa
@@ -500,7 +512,7 @@ o al final, desde el primero). **Mínimo
     móvil): si no decodifica Opus con WebCodecs, se usa libopus en WebAssembly
     ([opus-decoder](https://github.com/eshaz/wasm-audio-decoders), MIT, en `js/vendor/`, 88 KB
     que solo se cargan entonces). Solo separarlas necesita Chrome o Edge en el ordenador.
-    **Separar toda la lista** (en la ventana, para dejarlo trabajando: separar tarda unas cinco
+    **Separar toda la lista** (lo que hace «Toda la lista» para separar; separar tarda unas cinco
     veces lo que dura la canción): ChordBook va poniendo, enteras y desde el principio, las
     canciones de la lista que suena (el bolo o cancionero; con una canción suelta, toda la
     biblioteca) que aún no tienen pistas en este navegador, y cada una se separa al acabar, por
