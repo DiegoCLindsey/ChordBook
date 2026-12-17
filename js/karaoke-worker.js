@@ -1,15 +1,15 @@
 // Worker de voz principal y coros: carga el motor (onnxruntime-web con la tarjeta gráfica, WebGPU) y el
 // modelo guardados en el navegador, pasa la capa de voz por trozos (karaoke.js) y devuelve la voz
 // principal y los coros en Opus (WebCodecs), como las capas.
-// Mensajes: { cmd: 'split', L, R, sr, files } → { type: 'status' | 'progress' | 'done' | 'error' }.
+// Mensajes: { cmd: 'split', L, R, sr, files, pref } (pref: qué tarjeta, ver gpuAdapter) → { type: 'status' | 'progress' | 'done' | 'error' }.
 import { OUT_SR, resample, modelFile, gpuAdapter } from './stems.js';
 import { K_SR, stft2, features, normFrames, applyMask, istft2, KaraokeJoin } from './karaoke.js';
 
 let ort = null, session = null, opened = '';
 const say = (m, tr) => self.postMessage(m, tr || []);
 
-async function open(files) {
-  const key = files.map((f) => f.url).join('|');
+async function open(files, pref) {
+  const key = files.map((f) => f.url).join('|') + '|' + pref;
   if (session && opened === key) return;
   if (!ort) {
     const js = await modelFile(files[0].url);
@@ -17,9 +17,9 @@ async function open(files) {
     ort.env.wasm.wasmBinary = await modelFile(files[1].url);
     ort.env.wasm.numThreads = 1; // lo que cuenta va en la tarjeta
     ort.env.logLevel = 'error';
-    const ad = await gpuAdapter(); // la dedicada si hay dos (si no, el navegador coge la integrada)
-    if (ad) ort.env.webgpu.adapter = ad;
   }
+  // La tarjeta que toque (con dos, cada trabajo en una); onnxruntime se queda con la primera que usa
+  if (!session) { const ad = await gpuAdapter(pref); if (ad) ort.env.webgpu.adapter = ad; }
   say({ type: 'status', text: 'Preparando el modelo en la tarjeta gráfica…' });
   const model = new Uint8Array(await modelFile(files[2].url));
   session = await ort.InferenceSession.create(model, { executionProviders: ['webgpu'] });
@@ -49,8 +49,8 @@ async function opus(L, R) {
 
 const quiet = (l, r) => { let s = 0; for (let i = 0; i < l.length; i += 7) s += l[i] * l[i] + r[i] * r[i]; return s / (l.length / 7) < 1e-9; };
 
-async function split({ L, R, sr, files }) {
-  await open(files);
+async function split({ L, R, sr, files, pref }) {
+  await open(files, pref);
   const n = L.length;
   const [l, r] = sr === K_SR ? [L, R] : resample([L, R], sr, K_SR);
   const join = new KaraokeJoin(l, r), count = join.p.count;

@@ -64,3 +64,33 @@ test('span y endsAt', () => {
   assert.equal(endsAt(1800, from), 'las 23:30');
   assert.match(endsAt(3 * 3600, from), /^mañana a las 0?2:00$/);
 });
+
+test('con dos tarjetas, dos a la vez; y lo demás, en cuanto cada una está separada', () => {
+  const none = { sep: false, chords: false, bass: false, lyrics: false, karaoke: false };
+  const it = (id) => ({ id, dur: 100, steps: { ...none, sep: true, lyrics: true } });
+  const sp = { sep: { r: 3 }, sep2: { r: 4 }, lyrics: { r: 1 } };
+  const items = [it('a'), it('b'), it('c')];
+  // Una tarjeta: separar va en cadena (300 s cada una) y la letra, al final de todo
+  const one = plan(items, sp);
+  // Dos: «b» empieza a separarse en la segunda en cuanto acaba de sonar, sin esperar a «a»
+  const two = plan(items, sp, {}, { lanes: 2 });
+  assert.ok(two.items.get('b').end < one.items.get('b').end);
+  assert.ok(two.total < one.total);
+  // La segunda tarjeta, a su ritmo (sep2: más lenta)
+  const b = plan([it('a'), it('b')], sp, {}, { lanes: 2 });
+  assert.equal(b.items.get('b').steps.sep, 100 + GAP + 400);
+  // A la vez: la letra de «a» empieza al acabar de separarse «a», no al acabar todas
+  const ov = plan(items, sp, {}, { overlap: true });
+  assert.ok(ov.items.get('a').end < one.items.get('a').end);
+  assert.equal(ov.items.get('a').end, 100 + GAP + 300 + 100);
+  // Lo que se está separando en la segunda (run2)
+  const r2 = plan([it('a')], sp, { run2: { id: 'a', left: 50 } }, { lanes: 2 });
+  assert.equal(r2.items.get('a').steps.sep, 50);
+  // sep2 sin medir: como sep
+  assert.equal(rateOf({ sep: { r: 4 } }, 'sep2'), 4);
+  assert.equal(rateOf({}, 'sep2'), RATE0.sep);
+  // Voz y coros, con una sola tarjeta y a la vez: al final, cuando la tarjeta queda libre
+  const k = plan([{ id: 'x', dur: 100, steps: { ...none, sep: true, karaoke: true } }, { id: 'y', dur: 100, steps: { ...none, sep: true } }], { sep: { r: 3 }, karaoke: { r: 0.5 } }, {}, { overlap: true, kLater: true });
+  const sepEnd = k.items.get('y').end;
+  assert.equal(k.items.get('x').end, sepEnd + 50);
+});

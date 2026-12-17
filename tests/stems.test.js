@@ -174,4 +174,12 @@ test('la tarjeta gráfica: se pide la potente y se nombra corto', async () => {
     assert.equal(gpuName(await gpuAdapter()), 'Intel'); // si la potente no la da, la que haya
     assert.deepEqual(asked, ['high-performance', undefined]);
   } finally { if (old) Object.defineProperty(globalThis, 'navigator', old); else delete globalThis.navigator; }
+  // Dos tarjetas distintas: las dos (la potente primero); si las dos preferencias dan la misma, una
+  const two = { nvidia: { info: { vendor: 'nvidia', architecture: 'ada' }, features: new Set(['shader-f16']) }, intel: { info: { vendor: 'intel', architecture: 'gen-12lp' }, features: new Set() } };
+  const { gpuList } = await import('../js/stems.js');
+  for (const [lp, want] of [['intel', [['high-performance', 'NVIDIA', true], ['low-power', 'Intel', false]]], ['nvidia', [['high-performance', 'NVIDIA', true]]]]) {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { gpu: { requestAdapter: async (o) => (o?.powerPreference === 'low-power' ? two[lp] : two.nvidia) } } });
+    try { assert.deepEqual((await gpuList()).map((g) => [g.pref, g.name, g.f16]), want); } finally { if (old) Object.defineProperty(globalThis, 'navigator', old); else delete globalThis.navigator; }
+  }
+  try { /* nada */ } finally { if (old) Object.defineProperty(globalThis, 'navigator', old); else delete globalThis.navigator; }
 });
