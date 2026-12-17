@@ -22,7 +22,7 @@ import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
 import { splitLines, lyricsText, parseLyrics, buildSong } from './lyrics-ai.js';
-import { scoreOf, beatsOf, keyOfChords } from './score.js';
+import { scoreOf, beatsOf, keyOfChords, fromSheet } from './score.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -2321,15 +2321,19 @@ async function drawScore() {
     document.querySelectorAll('#mx-sc-per [data-per]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.per) === (opt.per || 0))));
     const bt = await beatsFor(key);
     if (key !== stemKey) return;
-    if (!bt) { scoreXML = null; $('#mx-sc-dl').disabled = true; $('#mx-sc-view').hidden = true; scoreMsg('Para la partitura hace falta el pulso: separa las capas (paso 1) o deja sonar la canción un rato con «Empezar».'); return; }
+    if (!bt) { scoreXML = null; $('#mx-sc-dl').disabled = $('#mx-sc-pdf').disabled = true; $('#mx-sc-view').hidden = true; scoreMsg('Para la partitura hace falta el pulso: separa las capas (paso 1) o deja sonar la canción un rato con «Empezar».'); return; }
     const inp = buildInputs(key), bass = edited.get(`bajo|${key}`)?.ev || bassLines.get(key)?.ev || [];
-    const words = scoreWords(key);
-    const r = scoreOf({ title: songMeta.title || 'Canción', beats: bt.beats, key: keyOfChords(inp.ev), chords: inp.ev, bass, words }, { per: opt.per || null, shift: opt.shift || 0 });
-    if (!r) { scoreXML = null; $('#mx-sc-dl').disabled = true; $('#mx-sc-view').hidden = true; scoreMsg('Aún no hay acordes, bajo ni letra que poner.'); return; }
+    // Lo montado tal cual: los acordes con su tiempo justo; corregido a mano en la hoja: lo de la
+    // hoja (acordes y letra), con los tiempos de las palabras en que caen
+    let chords = inp.ev, words = scoreWords(key);
+    if (!d.auto) ({ chords, words } = fromSheet(d.text, lineTimes(d, d.text), words, inp.ev, bt.beats.at(-1)));
+    const r = scoreOf({ title: songMeta.title || 'Canción', beats: bt.beats, key: keyOfChords(chords), chords, bass, words }, { per: opt.per || null, shift: opt.shift || 0 });
+    if (!r) { scoreXML = null; $('#mx-sc-dl').disabled = $('#mx-sc-pdf').disabled = true; $('#mx-sc-view').hidden = true; scoreMsg('Aún no hay acordes, bajo ni letra que poner.'); return; }
     scoreXML = r.xml; scoreKey = key;
     $('#mx-sc-dl').disabled = false;
+    $('#mx-sc-pdf').disabled = false;
     const parts = [`${r.per}/4`, `${Math.round(r.bpm)} bpm (de ${bt.from})`, `${r.nBars} compases`];
-    scoreMsg(`${parts.join(' · ')}. Arriba, el cifrado y el ritmo de la letra (las alturas de la voz, más adelante); abajo, el bajo.${d.auto ? '' : ' Va con los acordes y la letra sacados: lo corregido a mano en la hoja aún no pasa a la partitura.'} Si los compases no empiezan donde deben, mueve el 1.`);
+    scoreMsg(`${parts.join(' · ')}. Arriba, el cifrado y el ritmo de la letra (las alturas de la voz, más adelante); abajo, el bajo.${d.auto ? '' : ' Con lo corregido a mano en la hoja.'} Si los compases no empiezan donde deben, mueve el 1.`);
     const O = await loadOSMD();
     if (!scoreOpen || key !== stemKey) return;
     $('#mx-sc-view').hidden = false; // con su ancho antes de pintar
@@ -2364,12 +2368,39 @@ $('#mx-sc-dl').addEventListener('click', () => {
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 });
+// En PDF: la misma partitura en páginas A4 (aparte, fuera de la vista) y el diálogo de imprimir,
+// donde se elige «Guardar como PDF». El archivo se llama como la canción.
+let printing = false;
+$('#mx-sc-pdf').addEventListener('click', async () => {
+  if (!scoreXML || printing) return;
+  printing = true;
+  const btn = $('#mx-sc-pdf'), box = $('#mx-print'), title = document.title;
+  btn.disabled = true; btn.textContent = 'Preparando…';
+  try {
+    const O = await loadOSMD();
+    box.replaceChildren();
+    const o = new O.OpenSheetMusicDisplay(box, { autoResize: false, drawTitle: true, drawPartNames: true, pageFormat: 'A4_P', pageBackgroundColor: '#FFFFFF' });
+    await o.load(scoreXML);
+    o.render();
+    document.title = (songMeta.title || 'Partitura') + (songMeta.artist ? ` - ${songMeta.artist}` : '');
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    window.print();
+  } catch (e) {
+    scoreMsg(`No se ha podido preparar el PDF: ${e.message || e}`);
+  } finally {
+    document.title = title;
+    box.replaceChildren();
+    btn.disabled = !scoreXML; btn.textContent = 'PDF';
+    printing = false;
+  }
+});
+
 // Si cambia lo montado (o la canción) con la partitura abierta, se rehace
 {
   let seen = null;
   setInterval(() => {
     if (!scoreOpen) { seen = null; return; }
-    const d = drafts.get(stemKey), sig = `${stemKey}|${d?.sig}|${d?.text?.length}`;
+    const d = drafts.get(stemKey), sig = `${stemKey}|${d?.sig}|${d?.auto}|${d?.text}`;
     if (seen !== null && sig !== seen) drawScore();
     seen = sig;
   }, 1000);
