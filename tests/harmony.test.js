@@ -116,3 +116,11 @@ test('acordes en texto: transpuestos, corregibles y de vuelta al tono original',
   assert.deepEqual(parseChords(txt, { off: 2 }), { ev, errors: [] });
   assert.deepEqual(parseChords('# hola\n0:01,5 Am 0,5\n\nmal\n2 G 0'), { ev: [[1.5, 0.5, 9, 'm']], errors: [4, 5] });
 });
+
+test('acordes en texto: con bajo («C/E»), ida y vuelta y transportado', () => {
+  const ev = [[0, 2, 0, '', 4], [2, 2, 9, 'm7'], [4, 1.5, 7, '7sus4', 11]];
+  const txt = chordsText(ev, { off: 2 });
+  assert.match(txt, /D\/F#/);
+  assert.deepEqual(parseChords(txt, { off: 2 }), { ev, errors: [] });
+  assert.deepEqual(parseChords('0:00 Do/Mi 2').ev, [[0, 2, 0, '', 4]]);
+});

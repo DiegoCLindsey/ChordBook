@@ -139,3 +139,4 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #
 .mx-st-foot { margin-top: 8px; }
 #mx-st-size { margin-right: auto; }
 .mx-st-batch { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.mx-ch-min[hidden], #mx-ch-aimsg:empty { display: none; }

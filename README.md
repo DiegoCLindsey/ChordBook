@@ -315,7 +315,21 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     (Viterbi), con la tonalidad por los perfiles de Krumhansl (`js/harmony.js`); **Usar como tono
     original** la guarda como el tono de la canción. Cada selección tiene lo suyo y se suman las
     escuchas (en esta ventana); si la app no dice por dónde va, sale igual con el tiempo que lleva sonando
-    aquí (con un aviso). **Zonas**: se recuadran arrastrando en un
+    aquí (con un aviso). **Al oído | Con IA** (arriba del panel): «Con IA» saca los acordes con
+    un modelo entrenado (Large-Vocabulary Chord transcription de Music X Lab, licencia MIT, en
+    la conversión a ONNX de [Prisjam](https://huggingface.co/d0d0d9/prisjam-models)), todo en
+    el navegador: la primera vez se descargan unos 9 MB (el modelo y su tabla de acordes, con
+    comprobación SHA-256; el motor onnxruntime-web es el mismo de las pistas). Distingue unos
+    300 acordes (sus, dim, aug, 6, 9, 11, 13, maj7, m7b5…) con el bajo (`D/F#`). Escucha las
+    **pistas** sin batería ni voz si la canción está separada; si no, lo **grabado** de ella
+    (hace falta haberla puesto entera con «Empezar»; con el modelo de acordes descargado o «Con
+    IA» elegido, lo que suena se graba aunque no esté el de separar). Por dentro: el audio a
+    22 050 Hz, una CQT de 252 bandas (3 por semitono, desde Fa♯0) hecha octava a octava en
+    `js/chords-ai.js` (igual que la de librosa, con la afinación estimada), el modelo en un
+    worker (`js/chords-worker.js`) y el camino más probable entre sus 301 acordes (Viterbi con
+    penalización por cambio). «Sacar con IA» / «Volver a sacar»; lo sacado se guarda por
+    canción en el navegador y se corrige igual que lo de al oído (lo corregido de cada modo va
+    aparte). **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Cada zona tiene, en su botón de dB, el volumen y una **puerta**
     (de −80 a −10 dB; a la izquierda del todo, sin puerta): donde cubre la zona, lo que no llega

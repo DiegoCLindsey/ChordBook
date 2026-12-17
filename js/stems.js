@@ -19,6 +19,14 @@ export const FILES = [
   { url: MODEL_URL, bytes: 136428532 },
 ];
 export const MODEL_BYTES = FILES.reduce((a, f) => a + f.bytes, 0);
+// Acordes con IA (ver chords-ai.js): el motor (el mismo) y el modelo de Music X Lab (MIT), en la
+// conversión de Prisjam, fijada a una versión y comprobada (SHA-256).
+const PRISJAM = 'https://huggingface.co/d0d0d9/prisjam-models/resolve/14b8f423144594e62d1a6c422321a8775f1b3db1/';
+export const CHORD_FILES = [
+  FILES[0], FILES[1],
+  { url: `${PRISJAM}chords_lvc.onnx`, bytes: 9449912, sha: '71f178e0e51aca5dd0771a4f3be31db7ccea81b8916b572b5e906b7540184112' },
+  { url: `${PRISJAM}chords_lvc.json`, bytes: 9659, sha: '61a0df0bf7c6716e70049eb6af87284c036d2e96b7d867efbe542dfcf7672052' },
+];
 export const MODELS_CACHE = 'chordbook.models'; // sin guion: el service worker borra las cachés chordbook-*
 export const STEMS_CACHE = 'chordbook.stems';
 
@@ -315,20 +323,22 @@ export function missing(heard, done, min = 2) {
 const cachesOk = () => typeof caches !== 'undefined';
 
 /** Si ya está todo lo del modelo guardado. */
-export async function modelReady() {
+export async function modelReady(files = FILES) {
   if (!cachesOk() || !(await caches.has(MODELS_CACHE))) return false;
   const c = await caches.open(MODELS_CACHE);
-  for (const f of FILES) if (!(await c.match(f.url))) return false;
+  for (const f of files) if (!(await c.match(f.url))) return false;
   return true;
 }
 
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 /** Descarga lo que falte (con progreso: bytes, de total) y lo guarda. */
-export async function downloadModel(onProgress, signal) {
+export async function downloadModel(onProgress, signal, files = FILES) {
   const c = await caches.open(MODELS_CACHE);
+  const total = files.reduce((a, f) => a + f.bytes, 0);
   let done = 0;
-  for (const f of FILES) {
+  for (const f of files) {
     const have = await c.match(f.url);
-    if (have) { done += f.bytes; onProgress?.(done, MODEL_BYTES); continue; }
+    if (have) { done += f.bytes; onProgress?.(done, total); continue; }
     const r = await fetch(f.url, { signal, mode: 'cors', credentials: 'omit' });
     if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
     const parts = [], rd = r.body.getReader();
@@ -338,9 +348,10 @@ export async function downloadModel(onProgress, signal) {
       if (end) break;
       parts.push(value);
       got += value.length;
-      onProgress?.(done + Math.min(got, f.bytes), MODEL_BYTES);
+      onProgress?.(done + Math.min(got, f.bytes), total);
     }
     const blob = new Blob(parts);
+    if (f.sha && hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())) !== f.sha) throw new Error('el archivo ha llegado distinto del esperado');
     await c.put(f.url, new Response(blob, { headers: { 'Content-Type': f.url.endsWith('.mjs') ? 'text/javascript' : 'application/octet-stream', 'Content-Length': String(blob.size) } }));
     done += f.bytes;
   }

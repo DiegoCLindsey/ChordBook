@@ -5,7 +5,7 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = '0b19c952333a';
+const VERSION = '0fa7a310f55f';
 const FILES = [
   './',
   'index.html',
@@ -21,6 +21,8 @@ const FILES = [
   'css/mixer.css',
   'js/app.js',
   'js/chordpro.js',
+  'js/chords-ai.js',
+  'js/chords-worker.js',
   'js/cloud-config.js',
   'js/cloud.js',
   'js/cloud/dropbox.js',
