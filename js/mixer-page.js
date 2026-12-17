@@ -17,7 +17,7 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor, hue } from './music.js';
-import { STEMS, ORT_GPU, PARTS, visibleParts, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
+import { STEMS, ORT_GPU, gpuAdapter, gpuName, PARTS, visibleParts, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
@@ -833,12 +833,16 @@ function kaMark(key, on) {
 }
 // Si con esta tarjeta la versión ligera (f16) ha dado números inválidos, se usa la completa
 const KA_F32_K = 'chordbook.mixer.kara.f32';
+let gpuLabel = ''; // «NVIDIA», «Intel»… (la que se usa)
+const withGpu = () => ` con la tarjeta gráfica${gpuLabel ? ` (${gpuLabel})` : ''}`;
 /** La tarjeta gráfica (WebGPU): 'f16' (con media precisión), 'f32' o '' (no hay). */
 function gpuKind() {
   return (kaGpu ||= (async () => {
     let f32 = false;
     try { f32 = localStorage.getItem(KA_F32_K) === '1'; } catch { /* no */ }
-    try { const a = await navigator.gpu?.requestAdapter(); return a ? (a.features.has('shader-f16') && !f32 ? 'f16' : 'f32') : ''; } catch { return ''; }
+    const a = await gpuAdapter();
+    gpuLabel = gpuName(a);
+    return a ? (a.features.has('shader-f16') && !f32 ? 'f16' : 'f32') : '';
   })());
 }
 /** La versión ligera falla con esta tarjeta: desde ahora, la completa (y la ligera se borra). */
@@ -892,7 +896,7 @@ async function karaokeRun(key = stemKey, st0 = null) {
           j.done = m.done; j.total = m.total;
           if (m.secs) j.times.push(m.secs);
           const left = ((performance.now() - j.t0) / 1000 / m.done) * (m.total - m.done);
-          kaNote(`Separando la voz principal de los coros… ${m.done} de ${m.total} trozos${m.done > 1 && left > 0 ? ` · ${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`}` : ''}`);
+          kaNote(`Separando la voz principal de los coros${withGpu()}… ${m.done} de ${m.total} trozos${m.done > 1 && left > 0 ? ` · ${left < 60 ? 'menos de un minuto' : `quedan unos ${Math.round(left / 60)} min`}` : ''}`);
         } else if (m.type === 'done') res(m);
         else if (m.type === 'error') rej(Object.assign(new Error(m.text), { nan: m.nan }));
       };
@@ -1186,7 +1190,7 @@ async function separate(key = stemKey, then = null) {
       if (m.secs) job.times.push(m.secs);
       const per = job.times.length ? job.times.slice(-4).reduce((x, y) => x + y, 0) / Math.min(4, job.times.length) : 0;
       const left = per * (job.total - job.done);
-      stMsg = `Separando${job.gpu ? ' con la tarjeta gráfica' : ''}… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
+      stMsg = `Separando${job.gpu ? withGpu() : ''}… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
       if (!self.crossOriginIsolated && !job.gpu) stMsg += ' (Va con un solo núcleo: cierra esta ventana y vuelve a abrirla desde ChordBook para que vaya más rápido.)';
     } else if (m.type === 'seg') {
       const st = addSeg(stems.get(job.key), m.seg, OUT_SR, m.desc);
@@ -1200,7 +1204,7 @@ async function separate(key = stemKey, then = null) {
       stMsg = m.type === 'done' ? 'Separado. Marca «Sonar con las capas» para oírlas y elegir cuáles.' : `No se ha podido separar: ${m.text}`;
       if (m.type === 'done') {
         have.add(key);
-        tookSecs('sep', (performance.now() - sepT0) / 1000, sepSecs, m.gpu ? 'gpu' : 'cpu');
+        tookSecs('sep', (performance.now() - sepT0) / 1000, sepSecs, m.gpu ? `gpu${gpuLabel ? `:${gpuLabel}` : ''}` : 'cpu');
         noteDur(key, stDur(stems.get(key)));
       }
       then?.(m.type === 'done');

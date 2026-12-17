@@ -2,7 +2,7 @@
 // modelo guardados en el navegador, pasa la capa de voz por trozos (karaoke.js) y devuelve la voz
 // principal y los coros en Opus (WebCodecs), como las capas.
 // Mensajes: { cmd: 'split', L, R, sr, files } → { type: 'status' | 'progress' | 'done' | 'error' }.
-import { OUT_SR, resample, modelFile } from './stems.js';
+import { OUT_SR, resample, modelFile, gpuAdapter } from './stems.js';
 import { K_SR, stft2, features, normFrames, applyMask, istft2, KaraokeJoin } from './karaoke.js';
 
 let ort = null, session = null, opened = '';
@@ -17,6 +17,8 @@ async function open(files) {
     ort.env.wasm.wasmBinary = await modelFile(files[1].url);
     ort.env.wasm.numThreads = 1; // lo que cuenta va en la tarjeta
     ort.env.logLevel = 'error';
+    const ad = await gpuAdapter(); // la dedicada si hay dos (si no, el navegador coge la integrada)
+    if (ad) ort.env.webgpu.adapter = ad;
   }
   say({ type: 'status', text: 'Preparando el modelo en la tarjeta gráfica…' });
   const model = new Uint8Array(await modelFile(files[2].url));

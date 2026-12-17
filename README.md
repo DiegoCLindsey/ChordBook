@@ -512,7 +512,11 @@ o al final, desde el primero). **Mínimo
     rápido (la primera vez baja su motor, unos 29 MB, el mismo de «voz principal y coros»); el
     modelo hace su iSTFT final en float64, que WebGPU no tiene, así que al cargarlo sus 342
     constantes en float64 se pasan a float32 en el sitio (sin cambiar el tamaño del archivo; da lo
-    mismo, a 147 dB). Si la tarjeta falla o da números inválidos, sigue con el procesador (con
+    mismo, a 147 dB). Con dos tarjetas (la integrada y una dedicada, en portátiles), se pide la
+    potente (`powerPreference: 'high-performance'`, también para voz y coros) y el aviso dice cuál
+    se usa («con la tarjeta gráfica (NVIDIA)»); si aun así sale la integrada, es Windows quien la
+    elige: Configuración → Sistema → Pantalla → Gráficos → Chrome/Edge → «Alto rendimiento», y
+    reiniciar el navegador. Si la tarjeta falla o da números inválidos, sigue con el procesador (con
     varios núcleos; bastante más lento) y lo recuerda en ese navegador. El tiempo estimado de
     «Toda la lista» aprende por separado con una y con otro. Las pistas se guardan en Opus (unos 3 MB por minuto, las 6), por enlace de
     audio, y se borran por canción o todas. «Sonar con las pistas»: donde ya están separadas,
