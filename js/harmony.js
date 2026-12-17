@@ -342,10 +342,11 @@ const IV = (suffix) => {
 };
 /**
  * Toca unos acordes sintetizados en un AudioContext (en el tono off), desde el primero o desde el
- * segundo `from` de la canción (el que suena entonces, por lo que le queda).
+ * segundo `from` de la canción (el que suena entonces, por lo que le queda). Con `bass`, solo
+ * las notas del bajo (en su octava, e[5], si se sabe).
  * Devuelve { stop, dur }; onAt(i) avisa del que empieza a sonar (y -1 al acabar).
  */
-export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from = null } = {}) {
+export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from = null, bass = false } = {}) {
   const out = ctx.createGain(), hz = (m) => 440 * 2 ** ((m - 69) / 12), timers = [];
   out.gain.value = gain; out.connect(ctx.destination);
   const note = (m, at, d, type, g) => {
@@ -362,8 +363,15 @@ export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from =
   ev.forEach((e, i) => {
     if (e[0] + e[1] <= t0 + 0.05) return; // ya pasó
     const at = start + Math.max(0, e[0] - t0), d = e[1] - Math.max(0, t0 - e[0]), root = mod12(e[2] + off);
-    for (const x of IV(e[3])) note(57 + mod12(root + x - 9), at, d, 'triangle', 0.25);
-    note(36 + root, at, d, 'sine', 0.5);
+    if (bass) {
+      // Solo el bajo: la nota (en su octava, si se sabe) y su octava de arriba, para oírla en altavoces pequeños
+      const m = Number.isFinite(e[5]) ? e[5] + off : 28 + mod12(root - 4);
+      note(m, at, d, 'triangle', 0.7);
+      note(m + 12, at, d, 'sine', 0.3);
+    } else {
+      for (const x of IV(e[3])) note(57 + mod12(root + x - 9), at, d, 'triangle', 0.25);
+      note(36 + root, at, d, 'sine', 0.5);
+    }
     if (onAt) timers.push(setTimeout(() => onAt(i), (at - ctx.currentTime) * 1000));
     end = Math.max(end, at - start + d);
   });

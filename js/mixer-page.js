@@ -20,6 +20,7 @@ import { noteName, spellingFor } from './music.js';
 import { STEMS, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
+import { bassLine, octaveOf } from './bass.js';
 import { splitLines, lyricsText, parseLyrics, buildSong } from './lyrics-ai.js';
 
 const $ = (s) => document.querySelector(s);
@@ -197,7 +198,7 @@ let tone = null;
 const songOff = () => (tone && tone.id === songId ? tone.off || 0 : 0);
 const mod12 = (n) => ((n % 12) + 12) % 12;
 const keyText = (pc, minor) => `${noteName(pc, { notation: latin ? 'latin' : 'american', pretty: true, spelling: spellingFor(pc, minor) })} ${minor ? 'menor' : 'mayor'}`;
-const evName = (e) => `${pcText(e[2] + songOff(), latin)}${e[3]}${Number.isInteger(e[4]) ? `/${pcText(e[4] + songOff(), latin)}` : ''}`;
+const evName = (e) => `${pcText(e[2] + songOff(), latin)}${e[3]}${Number.isInteger(e[4]) ? `/${pcText(e[4] + songOff(), latin)}` : ''}${Number.isFinite(e[5]) ? octaveOf(e[5] + songOff()) : ''}`;
 /** Qué pasa, si aún no hay nada. */
 function chordsWait(res) {
   if (!stream) return 'Pulsa «Empezar» y dale al play: sale mientras suena.';
@@ -208,9 +209,9 @@ function chordsWait(res) {
 }
 // Lo corregido a mano (por canción, selección y mínimo): { ev, text, off }; ya no sigue a lo que se oye.
 const edited = new Map();
-const editKey = () => (aiOn() ? `ia|${stemKey}` : `${gramKey()}|${minIdx}`);
-/** Lo sacado: al oído (de lo que suena) o con IA (de toda la canción). */
-const shownEv = () => (aiOn() ? aiChords.get(stemKey)?.ev || [] : chordsShown?.ev || []);
+const editKey = () => (aiOn() ? `${bassOn() ? 'bajo' : 'ia'}|${stemKey}` : `${gramKey()}|${minIdx}`);
+/** Lo sacado: al oído (de lo que suena), con IA o la línea de bajo (de toda la canción). */
+const shownEv = () => (aiOn() ? aiGot()?.ev || [] : chordsShown?.ev || []);
 /** Lo que vale ahora: lo corregido o lo sacado. */
 const currentEv = () => edited.get(editKey())?.ev || shownEv();
 
@@ -231,7 +232,7 @@ function playChords() {
   // Desde donde va el reproductor (si suena, a la vez que la canción); si no se sabe o ya acabó, desde el principio
   const t = local() ? localT : songPos();
   const from = Number.isFinite(t) && t > 0.5 && t < ev.at(-1)[0] + ev.at(-1)[1] - 0.2 ? t : null;
-  synth = { ctx, play: synthChords(ctx, ev, { off: songOff(), from, onAt: (i) => {
+  synth = { ctx, play: synthChords(ctx, ev, { off: songOff(), from, bass: bassOn(), onAt: (i) => {
     if (i < 0) { stopSynth(); return; }
     $('#mx-ch-cur').textContent = evName(ev[i]);
     $('#mx-ch-next').textContent = ev[i + 1] ? `→ ${evName(ev[i + 1])}` : '';
@@ -257,12 +258,12 @@ function drawChords(force = false) {
       const r = g.detect(every && tempo ? { beats: tempo.beats, every } : null);
       chordsShown = { ev: r.segs.map((c) => [c.t0, Math.round((c.t1 - c.t0) * 100) / 100, c.root, c.suffix]), key: r.key, secs: g.secs() };
     }
-    const any = chosen(mix).length + subtracted(mix).length > 0, ai = aiOn(), got = ai ? aiChords.get(stemKey) : null;
-    $('#mx-ch-of').textContent = ai ? `Acordes con IA${got ? ` (${got.from})` : ''}` : `Acordes de ${any ? 'lo elegido' : 'toda la canción'}`;
+    const any = chosen(mix).length + subtracted(mix).length > 0, ai = aiOn(), got = ai ? aiGot() : null;
+    $('#mx-ch-of').textContent = bassOn() ? 'Línea de bajo (de su pista)' : ai ? `Acordes con IA${got ? ` (${got.from})` : ''}` : `Acordes de ${any ? 'lo elegido' : 'toda la canción'}`;
     document.querySelectorAll('#mx-ch-src [data-src]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === chSrc)));
     $('#mx-ch-minrow').hidden = ai;
     $('#mx-ch-ai').hidden = !ai || !!aiJob;
-    $('#mx-ch-ai').textContent = got ? 'Volver a sacar' : 'Sacar con IA';
+    $('#mx-ch-ai').textContent = got ? 'Volver a sacar' : bassOn() ? 'Sacar las notas' : 'Sacar con IA';
     $('#mx-ch-ai').disabled = !aiSource().ok;
     $('#mx-ch-ai').title = aiSource().why;
     $('#mx-ch-aimsg').textContent = ai ? aiMsg : '';
@@ -279,7 +280,7 @@ function drawChords(force = false) {
       const want = ed && ed.off === off ? ed.text : txt;
       if (ta.value !== want) ta.value = want;
     }
-    ta.placeholder = ai ? (aiJob ? '' : aiSource().ok ? 'Pulsa «Sacar con IA»: escucha la canción entera (lo separado o lo grabado) y saca los acordes.' : aiSource().why) : chordsWait(chordsShown);
+    ta.placeholder = ai ? (aiJob ? '' : !aiSource().ok ? aiSource().why : bassOn() ? 'Pulsa «Sacar las notas»: escucha la pista de bajo entera y saca lo que toca, nota a nota (minuto, nota y duración).' : 'Pulsa «Sacar con IA»: escucha la canción entera (lo separado o lo grabado) y saca los acordes.') : chordsWait(chordsShown);
     $('#mx-ch-edited').hidden = !ed;
     const ev = currentEv();
     $('#mx-ch-play').disabled = $('#mx-ch-copy').disabled = !ev.length;
@@ -304,31 +305,40 @@ setInterval(() => drawChords(), 250);
 // pistas separadas sin batería ni voz (el bajo, guitarra, piano y otros: se oye mejor la armonía)
 // o, si no hay, de lo grabado de la canción. Lo sacado se guarda en este navegador, por enlace.
 let chSrc = 'ear';
-try { if (localStorage.getItem('chordbook.mixer.chsrc') === 'ai') chSrc = 'ai'; } catch { /* al oído */ }
-const aiOn = () => chSrc === 'ai';
+try { const v = localStorage.getItem('chordbook.mixer.chsrc'); if (v === 'ai' || v === 'bass') chSrc = v; } catch { /* al oído */ }
+/** De toda la canción (con IA o la línea de bajo), no de lo que suena. */
+const aiOn = () => chSrc !== 'ear';
+const bassOn = () => chSrc === 'bass';
 const aiChords = new Map(); // enlace → { ev, from, tuning, at } o null
+// La línea de bajo (bass.js): de la pista de bajo, nota a nota ([t, d, nota, '', null, midi])
+const bassLines = new Map(); // enlace → { ev, tuning, at } o null
+const aiGot = (key = stemKey) => (bassOn() ? bassLines.get(key) : aiChords.get(key));
 let aiJob = null, aiMsg = '', aiReady = false;
 modelReady(CHORD_FILES).then((ok) => { aiReady = ok; recState(); }).catch(() => {});
 const AI_CACHE = 'chordbook.ai';
 const aiReq = (key) => new Request(new URL(`ai/chords/${encodeURIComponent(key)}`, location.href).href);
+const bassReq = (key) => new Request(new URL(`ai/bass/${encodeURIComponent(key)}`, location.href).href);
 async function aiLoad(key) {
   if (!key || aiChords.has(key)) return;
-  aiChords.set(key, null);
+  aiChords.set(key, null); bassLines.set(key, null);
   try {
-    const r = await (await caches.open(AI_CACHE)).match(aiReq(key));
+    const c = await caches.open(AI_CACHE);
+    const [r, rb] = await Promise.all([c.match(aiReq(key)), c.match(bassReq(key))]);
     if (r) aiChords.set(key, await r.json());
+    if (rb) bassLines.set(key, await rb.json());
   } catch { /* nada */ }
   if (key === stemKey) drawChords(true);
 }
-async function aiSave(key, v) {
-  aiChords.set(key, v);
-  try { await (await caches.open(AI_CACHE)).put(aiReq(key), new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } })); } catch { /* sin sitio */ }
+async function aiSave(key, v, bass = false) {
+  (bass ? bassLines : aiChords).set(key, v);
+  try { await (await caches.open(AI_CACHE)).put((bass ? bassReq : aiReq)(key), new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } })); } catch { /* sin sitio */ }
 }
 const HARM = STEMS.map((x, i) => i).filter((i) => !['drums', 'vocals'].includes(STEMS[i].id)); // sin batería ni voz
 /** De dónde se sacarían: las pistas separadas o lo grabado. */
 function aiSource() {
   const st = stemsOf(), tape = stemKey && tapes.get(stemKey), heard = tape ? tape.secs() : 0;
   if (!stemKey) return { ok: false, why: 'Abre una canción en ChordBook.' };
+  if (bassOn()) return st ? { ok: true, why: 'Escuchar la pista de bajo y sacar sus notas, una a una' } : { ok: false, why: 'Hace falta la canción separada (Pistas IA): las notas salen de la pista de bajo.' };
   if (st) return { ok: true, why: 'Escuchar las pistas separadas (sin batería ni voz) y sacar los acordes de toda la canción' };
   if (heard >= 10) return { ok: true, why: `Escuchar lo grabado (${clock(heard)}) y sacar sus acordes` };
   return { ok: false, why: 'Hace falta la canción: sepárala (Pistas IA) o ponla entera con «Empezar» pulsado (se graba al sonar).' };
@@ -353,9 +363,31 @@ async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true)
   for (let j = 0; j < L.length; j++) x[j] = 0.5 * (L[j] + R[j]);
   return { x, sr: tape.sr, from: 'de lo grabado' };
 }
+/** La línea de bajo: de la pista de bajo, nota a nota (sin modelo: YIN, en esta ventana). */
+async function bassRun() {
+  const key = stemKey;
+  aiJob = { key, worker: null };
+  stopSynth();
+  try {
+    const { x, sr } = await aiAudio([STEMS.findIndex((st) => st.id === 'bass')]);
+    aiMsg = 'Escuchando el bajo…'; drawChords(true);
+    const r = await bassLine(x, sr, { onProgress: (i, n) => { aiMsg = `Escuchando el bajo… ${Math.round((i / Math.max(1, n)) * 100)} %`; drawChords(true); } });
+    const ev = r.notes.map((nt) => [nt.t, nt.d, mod12(nt.midi), '', null, nt.midi]);
+    await aiSave(key, { ev, tuning: r.tuning, at: Date.now() }, true);
+    edited.delete(`bajo|${key}`);
+    aiMsg = `${ev.length} notas${Math.abs(r.tuning) >= 0.05 ? ` (afinación corregida ${r.tuning > 0 ? '+' : ''}${Math.round(r.tuning * 100)} cents)` : ''}.`;
+  } catch (e) {
+    aiMsg = `No se han podido sacar: ${e?.message || e}`;
+  } finally {
+    aiJob = null;
+    chordsDirty = true;
+    drawChords(true);
+  }
+}
 async function aiRun() {
   const key = stemKey;
   if (aiJob || !key || !aiSource().ok) return;
+  if (bassOn()) return bassRun();
   aiJob = { key, worker: null };
   stopSynth();
   try {
@@ -1902,4 +1934,4 @@ document.querySelectorAll('[data-map]').forEach((b) => b.addEventListener('click
 setMap(mapView);
 
 // Para las pruebas: escuchar un flujo cualquiera en vez de una pestaña.
-window.__mixer = { listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get aiMsg() { return aiMsg; }, get ly() { return lyrics.get(stemKey) || null; }, get lyMsg() { return lyMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
+window.__mixer = { listen, get tape() { return tapes.get(stemKey); }, get batch() { return batch; }, get stems() { return stemsOf(); }, get player() { return player; }, setView, setMap, get chords() { return chordsShown; }, get ai() { return aiChords.get(stemKey); }, get bass() { return bassLines.get(stemKey); }, get aiMsg() { return aiMsg; }, get ly() { return lyrics.get(stemKey) || null; }, get lyMsg() { return lyMsg; }, get ev() { return currentEv(); }, get pos() { return songPos(); }, get ticks() { return ticks.get(songId)?.length || 0; }, get mix() { return mix; }, get live() { return live; }, get out() { return [outL, outR]; } };
