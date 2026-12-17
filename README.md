@@ -565,8 +565,12 @@ o al final, desde el primero). **Mínimo
     caducadas las borra de la nube. Se asocian solas por el enlace de audio: en el reproductor
     sale **Pistas** (encendido de entrada) y la canción suena con ellas en vez de Spotify o
     YouTube, con su reloj, la barra, las secciones y el paso a la siguiente como siempre; cada
-    pista se quita o se pone tocándola (doble toque: solo esa). Lo que no esté separado suena en
-    silencio. Oírlas vale en cualquier navegador (Safari y Firefox incluidos, también en el
+    pista se quita o se pone tocándola (mantenerla pulsada o doble toque: solo esa; otra vez, todas).
+    Debajo, una línea de tiempo para moverse por la canción que marca en el color de acento dónde
+    suenan las pistas puestas (los coros, por ejemplo, solo a ratos): se mide una vez por canción,
+    decodificándolas poco a poco (Opus va a tasa fija: el tamaño de los paquetes no dice nada), y
+    se guarda (`chordbook.stems.levels`, las 60 últimas). Los emojis de las pistas, posterizados y
+    bañados del color de acento. Lo que no esté separado suena en silencio. Oírlas vale en cualquier navegador (Safari y Firefox incluidos, también en el
     móvil): si no decodifica Opus con WebCodecs, se usa libopus en WebAssembly
     ([opus-decoder](https://github.com/eshaz/wasm-audio-decoders), MIT, en `js/vendor/`, 88 KB
     que solo se cargan entonces). Solo separarlas necesita Chrome o Edge en el ordenador.
@@ -588,13 +592,15 @@ o al final, desde el primero). **Mínimo
     bajan todos solos, sino quien la quiera; ver abajo).
     **Entre tus dispositivos (la cuenta)**: con la nube «Google (ChordBook)», cada navegador
     apunta qué pistas tiene en `users/{uid}/data/stems/devs/{dispositivo}` (`{ label, kind,
-    audios, at }`, renovado cada 4 minutos con la app a la vista). Al poner una canción que aquí
+    audios, kara, at }`; kara: las que tienen la voz en principal y coros, como `kara` en las subidas), renovado cada 4 minutos con la app a la vista). Al poner una canción que aquí
     no tiene pistas (con «Pistas» encendido): si están subidas, se bajan; si no, pero otro de
     tus dispositivos las tiene, se piden en `…/stems/asks/{enlace}` (`{ audio, title, by, label,
     at, done }`): el botón dice «Pistas…» y, en cuanto ChordBook está abierto en el que las
     tiene, las sube (como disponibles) y marca la petición contestada (`done`, `from`); aquí se
     bajan (aunque sea al volver a abrir la app) y la petición se borra. Si en un minuto nadie
-    contesta, se avisa de que siguen pedidas y llegarán cuando ChordBook esté abierto allí; las
+    contesta, se avisa de que siguen pedidas. Si aquí ya están pero sin la voz en principal y coros,
+    y en la nube o en otro dispositivo están con ellos, se vuelven a bajar (o se piden, con `kara`,
+    solo a los que las tienen así); al separar los coros, si se suben a la nube, se suben otra vez y llegarán cuando ChordBook esté abierto allí; las
     peticiones duran 7 días. Lo subido así se queda 7 días para los demás (se lo bajan sin
     pedir). Todo va bajo `users/{uid}/data/`: no hay reglas nuevas que publicar.
     **Con tu grupo (como un torrent)**: con **Ajustes → Compartir pistas con mis grupos**

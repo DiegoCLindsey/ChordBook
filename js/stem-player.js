@@ -4,7 +4,7 @@
  * volumen y todas juntas, al motor del mezclador (las zonas, la afinación y los acordes siguen
  * valiendo). Donde no hay nada separado, suena lo capturado (live): se cruzan con un fundido.
  */
-import { PARTS, REST, PACKET, OUT_SR, webCodecsOpus } from './stems.js';
+import { PARTS, REST, PACKET, OUT_SR, webCodecsOpus, stemsSpan } from './stems.js';
 
 const BLOCK = 4; // segundos
 const PREROLL = 4; // paquetes de Opus antes de lo que hace falta (para que el decodificador entre)
@@ -129,6 +129,51 @@ export async function decodeBlock(st, k, only = null) {
   }
   await Promise.all(jobs);
   return bufs;
+}
+
+/**
+ * Dónde suena cada parte: decodifica las pistas una vez (bloque a bloque, sin tenerlas enteras en
+ * memoria) y da el volumen, en dB, de bins trozos iguales de la canción. parts: los índices de PARTS
+ * que interesan. onBlock(lv, hecho de 0 a 1) a cada bloque (lv: Map índice → Float32Array, con NaN
+ * en lo que aún no se ha medido). Lo de Opus no sirve para esto: va a tasa fija, el silencio ocupa igual.
+ */
+export async function stemLevels(st, parts, bins = 400, onBlock = null, stop = () => false) {
+  const end = stemsSpan(st).end, lv = new Map(parts.map((i) => [i, new Float32Array(bins).fill(NaN)]));
+  if (!(end > 0)) return lv;
+  const sr = OUT_SR, nb = Math.ceil(end / BLOCK), only = new Set(parts);
+  const sum = new Map(parts.map((i) => [i, new Float64Array(bins)])), cnt = new Float64Array(bins);
+  for (let k = 0; k < nb; k++) {
+    if (stop()) return lv;
+    const bufs = await decodeBlock(st, k, only), A = k * BLOCK * sr, n = BLOCK * sr;
+    const b0 = Math.floor((A / sr / end) * bins);
+    for (let o = 0; o < n; o += 480) { // de 10 en 10 ms
+      const t = (A + o) / sr;
+      if (t >= end) break;
+      const b = Math.min(bins - 1, Math.floor((t / end) * bins));
+      cnt[b]++;
+      for (const i of parts) {
+        const L = bufs[i].getChannelData(0), R = bufs[i].getChannelData(1);
+        let e = 0;
+        for (let j = o; j < o + 480; j += 4) e += L[j] * L[j] + R[j] * R[j];
+        sum.get(i)[b] += e / 240;
+      }
+    }
+    // Los trozos ya enteros (el último de este bloque puede seguir en el siguiente)
+    const b1 = k === nb - 1 ? bins : Math.min(bins, Math.floor((((A + n) / sr) / end) * bins));
+    for (const i of parts) for (let b = b0; b < b1; b++) lv.get(i)[b] = cnt[b] ? 10 * Math.log10(sum.get(i)[b] / cnt[b] + 1e-12) : -120;
+    onBlock?.(lv, (k + 1) / nb);
+    await new Promise((r) => setTimeout(r, 0)); // que el resto siga respondiendo
+  }
+  return lv;
+}
+/**
+ * De dB a 0..1 para pintar: cada parte comparada consigo misma (lo que más suena, 1; 30 dB por
+ * debajo, 0) y lo que apenas suena (por debajo de -55 dB: lo que se cuela de otras), nada.
+ */
+export function levelsNorm(db) {
+  const v = [...db].filter((x) => Number.isFinite(x) && x > -55).sort((a, b) => a - b);
+  const hi = v.length ? v[Math.floor((v.length - 1) * 0.95)] : 0;
+  return db.map((x) => (Number.isFinite(x) && x > -55 ? Math.max(0, Math.min(1, (x - (hi - 30)) / 26)) : 0));
 }
 
 /** Decodifica los paquetes [p0, p1) y da cada trozo con la muestra del tramo en que empieza. */

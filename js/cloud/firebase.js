@@ -381,7 +381,8 @@ export function firebaseProvider() {
 
   /**
    * Pistas separadas con IA, de paso a otros dispositivos de la misma cuenta (7 días):
-   * users/{uid}/data/stems/items/{enlace} = { audio, title, artist, bytes, parts, at, expires, by, avail }
+   * users/{uid}/data/stems/items/{enlace} = { audio, title, artist, bytes, parts, at, expires, by, avail, kara }
+   *   (kara: con la voz separada en principal y coros)
    * (avail: disponibles, se las baja quien las quiera; si no, todos los dispositivos solos)
    * y sus trozos de bytes en …/{enlace}/parts/{i} = { b } (Firestore admite 1 MiB por documento).
    * Va bajo data/: las mismas reglas que la copia de la biblioteca (solo la cuenta).
@@ -410,7 +411,7 @@ export function firebaseProvider() {
   const toBytes = (b) => (b?.toUint8Array ? b.toUint8Array() : b instanceof Uint8Array ? b : new Uint8Array(0));
   const stems = {
     /** Sube las pistas de un enlace (onProgress(hecho, total)); devuelve { id, at }. */
-    async send({ audio, title = '', artist = '', avail = false }, bytes, onProgress) {
+    async send({ audio, title = '', artist = '', avail = false, kara = false }, bytes, onProgress) {
       const ref = stemsCol().doc(stemId(audio));
       try {
         const old = await ref.get();
@@ -424,7 +425,7 @@ export function firebaseProvider() {
         }
         for (let i = n; i < oldParts; i++) await ref.collection('parts').doc(String(i)).delete();
         const at = Date.now();
-        await ref.set({ audio, title, artist, bytes: bytes.length, parts: n, at, expires: firebase.firestore.Timestamp.fromMillis(at + STEM_DAYS * 864e5), by: me(), avail: !!avail });
+        await ref.set({ audio, title, artist, bytes: bytes.length, parts: n, at, expires: firebase.firestore.Timestamp.fromMillis(at + STEM_DAYS * 864e5), by: me(), avail: !!avail, kara: !!kara });
         return { id: ref.id, at };
       } catch (e) { throw denied(e); }
     },
