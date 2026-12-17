@@ -351,12 +351,13 @@ export async function transcribe(x, m, { lang = null, onProgress, signal, quiet 
   const total = x.length;
   while (seek < total - WH_SR / 2) {
     if (signal?.aborted) throw new DOMException('Cancelado', 'AbortError');
-    onProgress?.(seek, total);
     // Saltarse el silencio (en la pista de voz hay mucho, y ahí Whisper se inventa cosas)
     let li = Math.floor(seek / (WH_SR / 2));
     while (li < loud.length && loud[li] < quiet) li++;
     if (li >= loud.length) break;
     seek = Math.max(seek, li * (WH_SR / 2) - WH_SR / 4);
+    // Por dónde va (y, al ir saliendo, lo que va entendiendo: una ventana tarda en hacerse)
+    onProgress?.(seek, total, { phase: 'enc' });
     const win = x.subarray(seek, Math.min(total, seek + WIN_SAMPLES));
     const nFrames = Math.floor(win.length / HOP / 2);
     const enc = await m.encode(logMel(win, m.nMels));
@@ -381,6 +382,7 @@ export async function transcribe(x, m, { lang = null, onProgress, signal, quiet 
       sumLp += logSoftmax(r.logits)[id];
       if (id === T.eot) break;
       gen.push(id);
+      if (onProgress && gen.length % 6 === 0) onProgress(seek, total, { phase: 'dec', text: T.decode(gen.filter((g) => !T.isTs(g))).trim() });
       r = await dec.step([id]);
       r.att.forEach((a, h) => att[h].push(a.slice(0, 1500)));
     }

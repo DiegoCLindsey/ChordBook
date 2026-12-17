@@ -137,8 +137,21 @@
             <button type="button" id="mx-ly-send" class="mx-primary" title="Cambia la letra y los acordes de la canción de ChordBook por estos">Guardar en ChordBook</button>
             <button type="button" id="mx-out-edit" title="Abre la canción en el editor de ChordBook con esto, sin guardar, para repasarla allí">Abrir en el editor</button>
             <button type="button" id="mx-ly-cpcopy">Copiar (ChordPro)</button>
-            <button type="button" id="mx-out-score" disabled title="Próximamente: la partitura con pentagramas (letra, acordes, figuras y el bajo)">Exportar partitura · pronto</button>
+            <button type="button" id="mx-out-score" aria-expanded="false" aria-controls="mx-sc" title="La partitura: cifrado, el ritmo de la letra y la línea de bajo en pentagramas (MusicXML: MuseScore, Sibelius, Dorico, Guitar Pro…)">Partitura</button>
           </div>
+          <section class="mx-score" id="mx-sc" aria-label="Partitura" hidden>
+            <div class="mx-row">
+              <div class="mx-seg" id="mx-sc-per" role="group" aria-label="Compás">
+                <button type="button" data-per="0" aria-pressed="true" title="El que mejor encaja con los cambios de acorde">Auto</button>
+                <button type="button" data-per="4" aria-pressed="false">4/4</button>
+                <button type="button" data-per="3" aria-pressed="false">3/4</button>
+              </div>
+              <span class="mx-sc-one">El 1 <button type="button" id="mx-sc-prev" title="Si los compases empiezan tarde: el 1, un tiempo antes" aria-label="El 1, un tiempo antes">◀</button><button type="button" id="mx-sc-next" title="Si los compases empiezan pronto: el 1, un tiempo después" aria-label="El 1, un tiempo después">▶</button></span>
+              <button type="button" id="mx-sc-dl" class="mx-primary" disabled>Descargar (.musicxml)</button>
+            </div>
+            <p class="mx-guide" id="mx-sc-msg" aria-live="polite"></p>
+            <div class="mx-sc-view" id="mx-sc-view" hidden></div>
+          </section>
         </div>
       </li>
     </ol>

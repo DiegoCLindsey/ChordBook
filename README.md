@@ -260,13 +260,15 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     pestaña aparte (`mixer.html`; en Chrome se pone al lado de ChordBook con «Añadir pestaña a la
     vista dividida», y la primera vez lo recuerda), con los colores de la app (día o noche, según
     Ajustes → Tema, y si se cambia, cambia también; el mapa de frecuencias va siempre en oscuro,
-    como una pantalla). Tiene dos pestañas. **De la canción a la hoja** (la de entrada) saca
+    como una pantalla; con una canción de Spotify sonando, el acento es el de su portada, como en
+    el reproductor). Tiene dos pestañas. **De la canción a la hoja** (la de entrada) saca
     de la canción la letra con acordes y la línea de bajo, en pasos numerados, cada uno con su
     estado (pendiente, listo, en marcha, hecho ✓) y un resumen, y desplegable (al cambiar de
     canción se abre el primero que falta): **1 Separar en capas** (grabar la canción al sonar y
     separarla con IA; ver «Pistas IA»), **2 Acordes y línea de bajo** (los acordes con IA de las
     capas sin batería ni voz y las notas del bajo de la suya, con un solo botón; se corrigen como
-    texto), **3 Letra** (Whisper, de la capa de voz), **4 Letra con acordes** (se monta sola en
+    texto), **3 Letra** (Whisper, de la capa de voz; cada 30 s de canción tardan un rato, así que dice
+    por dónde va, el tiempo que lleva y lo que va entendiendo), **4 Letra con acordes** (se monta sola en
     cuanto están la letra y los acordes, y se vuelve a montar si cambian, mientras no se corrija a
     mano; con **Ajustar los cambios de acorde a los golpes del bajo**, de entrada, cada cambio va
     al ataque de la nota del bajo más cercana a menos de 0,25 s que sea su bajo o su raíz, o a la
@@ -275,7 +277,14 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     tocar una línea lleva la canción allí; en **Texto**, el ChordPro para corregir; «Ya la he
     repasado» la marca) y **6 Guardar y exportar** (**Guardar en ChordBook**, tras confirmarlo,
     cambia la letra y los acordes de la canción por estos; **Abrir en el editor**, sin guardar;
-    copiarla en ChordPro; la partitura, pronto). **Sacarlo todo** hace los pasos que falten, uno
+    copiarla en ChordPro; y la **Partitura**: el cifrado y el ritmo de la letra en un pentagrama
+    —las alturas de la voz, más adelante— y la línea de bajo en clave de fa, con figuras,
+    ligaduras, silencios y barras de unión, vista con OpenSheetMusicDisplay y para **descargar en
+    MusicXML**, que abren MuseScore, Sibelius, Dorico o Guitar Pro. Va sobre los tiempos de
+    verdad: el pulso se saca de la batería y el bajo separados (o de lo escuchado), y el compás y
+    dónde cae el 1, de dónde cambian los acordes; se puede elegir 4/4 o 3/4 y mover el 1 un
+    tiempo. Ver `js/score.js`; el visor, [OpenSheetMusicDisplay](https://opensheetmusicdisplay.org)
+    1.9.9, BSD-3, en `js/vendor/`, 1,2 MB que solo se cargan al abrir la partitura). **Sacarlo todo** hace los pasos que falten, uno
     tras otro (para dejarlo trabajando); lo montado, lo corregido, si está repasada y cuándo se
     guardó se quedan en el navegador, por canción. **Frecuencias** (avanzado) es lo de antes:
     el mapa del sonido, con un selector de **capa** (todo o una sola: voz, bajo, batería…) si la

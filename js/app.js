@@ -441,7 +441,7 @@ function mixerChannel() {
   mixer.chan.onmessage = (e) => {
     const m = e.data || {};
     // Contesta la pestaña con el reproductor abierto (las demás también escuchan, pero callan).
-    if (m.type === 'hello') { batchOff(); if (studySong()) { mixer.song = ''; mixer.list = ''; mixerSong(studySong()); } mixer.pos = null; mixer.tone = null; mixerPos(); }
+    if (m.type === 'hello') { batchOff(); if (studySong()) { mixer.song = ''; mixer.list = ''; mixerSong(studySong()); mixerTint(); } mixer.pos = null; mixer.tone = null; mixerPos(); }
     // «Separar toda la lista» (solo la pestaña que le cuenta qué suena)
     else if (m.type === 'batch' && mixer.song) { if (m.on) batchOn(); else batchOff(); }
     else if (m.type === 'batchPlay' && mixer.song && mixBatch.on) batchPlay(m.id);
@@ -546,6 +546,10 @@ function saveMix(song, mix) {
 }
 
 /** Cuenta a la ventana del mezclador qué canción suena y su rejilla (solo si está abierta y ha cambiado). */
+/** El color de la canción que suena (de su portada), para que el mezclador lo use de acento. */
+function mixerTint() {
+  if (mixer.chan) mixer.chan.postMessage({ type: 'tint', c: mixer.tint || null });
+}
 function mixerSong(song) {
   if (!mixer.chan) return;
   // Lo de la canción y el mapa de este navegador, juntos (la ventana los trata como una cosa).
@@ -1642,8 +1646,12 @@ function studyTint(a) {
     // Con color: la barra de abajo se tiñe como él, el acento es su complementario y el fondo de las
     // listas usa los dos.
     root.classList.toggle('song-tinted', !!t);
+    // El mezclador también se tiñe (su acento, el de la canción)
+    const tc = t ? songColors(t) : null;
+    mixer.tint = tc ? { light: { acc: tc.light.acc, ink: tc.light.ink }, dark: { acc: tc.dark.acc, ink: tc.dark.ink } } : null;
+    mixerTint();
     if (!t) return;
-    const c = songColors(t);
+    const c = tc;
     for (const th of ['dark', 'light']) {
       // El tinte (en el claro, aclarado) para el reproductor y la barra de pestañas.
       root.style.setProperty(`--song-tint-${th}`, c[th].tint);
