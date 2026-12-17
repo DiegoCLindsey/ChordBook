@@ -26,12 +26,12 @@ export const MODEL_SR = 44100;
 export const SEG = 343980; // muestras por trozo (7,8 s): lo que espera el modelo
 /** Las pistas, en el orden en que salen del modelo. */
 export const STEMS = [
-  { id: 'drums', name: 'Batería' },
-  { id: 'bass', name: 'Bajo' },
-  { id: 'other', name: 'Otros' },
-  { id: 'vocals', name: 'Voz' },
-  { id: 'guitar', name: 'Guitarra' },
-  { id: 'piano', name: 'Piano' },
+  { id: 'drums', name: 'Batería', emoji: '🥁' },
+  { id: 'bass', name: 'Bajo', emoji: '🎸', mark: 'B' }, // la misma guitarra, con una B
+  { id: 'other', name: 'Otros', emoji: '🎵' },
+  { id: 'vocals', name: 'Voz', emoji: '🎤' },
+  { id: 'guitar', name: 'Guitarra', emoji: '🎸' },
+  { id: 'piano', name: 'Piano', emoji: '🎼' },
 ];
 export const OUT_SR = 48000; // las pistas se guardan y suenan a 48 kHz (lo de Opus)
 export const PACKET = 960; // 20 ms de Opus a 48 kHz
