@@ -17,7 +17,7 @@ import {
 import { proposeGroups, isGroupName, MIN_TICKS } from './groups.js';
 import { Chromagram, Pulse, clock, chordsText, parseChords, synthChords, pcText } from './harmony.js';
 import { noteName, spellingFor, hue } from './music.js';
-import { STEMS, PARTS, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
+import { STEMS, ORT_GPU, PARTS, KARAOKE_FILES, OUT_SR, MODEL_BYTES, CHORD_FILES, LYRICS_FILES, FILES, Tape, modelReady, downloadModel, deleteModel, loadStems, saveStems, deleteStems, deleteAllStems, stemsUsage, stemKeys, addSeg, sepRuns, missing, stemsSpan, mb } from './stems.js';
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
@@ -419,8 +419,8 @@ let speed = {}, songDurs = {};
 try { speed = JSON.parse(localStorage.getItem(SPEED_K) || '{}') || {}; } catch { /* nada medido */ }
 try { songDurs = JSON.parse(localStorage.getItem(DURS_K) || '{}') || {}; } catch { /* nada */ }
 /** Lo que ha tardado un paso (s) con una canción de songSecs segundos. */
-function tookSecs(kind, secs, songSecs) {
-  speed = learn(speed, kind, secs, songSecs);
+function tookSecs(kind, secs, songSecs, how) {
+  speed = learn(speed, kind, secs, songSecs, how);
   try { localStorage.setItem(SPEED_K, JSON.stringify(speed)); } catch { /* da igual */ }
 }
 function noteDur(key, secs) {
@@ -1145,6 +1145,11 @@ $('#mx-st-dropall').addEventListener('click', async () => {
 });
 
 /** Pasa por el modelo lo escuchado que falta de una canción (la de ahora); then(ok) al acabar. */
+// Si la separación con la tarjeta gráfica ha fallado en este navegador, desde entonces, el procesador
+const SEP_CPU_K = 'chordbook.mixer.sep.cpu';
+function sepNoGpu(why) {
+  try { if (why) localStorage.setItem(SEP_CPU_K, String(why).slice(0, 200)); return !!localStorage.getItem(SEP_CPU_K); } catch { return false; }
+}
 async function separate(key = stemKey, then = null) {
   const tape = tapes.get(key);
   if (sepJob || !tape) return then?.(false);
@@ -1156,8 +1161,15 @@ async function separate(key = stemKey, then = null) {
     const p0 = Math.round(a * tape.sr), [L, R] = tape.read(p0, Math.round(b * tape.sr));
     return { t0: p0 / tape.sr, sr: tape.sr, L, R };
   });
+  // Con la tarjeta gráfica si la hay (su motor, ~29 MB, se baja una vez), salvo si ya falló aquí
+  let gpu = !!(await gpuKind()) && !sepNoGpu();
+  if (gpu && !(await modelReady(ORT_GPU).catch(() => false))) {
+    stMsg = 'Descargando el motor para la tarjeta gráfica…'; drawStems();
+    try { await downloadModel((got, total) => { stMsg = `Descargando el motor para la tarjeta gráfica… ${mb(got)} de ${mb(total)}`; drawStems(); }, undefined, ORT_GPU); } catch { gpu = false; }
+  }
+  if (sepJob) return then?.(false);
   const worker = new Worker(new URL('./stems-worker.js', import.meta.url), { type: 'module' });
-  sepJob = { worker, key, done: 0, total: 0, times: [], t0: performance.now(), secs: segs.reduce((a, x) => a + x.L.length / x.sr, 0) };
+  sepJob = { worker, key, done: 0, total: 0, times: [], t0: performance.now(), secs: segs.reduce((a, x) => a + x.L.length / x.sr, 0), gpu };
   const sepSecs = sepJob.secs, sepT0 = sepJob.t0;
   stMsg = 'Cargando el modelo…';
   drawStems();
@@ -1168,13 +1180,14 @@ async function separate(key = stemKey, then = null) {
     const job = sepJob;
     if (!job || job.worker !== worker) return;
     if (m.type === 'status') stMsg = m.text;
+    else if (m.type === 'gpuFail') { job.gpu = false; job.times = []; sepNoGpu(m.text); }
     else if (m.type === 'progress') {
       job.done = m.done; job.total = m.total;
       if (m.secs) job.times.push(m.secs);
       const per = job.times.length ? job.times.slice(-4).reduce((x, y) => x + y, 0) / Math.min(4, job.times.length) : 0;
       const left = per * (job.total - job.done);
-      stMsg = `Separando… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
-      if (!self.crossOriginIsolated) stMsg += ' (Va con un solo núcleo: cierra esta ventana y vuelve a abrirla desde ChordBook para que vaya más rápido.)';
+      stMsg = `Separando${job.gpu ? ' con la tarjeta gráfica' : ''}… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
+      if (!self.crossOriginIsolated && !job.gpu) stMsg += ' (Va con un solo núcleo: cierra esta ventana y vuelve a abrirla desde ChordBook para que vaya más rápido.)';
     } else if (m.type === 'seg') {
       const st = addSeg(stems.get(job.key), m.seg, OUT_SR, m.desc);
       try { st.bytes = await saveStems(job.key, st); } catch (err) { stMsg = `No se han podido guardar las pistas (${err?.message || err}): ¿falta sitio?`; }
@@ -1187,7 +1200,7 @@ async function separate(key = stemKey, then = null) {
       stMsg = m.type === 'done' ? 'Separado. Marca «Sonar con las capas» para oírlas y elegir cuáles.' : `No se ha podido separar: ${m.text}`;
       if (m.type === 'done') {
         have.add(key);
-        tookSecs('sep', (performance.now() - sepT0) / 1000, sepSecs);
+        tookSecs('sep', (performance.now() - sepT0) / 1000, sepSecs, m.gpu ? 'gpu' : 'cpu');
         noteDur(key, stDur(stems.get(key)));
       }
       then?.(m.type === 'done');
@@ -1195,7 +1208,7 @@ async function separate(key = stemKey, then = null) {
     drawStems();
   };
   worker.onerror = (e) => { worker.terminate(); if (sepJob?.worker === worker) { sepJob = null; stMsg = `No se ha podido separar: ${e.message || 'error en el worker'}`; then?.(false); drawStems(); } };
-  worker.postMessage({ cmd: 'sep', segs }, segs.flatMap((s) => [s.L.buffer, s.R.buffer]));
+  worker.postMessage({ cmd: 'sep', segs, gpu }, segs.flatMap((s) => [s.L.buffer, s.R.buffer]));
 }
 
 // ---------- Separar toda la lista ----------

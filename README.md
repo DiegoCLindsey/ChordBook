@@ -493,9 +493,14 @@ o al final, desde el primero). **Mínimo
     guarda en la caché del navegador hasta «Borrar el modelo». Con el modelo, lo que suena se
     graba en su sitio de la canción (por dónde va el reproductor; al volver a un trozo, se encaja
     con lo ya grabado aunque la posición llegue unas décimas movida); «Separar lo escuchado»
-    pasa lo que falte por el modelo en un worker (en trozos de 7,8 s que se solapan, con el
-    procesador y varios núcleos: más o menos lo que dura la canción, y se puede seguir
-    escuchando). Las pistas se guardan en Opus (unos 3 MB por minuto, las 6), por enlace de
+    pasa lo que falte por el modelo en un worker (en trozos de 7,8 s que se solapan; se puede
+    seguir escuchando). Con **tarjeta gráfica** (WebGPU, Chrome o Edge) va con ella, mucho más
+    rápido (la primera vez baja su motor, unos 29 MB, el mismo de «voz principal y coros»); el
+    modelo hace su iSTFT final en float64, que WebGPU no tiene, así que al cargarlo sus 342
+    constantes en float64 se pasan a float32 en el sitio (sin cambiar el tamaño del archivo; da lo
+    mismo, a 147 dB). Si la tarjeta falla o da números inválidos, sigue con el procesador (con
+    varios núcleos; bastante más lento) y lo recuerda en ese navegador. El tiempo estimado de
+    «Toda la lista» aprende por separado con una y con otro. Las pistas se guardan en Opus (unos 3 MB por minuto, las 6), por enlace de
     audio, y se borran por canción o todas. «Sonar con las pistas»: donde ya están separadas,
     suenan ellas en vez de lo capturado (al compás del reproductor), cada una con su casilla y
     su volumen (doble clic o Alt: solo esa); las zonas, la afinación y los acordes van encima,

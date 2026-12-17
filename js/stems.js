@@ -42,7 +42,7 @@ export const LYRICS_FILES = [
 // conversión para WebGPU de Project42 (MIT), fijada y comprobada. Va con la tarjeta gráfica: el motor
 // de onnxruntime-web con WebGPU y el modelo a media precisión (fp16) o, si la tarjeta no la tiene, entero.
 const KARA = 'https://huggingface.co/Project42/mel-band-roformer-karaoke-webgpu/resolve/e369d3adb9ee3118159ea7a2842f1d2d9cdc817d/';
-const ORT_GPU = [
+export const ORT_GPU = [
   { url: `${ORT_CDN}ort.webgpu.bundle.min.mjs`, bytes: 122491 },
   { url: `${ORT_CDN}ort-wasm-simd-threaded.asyncify.wasm`, bytes: 28747738 },
 ];
@@ -151,6 +151,71 @@ export function resample(chans, from, to) {
 
 // ---------- Trozos con solape ----------
 /** Dónde empieza cada trozo de N muestras (un cuarto de solape), para n muestras. */
+/**
+ * La reconstrucción del audio (iSTFT) del modelo hace las cuentas en float64, que el motor con la
+ * tarjeta gráfica no tiene: sus constantes (342) se pasan a float32 (da lo mismo: 147 dB). Se
+ * reescriben en el sitio sin cambiar el tamaño de nada: lo que sobra va en un campo que el lector
+ * de ONNX no conoce y salta. Devuelve cuántas ha cambiado.
+ */
+export function onnxF64toF32(buf) {
+  const b = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const varint = (p) => { let v = 0, m = 1, c; do { c = b[p++]; v += (c & 127) * m; m *= 128; } while (c & 128); return [v, p]; };
+  const putVarint = (p, v) => { do { let c = v % 128; v = Math.floor(v / 128); if (v) c |= 128; b[p++] = c; } while (v); return p; };
+  const vlen = (v) => { let n = 1; while (v >= 128) { v = Math.floor(v / 128); n++; } return n; };
+  // Los campos de un mensaje [a, z): { f, w, s (dato), e (fin), h (inicio de la etiqueta) }
+  function* fields(a, z) {
+    for (let p = a; p < z;) {
+      const h = p; let t; [t, p] = varint(p);
+      const f = Math.floor(t / 8), w = t & 7;
+      if (w === 0) { const s = p; [, p] = varint(p); yield { f, w, s, e: p, h }; }
+      else if (w === 1) { yield { f, w, s: p, e: p + 8, h }; p += 8; }
+      else if (w === 5) { yield { f, w, s: p, e: p + 4, h }; p += 4; }
+      else if (w === 2) { let n; [n, p] = varint(p); yield { f, w, s: p, e: p + n, h }; p += n; }
+      else throw new Error('ONNX: formato inesperado');
+    }
+  }
+  let count = 0;
+  function tensor(a, z) {
+    let type = 0, raw = null;
+    const keep = [];
+    for (const x of fields(a, z)) {
+      if (x.f === 2 && x.w === 0) type = varint(x.s)[0];
+      else if (x.f === 9 && x.w === 2) raw = x;
+      else keep.push(x);
+    }
+    if (type !== 11 || !raw || (raw.e - raw.s) % 8) return;
+    const n = (raw.e - raw.s) / 8, vals = new Float32Array(n);
+    for (let i = 0; i < n; i++) vals[i] = dv.getFloat64(raw.s + i * 8, true);
+    const rest = keep.map((x) => b.slice(x.h, x.e)); // dims, nombre…: tal cual
+    let p = a;
+    for (const r of rest) { b.set(r, p); p += r.length; }
+    b[p++] = 2 << 3; b[p++] = 1; // data_type = FLOAT
+    b[p++] = (9 << 3) | 2; p = putVarint(p, n * 4);
+    new Uint8Array(vals.buffer).forEach((v) => { b[p++] = v; });
+    // Relleno: un campo desconocido (15) que ocupa justo lo que queda
+    const P = z - p;
+    if (P === 1) throw new Error('ONNX: no cabe el relleno');
+    if (P > 0) {
+      let L = P - 2; while (1 + vlen(L) + L > P) L--;
+      if (1 + vlen(L) + L !== P) throw new Error('ONNX: no cabe el relleno');
+      b[p++] = (15 << 3) | 2; p = putVarint(p, L); b.fill(0, p, p + L);
+    }
+    count++;
+  }
+  for (const g of fields(0, b.length)) {
+    if (g.f !== 7 || g.w !== 2) continue; // el grafo
+    for (const node of fields(g.s, g.e)) {
+      if (node.f !== 1 || node.w !== 2) continue;
+      for (const at of fields(node.s, node.e)) {
+        if (at.f !== 5 || at.w !== 2) continue;
+        for (const t of fields(at.s, at.e)) if (t.f === 5 && t.w === 2) tensor(t.s, t.e);
+      }
+    }
+  }
+  return count;
+}
+
 export function chunkStarts(n, N = SEG) {
   const stride = N - Math.floor(N / 4), out = [];
   for (let s = 0; s < Math.max(1, n); s += stride) out.push(s);
