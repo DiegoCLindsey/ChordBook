@@ -91,3 +91,15 @@ test('qué dispositivo manejan los botones de aquí: el que suena, o el que se t
   assert.equal(pickTarget([pc], 'yo', { since: now - 120000 }, now)?.id, 'pc', 'allí se tocó después: ese');
   assert.equal(pickTarget([pc], 'yo', {}, now)?.id, 'pc', 'sin nada aquí: el que haya');
 });
+
+test('reproductor de la cuenta: manda quien lo tiene mientras suena y da señales', async () => {
+  const { holds, elsewhere, GONE } = await import('../js/remote.js');
+  const now = 1_000_000_000;
+  const doc = { st: 'playing', dev: 'pc', at: now - 1000, song: 's1' };
+  assert.equal(holds(doc, now), true);
+  assert.equal(elsewhere(doc, 'movil', now), doc, 'en el móvil: suena en el ordenador');
+  assert.equal(elsewhere(doc, 'pc', now), null, 'en el ordenador: es suyo');
+  assert.equal(elsewhere({ ...doc, st: 'paused' }, 'movil', now), null, 'en pausa: el primero que lo toque se lo queda');
+  assert.equal(elsewhere({ ...doc, at: now - GONE - 1 }, 'movil', now), null, 'sin señales: se da por ido');
+  assert.equal(elsewhere(null, 'movil', now), null);
+});

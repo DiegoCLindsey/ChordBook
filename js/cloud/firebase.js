@@ -343,8 +343,9 @@ export function firebaseProvider() {
   };
 
   /**
-   * Mando a distancia entre mis dispositivos (ver js/remote.js), en users/{uid}/data/live: en
-   * devices/{id} el estado del reproductor de cada pestaña y en cmds/{id} la última orden para ella.
+   * Mando a distancia entre mis dispositivos (ver js/remote.js), en users/{uid}/data/live: el
+   * propio documento es el reproductor de la cuenta (uno solo); en devices/{id}, que cada pestaña
+   * está (para «Seguir en…») y en cmds/{id} la última orden para ella.
    */
   const liveRef = () => {
     if (!user) throw new AuthError('Hay que iniciar sesión con Google.');
@@ -373,6 +374,9 @@ export function firebaseProvider() {
     set: (id, data) => liveRef().collection('devices').doc(id).set(data),
     remove: (id) => liveRef().collection('devices').doc(id).delete(),
     send: (cmd) => liveRef().collection('cmds').doc(cmd.to).set(cmd),
+    /** El reproductor de la cuenta (uno solo): cb(estado o null). */
+    watchPlayer: (cb) => liveWatch((r) => r, (snap) => cb(snap.exists ? snap.data() : null)),
+    setPlayer: (data) => liveRef().set(data),
   };
 
   /**

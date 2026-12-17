@@ -17,7 +17,7 @@ import { rehearsalStatus, monthGrid, sanitizeRehearsal, voterKey, endTime, sortO
 import { spotifyUri, spotifyUrl, loadSpotifyApi, SPOTIFY_LOGIN } from './spotify.js';
 import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, parseHeat, savedOf, mixFrom, newMix, MIX_V } from './mixer.js';
-import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, otherDevices, sendTargets, cmdDue, liveChanged, pickTarget, BEAT, TAKE_WAIT } from './remote.js';
+import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, sendTargets, cmdDue, liveChanged, elsewhere, BEAT, TAKE_WAIT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { STEMS, loadStems, stemsBytes, putStemsBytes, stemKeys, stemsSpan, canPlayStems } from './stems.js';
 import { StemPlayer } from './stem-player.js';
@@ -141,7 +141,8 @@ function applyLibrary(lib) {
   fixGroups();
   persistLocal();
   refreshView?.();
-  if (state.player && state.player.at > (before?.at || 0)) setTimeout(() => adoptPlayer(state.player));
+  // (Con el reproductor de la cuenta en vivo, manda ese: ver acctIn.)
+  if (state.player && state.player.at > (before?.at || 0) && !acctLive()) setTimeout(() => adoptPlayer(state.player));
 }
 
 // Otra pestaña o ventana de ChordBook (la app instalada y el navegador, por ejemplo) ha
@@ -428,7 +429,7 @@ const mixer = { win: null, chan: null, song: '', pos: null, tone: null };
 function mixerButton() {
   const { ok, mobile } = mixerSupport();
   if (mobile) return ''; // en móviles y tabletas no hay captura de pestañas: ni se ofrece
-  const why = 'El mezclador funciona en Chrome o Edge: ábreme ahí';
+  const why = 'El mezclador (y separar pistas) funciona en Chrome o Edge en el ordenador. Las pistas ya separadas se oyen aquí, con «Pistas»';
   return `<button class="chip-btn${ok ? '' : ' off'}" data-sp="mixer" id="sp-mixer" aria-pressed="false"${ok ? '' : ' aria-disabled="true"'}
     aria-label="Mezclador" title="${ok ? 'Mezclador: oír solo la voz, el bajo, un lado… (en otra ventana)' : why}">${ICON.sliders}</button>`;
 }
@@ -560,7 +561,7 @@ function mixerPos() {
 
 function openMixer() {
   if (!mixerSupport().ok) {
-    toast('El mezclador funciona en Chrome o Edge en el ordenador: ¡ábreme ahí!');
+    toast('El mezclador (y separar pistas) funciona en Chrome o Edge en el ordenador. Las pistas ya separadas se oyen aquí, con «Pistas» en el reproductor: llegan con «Enviar a mis dispositivos» o de tu grupo.');
     return;
   }
   mixerChannel();
@@ -603,6 +604,7 @@ function studyPanel() {
           <button class="chip-btn" data-sp="stems" id="sp-stems" aria-pressed="false" title="Oír las pistas separadas con IA (las del mezclador) en vez del enlace: cada instrumento se puede quitar" hidden><span>Pistas</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
           ${mixerButton()}
+          <button class="chip-btn" data-sp="solo" id="sp-link" aria-pressed="true" hidden>${ICON.radio}<span>Conectado</span></button>
           <details class="menu sp-send" id="sp-send" hidden>
             <summary class="chip-btn" aria-label="Seguir en otro dispositivo" title="Seguir en otro de tus dispositivos">${ICON.radio}</summary>
             <div class="menu-pop sp-send-pop" role="menu"></div>
@@ -724,7 +726,7 @@ const fmtMark = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, 
  * está oculto, la canción acaba ahí.
  */
 function studyTick() {
-  if (!study.view || !study.playing || !study.ctrl) { if (study.view && remote.devices.length) studyProg(); return; }
+  if (!study.view || !study.playing || !study.ctrl) { if (study.view && remote.acct) studyProg(); return; }
   studyProg();
   savePlayer();
   const i = studyIndex();
@@ -1502,7 +1504,7 @@ function studyStep(d, play = study.playing) {
 function studyProg() {
   const el = document.querySelector('#sp-prog i');
   if (!el) return;
-  const rt = remote.devices.length ? remoteTarget() : null; // manejando otro: por dónde va allí
+  const rt = remoteTarget(); // suena en otro: por dónde va allí
   const r = rt ? (rt.dur ? estPos(rt) / rt.dur : 0) : study.dur ? (studyNow() * 1000) / study.dur : 0;
   el.style.transform = `scaleX(${Math.min(1, r)})`;
 }
@@ -1618,6 +1620,7 @@ const syncPanelBtns = () => {
 };
 /** Los auriculares abren el reproductor o, si el panel está abierto, lo cierran (también el mástil). */
 function toggleListen(neck = false) {
+  acctTouch();
   const open = panelOpen(neck);
   state.settings.listen = !open;
   if (open) state.settings.aid = '';
@@ -1697,8 +1700,9 @@ function studyAttach(view) {
 /** Al quedarse sin pantallas con reproductor: suelto si está abierto; si no, se esconde. */
 function studyAfterViews(panel) {
   if (study.mounted) return;
-  if (listenOn() && studyLoose()) { studyShow(panel, true, true); studyHead(); return; }
+  if (listenOn() && studyLoose()) { studyShow(panel, true, true); studyHead(); acctAdopt(); return; }
   studyShow(panel, false);
+  acctAdopt();
 }
 /** Al abrir la app: si el reproductor estaba abierto con una lista, vuelve, suelto. */
 function studyBoot() {
@@ -1797,7 +1801,10 @@ async function studyClick(e) {
     studyHead();
     return;
   }
+  // Tocado a mano aquí: lo que cambie es de este dispositivo (toma el reproductor de la cuenta).
+  if (['toggle', 'prev', 'next', 'close', 'mseek'].includes(b.dataset.sp)) acctTouch();
   switch (b.dataset.sp) {
+    case 'solo': setSolo(!soloOn()); break;
     case 'toggle':
       study.kick = null;
       if (study.playing) studyPause('a mano');
@@ -1846,6 +1853,7 @@ async function studyClick(e) {
     case 'close':
       // Cierra el reproductor y el mástil (también en los otros dispositivos).
       sharePlayer({ open: false });
+      if (acctLive() && remote.acct !== undefined && !remoteTarget() && study.songId) acctPut({ ...remoteState(), st: 'paused', open: false });
       state.settings.listen = false;
       state.settings.aid = '';
       persistLocal();
@@ -1896,48 +1904,140 @@ navigator.userAgentData?.getHighEntropyValues?.(['model']).then((v) => {
   device.model = cleanLabel(v?.model);
   if (device.model) remotePublish();
 }).catch(() => {});
-const remote = { devices: [], stop: null, last: undefined, sentAt: 0, seen: null, sending: null };
+// Un solo reproductor por cuenta (ver remote.js): todos ven lo mismo y manda el último que lo
+// tocó. Con «Por libre» (en el reproductor, solo en este dispositivo y sin subir nada), este va a
+// su aire hasta que se vuelva a conectar.
+const remote = {
+  devices: [], stop: null, seen: null, sending: null, beatAt: 0,
+  acct: undefined, // el reproductor de la cuenta (undefined: aún no se sabe; null: no hay)
+  last: undefined, sentAt: 0, w: 0, // lo último que subió este
+  mine: 0, // cuándo se tocó el reproductor aquí a mano (lo siguiente que cambie, se sube)
+};
+const SOLO_KEY = 'chordbook.player.solo';
+const soloOn = () => kv.get(SOLO_KEY) === '1';
 const remoteLive = () => cloud.provider?.id === 'firebase' && providers.firebase.configured && providers.firebase.isConnected();
-/** Lo que se publica de aquí (con el reproductor vacío, solo que está). */
+const acctLive = () => remoteLive() && !soloOn();
+/** Se ha tocado el reproductor aquí: lo que cambie ahora es de este dispositivo (toma el control). */
+const acctTouch = () => { remote.mine = Date.now(); };
+/** Lo que tiene el reproductor de aquí (sin nada: solo que está). */
 function remoteState() {
   const song = study.view && study.songId && study.loaded ? findSong(study.songId) || studySong() : null;
-  // Sin nada: solo que está ahí (para poder mandarle lo que suena en otro, «Seguir en…»).
   if (!song) return { st: 'idle', name: device.name, kind: device.kind, label: myLabel() };
   return {
-    st: study.playing ? 'playing' : 'paused', song: song.id, title: song.title || '', artist: song.artist || '',
+    st: study.playing || study.wantPlay ? 'playing' : 'paused', song: song.id, title: song.title || '', artist: song.artist || '',
     audio: study.loaded, src: study.view.src || null, pos: Math.round(studyNow() * 10) / 10, dur: Math.round(study.dur / 1000),
     i: studyIndex(), n: study.view.queue.length,
     name: device.name, kind: device.kind, label: myLabel(),
   };
 }
-/** Publica el estado si ha cambiado de verdad (o toca decir que sigue ahí). No cuesta nada llamarla a menudo. */
+/** Sube el reproductor de la cuenta si aquí ha cambiado algo y este manda. No cuesta nada llamarla a menudo. */
 function remotePublish(force = false) {
   mixerPos(); // de paso (se llama al cambiar algo y cada 2 s)
   if (!remoteLive()) return;
   const fb = providers.firebase;
-  const s = remoteState();
   const now = Date.now();
-  const moved = liveChanged(remote.last, s, now);
+  // Que este está (para poder mandarle lo de otro: «Seguir en…»)
+  if (force || now - remote.beatAt > BEAT) {
+    remote.beatAt = now;
+    fb.live.set(device.id, { st: 'here', name: device.name, kind: device.kind, label: myLabel(), at: now }).catch(() => { remote.beatAt = 0; });
+  }
+  // Primero se sabe qué había; luego, si toca, se sube lo de aquí.
+  if (!acctLive() || remote.acct === undefined) return;
+  const s = remoteState();
+  if (s.st === 'idle') return;
+  const mine = now - remote.mine < 10000;
+  const other = !!remote.acct && remote.acct.dev !== device.id;
+  // De otro dispositivo: solo se le quita si aquí suena o (si allí no suena) se ha tocado a mano.
+  if (other && s.st !== 'playing' && (!mine || elsewhere(remote.acct, device.id))) return;
+  // Parado y sin tocarlo: leer otra canción (el reproductor sigue a la hoja) no cambia la de todos.
+  if (!mine && s.st !== 'playing' && remote.last && (s.song !== remote.last.song || (s.src || null) !== (remote.last.src || null))) return;
+  const moved = other || liveChanged(remote.last, s, now) || remote.last?.open !== listenOn();
   if (!force && !moved && now - remote.sentAt < BEAT) return;
-  // since: cuándo cambió de verdad (el latido no cuenta): decide qué dispositivo manejan los botones.
-  remote.last = { ...s, at: now, since: moved || !remote.last?.since ? now : remote.last.since };
-  remote.sentAt = now;
-  fb.live.set(device.id, remote.last).catch(() => { remote.last = undefined; });
+  remote.mine = 0;
+  acctPut({ ...s, open: listenOn() });
 }
-/** Escucha mis dispositivos y las órdenes para este (o deja de hacerlo si no hay nube de Google). */
+function acctPut(s) {
+  const now = Date.now();
+  remote.last = { ...s, dev: device.id, at: now, w: `${device.id}:${++remote.w}` };
+  remote.sentAt = now;
+  remote.acct = { ...remote.last, id: device.id };
+  providers.firebase.live.setPlayer(remote.last).catch(() => { remote.last = undefined; });
+}
+/** Llega el reproductor de la cuenta (lo ha cambiado otro dispositivo, o es lo primero al abrir). */
+function acctIn(doc) {
+  const first = remote.acct === undefined;
+  // Lo mío, de vuelta (también lo de antes de lo último que subí, si llega tarde): manda lo de aquí.
+  if (typeof doc?.w === 'string' && doc.w.startsWith(`${device.id}:`)) {
+    remote.acct = remote.last ? { ...remote.last, id: device.id } : { ...doc, id: doc.dev };
+    return remoteRefresh();
+  }
+  remote.acct = doc ? { ...doc, id: doc.dev } : null;
+  const busy = study.playing || study.wantPlay;
+  if (!doc || (first && busy)) {
+    // No había nada (lo primero que se haga aquí lo sube) o aquí ya suena (al volver a conectarse): manda este.
+    if (first && busy) { acctTouch(); setTimeout(() => remotePublish(true)); }
+    return remoteRefresh();
+  }
+  plog('cuenta', doc.st, doc.song, Math.round(estPos(doc)), 'en', deviceLabel(doc));
+  if (busy && doc.dev !== device.id) {
+    // Otro ha tomado el control: aquí se calla (allí sigue).
+    studyPause(`sigue en ${deviceLabel(doc)}`);
+    toast(doc.st === 'playing' ? `Sigue sonando en ${deviceLabel(doc)}` : `Parado desde ${deviceLabel(doc)}`);
+  }
+  // Lo mismo aquí, sin sonar: la lista, la canción y por dónde va (y abierto o cerrado).
+  acctAdopt();
+  // Al abrir (o volver a conectarse): si no suena en otro sitio, el control pasa a este, con lo
+  // mismo que había (lo de aquí ya es eso).
+  if (first && !elsewhere(doc, device.id)) {
+    const { id, w, dev, at, ...rest } = remote.acct;
+    acctPut({ ...rest, pos: estPos(doc), st: 'paused', name: device.name, kind: device.kind, label: myLabel() });
+  }
+  remoteRefresh();
+}
+/**
+ * Aquí, sin sonar, lo de la cuenta: la lista, la canción y por dónde va (y abierto o cerrado). En
+ * una pantalla con su hoja (una canción, el modo continuo), el reproductor parado sigue a lo que se
+ * lee y no la mueve: al salir de ella, vuelve a lo de la cuenta.
+ */
+function acctAdopt() {
+  const d = remote.acct;
+  if (!acctLive() || !d?.song || study.playing || study.wantPlay) return;
+  const same = study.songId === d.song && (study.view?.src || null) === (d.src || null) && listenOn() === (d.open !== false);
+  if (same && !study.mounted) {
+    // Ya está: solo por dónde va (para el play)
+    const pos = estPos(d);
+    if (Math.abs(pos - studyNow()) > 2) { study.resumeAt = pos > 3 ? pos : 0; study.resumeSong = d.song; studyHead(); }
+    return;
+  }
+  adoptPlayer({ song: d.song, audio: d.audio, pos: estPos(d), src: d.src || null, open: d.open !== false, at: Date.now() });
+}
+/** Escucha el reproductor de la cuenta, mis dispositivos y las órdenes para este (o deja de hacerlo). */
 function watchRemote() {
   const on = cloud.provider?.id === 'firebase' && providers.firebase.configured;
   if (on && !remote.stop) {
     const fb = providers.firebase;
     const a = fb.live.watch((list) => { remote.devices = list; remoteRefresh(); });
     const b = fb.live.watchCmd(device.id, remoteCmd);
-    remote.stop = () => { a(); b(); };
+    const c = soloOn() ? null : fb.live.watchPlayer(acctIn);
+    remote.stop = () => { a(); b(); c?.(); };
   } else if (!on && remote.stop) {
     remote.stop();
     remote.stop = null;
     remote.devices = [];
+    remote.acct = undefined;
     remoteDraw();
   }
+}
+/** «Por libre» / «Conectado»: este dispositivo deja de seguir al reproductor de la cuenta (o vuelve). */
+function setSolo(on) {
+  kv.set(SOLO_KEY, on ? '1' : '0').catch(() => {});
+  remote.stop?.();
+  remote.stop = null;
+  remote.acct = undefined;
+  remote.last = undefined;
+  watchRemote();
+  toast(on ? 'Por libre: este dispositivo va a su aire (los demás siguen igual)' : 'Conectado: el mismo reproductor que en tus otros dispositivos');
+  studyHead();
 }
 /** Ajustes: el nombre con el que los demás dispositivos de la cuenta ven a este (vacío: el de antes). */
 async function renameDevice() {
@@ -1949,12 +2049,11 @@ async function renameDevice() {
   await kv.set(DEVICE_NAME_KEY, cleanLabel(r.label)).catch(() => {});
   remotePublish(true);
 }
-/** El otro dispositivo que manejan los botones del reproductor de aquí (null: los de aquí). */
+/** Si suena en otro dispositivo, ese (los botones de aquí lo manejan allí); si no, null. */
 function remoteTarget() {
-  if (!remoteLive()) return null;
-  return pickTarget(remote.devices, device.id, { playing: study.playing || study.wantPlay, since: remote.last?.song ? remote.last.since : 0 });
+  return acctLive() ? elsewhere(remote.acct, device.id) : null;
 }
-/** Ha cambiado algo de los otros: la cabecera del reproductor (si está) y las franjas. */
+/** Ha cambiado algo de los otros: la cabecera del reproductor (si está) y la franja. */
 function remoteRefresh() {
   if (study.view) studyHead();
   else remoteDraw();
@@ -1964,6 +2063,7 @@ function remoteCmd(cmd) {
   const due = cmdDue(cmd, device.id, remote.seen);
   if (cmd?.id) remote.seen = cmd.id;
   if (!due) return;
+  acctTouch(); // lo que cambie por la orden es de este (donde suena)
   plog('orden', cmd.op, 'desde', cmd.name || '?');
   if (cmd.op === 'pause') {
     studyPause(`desde ${cmd.name}`);
@@ -1997,7 +2097,7 @@ function remoteSend(dev, op, extra = {}) {
     .catch(() => toast('No se ha podido mandar la orden al otro dispositivo'));
   if (op === 'pause' && dev.st === 'playing') Object.assign(dev, { st: 'paused', pos: estPos(dev, now), at: now });
   else if (op === 'play' && dev.st === 'paused') Object.assign(dev, { st: 'playing', at: now });
-  remoteDraw();
+  remoteRefresh();
 }
 /** «Escuchar aquí»: allí se para y aquí sigue la misma canción (con su lista) por donde iba. */
 function remoteHere(dev, ask = true) {
@@ -2005,6 +2105,7 @@ function remoteHere(dev, ask = true) {
   if (!song || !audioOf(song)) return toast('Esa canción no está (aún) en este dispositivo.');
   const pos = estPos(dev);
   if (ask) remoteSend(dev, 'pause', { handoff: true });
+  acctTouch();
   plog('escuchar aquí', dev.name, song.id, Math.round(pos));
   if (!listenOn()) { state.settings.listen = true; persistLocal(); syncPanelBtns(); }
   const panel = studyPanel();
@@ -2066,13 +2167,13 @@ function remoteSendHere(id) {
     }, TAKE_WAIT);
   }).catch(() => toast('No se ha podido mandar al otro dispositivo'));
 }
-/** Lo mandado ya suena allí: aquí se para. */
+/** Lo mandado ya suena allí (el reproductor de la cuenta es suyo): aquí se para. */
 function remoteSent() {
   const s = remote.sending;
-  const dev = s && remote.devices.find((d) => d.id === s.to);
-  if (!dev || dev.st !== 'playing' || dev.song !== s.song || (Number(dev.at) || 0) < s.at - 5000) return;
+  const a = remote.acct;
+  if (!s || !a || a.dev !== s.to || a.st !== 'playing' || a.song !== s.song || (Number(a.at) || 0) < s.at - 5000) return;
   remote.sending = null;
-  studyPause(`sigue en ${s.label}`);
+  if (study.playing) studyPause(`sigue en ${s.label}`);
   toast(`Sigue sonando en ${s.label}`);
 }
 /** El desplegable «Seguir en…» del reproductor: los otros dispositivos que están ahí. */
@@ -2087,40 +2188,41 @@ function remoteSendMenu() {
   if (pop.dataset.html !== html) { pop.innerHTML = html; pop.dataset.html = html; }
 }
 /**
- * Mis otros dispositivos con algo en el reproductor: una fila en el reproductor de aquí o, si no
- * está abierto, suelta (abajo). Si aquí suena algo, solo los que también suenan.
+ * Si suena en otro dispositivo: una franja con «Escuchar aquí», en el reproductor de aquí (cuya
+ * cabecera ya es la suya) o, si no está abierto, suelta (abajo) con sus botones.
  */
 function remoteDraw() {
   remoteSent();
   remoteSendMenu();
-  let list = remoteLive() ? otherDevices(remote.devices, device.id) : [];
-  if (study.playing) list = list.filter((d) => d.st === 'playing');
+  const link = document.getElementById('sp-link');
+  if (link) {
+    link.hidden = !remoteLive();
+    link.setAttribute('aria-pressed', String(!soloOn()));
+    link.querySelector('span').textContent = soloOn() ? 'Por libre' : 'Conectado';
+    link.title = soloOn() ? 'Por libre: este dispositivo va a su aire. Toca para volver al reproductor de la cuenta' : 'El mismo reproductor en todos tus dispositivos. Toca para ir por libre en este';
+  }
+  const d = remoteTarget();
   const panel = document.getElementById('aid');
   const inPanel = !!panel && !panel.hidden;
-  // Dentro del reproductor, sin botones propios: los de su cabecera mandan sobre el que maneja
-  // (remoteTarget), que ya enseña su canción. Suelta (sin reproductor aquí), con los suyos.
-  const target = inPanel ? remoteTarget() : null;
-  if (target) list = [target, ...list.filter((d) => d !== target)];
-  const html = list.slice(0, 3).map((d) => {
+  const html = d ? (() => {
     const on = d.st === 'playing';
     const where = esc(deviceLabel(d));
-    const own = d === target;
     return `<div class="rc-row${inPanel ? ' slim' : ''}" data-dev="${esc(d.id)}" title="${esc(d.name || '')}">
       <span class="rc-ic${on ? ' on' : ''}" aria-hidden="true">${ICON.radio}</span>
-      <div class="rc-t">${own ? '' : `<b>${esc(d.title || 'Canción')}</b>`}<small>${own ? `Los botones manejan ${where}` : `${on ? 'Sonando' : 'En pausa'} en ${where}`}</small></div>
+      <div class="rc-t">${inPanel ? '' : `<b>${esc(d.title || 'Canción')}</b>`}<small>${inPanel ? `Suena en ${where}` : `${on ? 'Sonando' : 'En pausa'} en ${where}`}</small></div>
       ${inPanel ? '' : `<button class="icon-btn sm" data-rc="prev" aria-label="Anterior en ${where}">${ICON.back}</button>
       <button class="icon-btn sm rc-play" data-rc="toggle" aria-label="${on ? 'Pausa' : 'Seguir'} en ${where}">${on ? ICON.pause : ICON.play}</button>
       <button class="icon-btn sm" data-rc="next" aria-label="Siguiente en ${where}">${ICON.next}</button>`}
       <button class="chip-btn rc-here" data-rc="here" aria-label="Escuchar aquí" title="Que deje de sonar en ${where} y siga aquí, por donde va">${ICON.headphones}<span class="rc-long">Escuchar aquí</span><span class="rc-short">Aquí</span></button>
     </div>`;
-  }).join('');
+  })() : '';
   const inner = document.getElementById('rc-in');
   let float = document.getElementById('rc');
   if (!float && html && !inPanel) {
     float = document.createElement('div');
     float.id = 'rc';
     float.className = 'rc rc-float';
-    float.setAttribute('aria-label', 'Mis otros dispositivos');
+    float.setAttribute('aria-label', 'Lo que suena en otro dispositivo');
     float.addEventListener('click', remoteClick);
     document.body.append(float);
   }
@@ -2134,7 +2236,7 @@ function remoteDraw() {
 }
 function remoteClick(e) {
   const b = e.target.closest('[data-rc]');
-  const dev = b && remote.devices.find((d) => d.id === b.closest('[data-dev]')?.dataset.dev);
+  const dev = b && remoteTarget();
   if (!dev) return;
   if (e.detail > 0) b.blur();
   const op = b.dataset.rc;
@@ -2142,10 +2244,14 @@ function remoteClick(e) {
   else if (op === 'toggle') remoteSend(dev, dev.st === 'playing' ? 'pause' : 'play');
   else remoteSend(dev, op);
 }
-// Cada poco: si ha cambiado algo, se publica (si no, nada) y se repinta (los que se han ido desaparecen).
+// Cada poco: si ha cambiado algo, se publica (si no, nada) y se repinta.
 steadyTick(() => { remotePublish(); remoteRefresh(); }, 2000);
-// Al cerrar la pestaña, deja de estar.
-window.addEventListener('pagehide', () => { if (remote.last && remoteLive()) providers.firebase.live.remove(device.id).catch(() => {}); });
+// Al cerrar la pestaña: deja de estar y, si sonaba aquí, el reproductor de la cuenta queda en pausa ahí.
+window.addEventListener('pagehide', () => {
+  if (!remoteLive()) return;
+  providers.firebase.live.remove(device.id).catch(() => {});
+  if (acctLive() && study.playing && remote.acct?.dev === device.id) acctPut({ ...remoteState(), st: 'paused', open: listenOn() });
+});
 
 /**
  * El reproductor en la lista de un bolo o cancionero, sin pasar al modo continuo. seq() da
@@ -2190,7 +2296,7 @@ function mountListPlayer(seq, rowFor) {
   update();
   return {
     update,
-    play: (i) => { index = i; study.force = seq().steps[i]?.song.id; study.wantPlay = true; update(); },
+    play: (i) => { acctTouch(); index = i; study.force = seq().steps[i]?.song.id; study.wantPlay = true; update(); },
     destroy: () => {
       clearInterval(timer);
       study.mounted--;

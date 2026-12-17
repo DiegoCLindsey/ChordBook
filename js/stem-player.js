@@ -4,7 +4,7 @@
  * volumen y todas juntas, al motor del mezclador (las zonas, la afinación y los acordes siguen
  * valiendo). Donde no hay nada separado, suena lo capturado (live): se cruzan con un fundido.
  */
-import { STEMS, PACKET, OUT_SR } from './stems.js';
+import { STEMS, PACKET, OUT_SR, webCodecsOpus } from './stems.js';
 
 const BLOCK = 4; // segundos
 const PREROLL = 4; // paquetes de Opus antes de lo que hace falta (para que el decodificador entre)
@@ -124,16 +124,16 @@ export async function decodeBlock(st, k) {
 
 /** Decodifica los paquetes [p0, p1) y da cada trozo con la muestra del tramo en que empieza. */
 async function decodeRange(desc, pk, p0, p1, put) {
-  let first = true, err = null;
+  if (forceWasm || !(await webCodecsOpus())) return decodeRangeWasm(desc, pk, p0, p1, put);
+  let err = null;
   const dec = new AudioDecoder({
     output: (a) => {
       const n = a.numberOfFrames, L = new Float32Array(n), R = new Float32Array(n);
       a.copyTo(L, { planeIndex: 0, format: 'f32-planar' });
       a.copyTo(R, { planeIndex: a.numberOfChannels > 1 ? 1 : 0, format: 'f32-planar' });
-      // El primero sale recortado por delante (lo que Opus mete al principio): va pegado a su final
-      let pos = Math.round((a.timestamp / 1e6) * OUT_SR);
-      if (first && n < PACKET) pos += PACKET - n;
-      first = false;
+      // El primero sale recortado por delante (lo que Opus retrasa): lo que queda empieza en su sitio
+      // y los demás ya vienen con la hora corrida
+      const pos = Math.round((a.timestamp / 1e6) * OUT_SR);
       a.close();
       put(pos, L, R);
     },
@@ -144,4 +144,41 @@ async function decodeRange(desc, pk, p0, p1, put) {
   await dec.flush();
   dec.close();
   if (err) throw err;
+}
+
+// Sin WebCodecs (Safari, Firefox antiguos…): libopus en WebAssembly (js/vendor/opus-decoder.min.js),
+// cargado solo entonces. Sale igual que con WebCodecs: cada paquete en su sitio, adelantado lo que
+// Opus retrasa (el pre-skip de la cabecera OpusHead de desc).
+let forceWasm = false;
+/** Para las pruebas: decodificar con WebAssembly aunque haya WebCodecs. */
+export function useWasmOpus(on = true) { forceWasm = on; }
+let wasmLib = null;
+function opusWasm() {
+  if (globalThis['opus-decoder']) return Promise.resolve(globalThis['opus-decoder']);
+  return (wasmLib ||= new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = new URL('./vendor/opus-decoder.min.js', import.meta.url).href;
+    s.charset = 'utf-8';
+    s.onload = () => (globalThis['opus-decoder'] ? resolve(globalThis['opus-decoder']) : reject(new Error('Sin decodificador de Opus.')));
+    s.onerror = () => { wasmLib = null; reject(new Error('No se ha podido cargar el decodificador de Opus.')); };
+    document.head.append(s);
+  }));
+}
+const preSkip = (desc) => {
+  const d = desc instanceof Uint8Array ? desc : desc ? new Uint8Array(desc) : null;
+  return d && d.length >= 12 ? d[10] | (d[11] << 8) : 312;
+};
+async function decodeRangeWasm(desc, pk, p0, p1, put) {
+  const { OpusDecoder } = await opusWasm();
+  const dec = new OpusDecoder({ channels: 2, sampleRate: OUT_SR, preSkip: 0 });
+  await dec.ready;
+  try {
+    const pre = preSkip(desc);
+    for (let p = p0; p < p1; p++) {
+      const { channelData, samplesDecoded } = dec.decodeFrame(pk[p]);
+      if (!samplesDecoded) continue;
+      // Lo decodificado va retrasado lo que dice el pre-skip: cada paquete, ese tanto antes
+      put(p * PACKET - pre, channelData[0].subarray(0, samplesDecoded), (channelData[1] || channelData[0]).subarray(0, samplesDecoded));
+    }
+  } finally { dec.free(); }
 }
