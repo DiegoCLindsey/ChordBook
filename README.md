@@ -570,7 +570,7 @@ o al final, desde el primero). **Mínimo
     suenan las pistas puestas (los coros, por ejemplo, solo a ratos): se mide una vez por canción,
     decodificándolas poco a poco (Opus va a tasa fija: el tamaño de los paquetes no dice nada), y
     se guarda (`chordbook.stems.levels`, las 60 últimas). Los emojis de las pistas, posterizados y
-    bañados del color de acento. Lo que no esté separado suena en silencio. Oírlas vale en cualquier navegador (Safari y Firefox incluidos, también en el
+    bañados del color de la canción (el de Spotify, más vivo; sin él, el de acento). Lo que no esté separado suena en silencio. Oírlas vale en cualquier navegador (Safari y Firefox incluidos, también en el
     móvil): si no decodifica Opus con WebCodecs, se usa libopus en WebAssembly
     ([opus-decoder](https://github.com/eshaz/wasm-audio-decoders), MIT, en `js/vendor/`, 88 KB
     que solo se cargan entonces). Solo separarlas necesita Chrome o Edge en el ordenador.

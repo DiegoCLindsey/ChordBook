@@ -1126,9 +1126,20 @@ function makeStems(host) {
     stemLevels(st, ps, 400, (lv) => { if (st === cur) { act = new Map([...lv].map(([i, d]) => [i, levelsNorm(d)])); paint(); } }, () => st !== cur)
       .then((lv) => { if (st === cur) lvPut(key, st, lv); }).catch(() => {});
   };
-  // Los emojis, bañados del color de acento (como atributo: en un SVG oculto, el CSS no llega al filtro)
-  // (en tema oscuro, aclarando: si no, se pierden sobre el fondo)
-  const tint = (col = getComputedStyle(host).getPropertyValue('--accent').trim()) => {
+  // Los emojis, bañados del color de la canción (el de Spotify, más vivo para que se vea sobre el
+  // reproductor, que va de ese color; sin él, el de acento). Como atributo: en un SVG, el CSS no
+  // siempre llega al filtro. En tema oscuro, aclarando (si no, se pierden sobre el fondo).
+  const songCol = () => {
+    const t = getComputedStyle(document.documentElement).getPropertyValue('--song-tint').trim().split(/[\s,]+/).map(Number);
+    if (!document.documentElement.classList.contains('song-tinted') || t.length < 3 || t.some((x) => !Number.isFinite(x))) return '';
+    let [r, g, b] = t.map((x) => x / 255);
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d) h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    const sat = d ? d / (1 - Math.abs(mx + mn - 1)) : 0;
+    return `hsl(${Math.round(((h * 60) + 360) % 360)} ${Math.round(Math.max(sat, 0.55) * 100)}% ${isDark() ? 62 : 45}%)`;
+  };
+  const tint = (col = songCol() || getComputedStyle(host).getPropertyValue('--accent').trim()) => {
     const f = host.querySelector('.sp-tint'), bl = host.querySelector('.sp-tint-b');
     if (f && col && f.getAttribute('flood-color') !== col) f.setAttribute('flood-color', col);
     bl?.setAttribute('mode', isDark() ? 'screen' : 'multiply');
@@ -1145,7 +1156,6 @@ function makeStems(host) {
     const shown = parts().filter((x) => on[x.i]).map((x) => act.get(x.i)).filter(Boolean);
     const col = getComputedStyle(host).getPropertyValue('--accent').trim() || '#888';
     g.fillStyle = col;
-    tint(col);
     const N = 400, bw = w / N;
     for (let b = 0; b < N; b++) {
       let v = 0;
@@ -1194,7 +1204,7 @@ function makeStems(host) {
     studyStemsSeek();
   });
   new ResizeObserver(() => paint()).observe(host);
-  new MutationObserver(() => paint()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] }); // tema u otro color de acento
+  new MutationObserver(() => paint()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] }); // tema u otro color (el de la canción)
   const tick = () => {
     if (!playing || study.ctrl !== p) return;
     const t = now();
