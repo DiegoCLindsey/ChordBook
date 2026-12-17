@@ -19,8 +19,9 @@ import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, parseHeat, savedOf, mixFrom, newMix, MIX_V } from './mixer.js';
 import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, sendTargets, cmdDue, liveChanged, elsewhere, BEAT, TAKE_WAIT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
-import { STEMS, PARTS, loadStems, stemsBytes, putStemsBytes, stemKeys, stemsSpan, canPlayStems } from './stems.js';
+import { STEMS, PARTS, REST, visibleParts, loadStems, stemsBytes, putStemsBytes, stemKeys, stemsSpan, canPlayStems, stemsList, modelsList, deleteStems, deleteAllStems, deleteModel, mb, FILES, ORT_GPU, CHORD_FILES, LYRICS_FILES, KARAOKE_FILES } from './stems.js';
 import { StemPlayer } from './stem-player.js';
+import { getKeep, setKeep, storeIncoming, partialKeys, forgetPartial, forgetAllPartial, canMix, trimStored } from './stems-keep.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
 
@@ -1065,7 +1066,7 @@ function makeStems(host) {
   // Una por parte: las 6 capas y la voz en principal y coros (si está separada así: entonces, esas dos en vez de la voz)
   let on = PARTS.map(() => true);
   try { const v = JSON.parse(kv.get(STEMS_ON_KEY)); if (Array.isArray(v) && v.length >= STEMS.length) on = PARTS.map((_, i) => v[i] !== false); } catch { /* todas */ }
-  const parts = () => PARTS.filter((x) => x.parent == null).flatMap((x) => (st?.subs?.vocals && x.id === 'vocals' ? PARTS.filter((q) => q.parent === x.i) : [x]));
+  const parts = () => visibleParts(st);
   const now = () => (playing ? base + (ac.currentTime - ctx0) : base);
   const report = () => { if (study.ctrl === p) studyUpdate({ isPaused: !playing, isBuffering: false, position: now() * 1000, duration: dur * 1000 }); };
   const gains = () => { const shown = new Set(parts().map((x) => x.i)); sp?.setGains(on.map((x, i) => (x && shown.has(i) ? 1 : 0))); };
@@ -1150,6 +1151,8 @@ function makeStems(host) {
 const USE_STEMS_KEY = 'chordbook.useStems';
 const useStems = () => kv.get(USE_STEMS_KEY) !== '0';
 let stemsHere = new Set(), stemsOk = false;
+/** Ajustes → Archivos: en este dispositivo no se guardan pistas (ni llegan solas). */
+const noStemsHere = () => getKeep().mode === 'none';
 const stemsFor = (a) => stemsOk && stemsHere.has(a) && useStems();
 function studyStemsBtn() {
   const b = document.getElementById('sp-stems');
@@ -1216,7 +1219,8 @@ async function pullStems(force = false) {
     for (const it of await fb.stems.list()) {
       if (it.expired) { await fb.stems.remove(it).catch(() => {}); delete seen[it.id]; continue; }
       if (!it.parts || typeof it.audio !== 'string' || seen[it.id] === it.at || it.avail) continue; // las disponibles, al pedirlas
-      await putStemsBytes(it.audio, await fb.stems.get(it));
+      if (noStemsHere()) continue; // Ajustes → Archivos: aquí, ninguna
+      await storeIncoming(it.audio, await fb.stems.get(it));
       seen[it.id] = it.at;
       got = true;
       toast(`Pistas separadas de «${it.title || 'una canción'}» en este dispositivo: en el reproductor, «Pistas».`);
@@ -1263,7 +1267,7 @@ async function syncAcctStemsNow() {
 /** Lo que tiene este navegador, en la cuenta (si ha cambiado, o para decir que sigue ahí). */
 function publishAcctStems(force = false) {
   if (!acs.on || !gs.lead) return;
-  const audios = [...stemsHere].sort().slice(0, 500), key = JSON.stringify([audios, myLabel()]);
+  const part = partialKeys(), audios = [...stemsHere].filter((x) => !part.has(x)).sort().slice(0, 500), key = JSON.stringify([audios, myLabel()]);
   if (!force && key === acs.pub) return;
   acs.pub = key;
   acs.beat = Date.now();
@@ -1282,7 +1286,7 @@ const myAsk = (a) => acs.asks.find((x) => x.audio === a && x.by === gs.dev) || n
 function acctStemsWant() {
   studyStemsBtn();
   const a = study.loaded;
-  if (!acs.on || !a || !useStems() || stemsHere.has(a) || acs.gets.has(a) || gs.gets.has(a)) return;
+  if (!acs.on || !a || !useStems() || noStemsHere() || stemsHere.has(a) || acs.gets.has(a) || gs.gets.has(a)) return;
   const it = acctItem(a);
   if (it) return acctDownload(it);
   if (myAsk(a) || !acctHolders(a).length) return;
@@ -1312,7 +1316,7 @@ async function acctDownload(it) {
   acs.gets.set(a, st);
   studyStemsBtn();
   try {
-    await putStemsBytes(a, await providers.firebase.stems.get(it, (done, total) => { st.pct = Math.round((done / total) * 100); studyStemsBtn(); }));
+    await storeIncoming(a, await providers.firebase.stems.get(it, (done, total) => { st.pct = Math.round((done / total) * 100); studyStemsBtn(); }));
     const ask = myAsk(a);
     if (ask) providers.firebase.stems.unask(a).catch(() => {});
     toast(`Pistas de «${it.title || 'la canción'}» en este dispositivo${ask?.done ? ` (de ${acctDevName({ label: ask.from, kind: ask.fromKind })})` : ''}.`);
@@ -1332,7 +1336,7 @@ function acctAsksIn() {
     if (x.by === gs.dev) {
       if (stemsHere.has(x.audio)) fb.unask(x.audio).catch(() => {}); // ya están (de otro sitio)
       else if (x.done && acctItem(x.audio)) acctDownload(acctItem(x.audio));
-    } else if (!x.done && gs.lead && stemsHere.has(x.audio) && !acs.gave.has(x.audio)) acctGive(x);
+    } else if (!x.done && gs.lead && stemsHere.has(x.audio) && !partialKeys().has(x.audio) && !acs.gave.has(x.audio)) acctGive(x);
   }
   studyStemsBtn();
 }
@@ -1414,7 +1418,7 @@ function publishStems(force = false) {
   if (!gs.lead) return;
   const fb = providers.firebase.peers;
   for (const gid of gs.groups.keys()) {
-    const audios = [...new Set(state.songs.filter((s) => s.sharedIn === gid).map(audioOf).filter((a) => a && stemsHere.has(a)))].slice(0, 400);
+    const part = partialKeys(), audios = [...new Set(state.songs.filter((s) => s.sharedIn === gid).map(audioOf).filter((a) => a && stemsHere.has(a) && !part.has(a)))].slice(0, 400);
     const key = JSON.stringify(audios), was = gs.published.get(gid);
     if (!audios.length) {
       if (was && was !== '[]') fb.unpublish(gid, gs.dev).catch(() => {});
@@ -1440,7 +1444,7 @@ function holderName(h) {
 /** A la canción del reproductor le faltan las pistas y alguien del grupo (con la app abierta) las tiene: se piden. */
 function askStems() {
   const a = study.loaded;
-  if (!a || !gs.groups.size || !stemsOk || stemsHere.has(a) || gs.gets.has(a) || Date.now() - (gs.failed.get(a) || 0) < 3 * 60e3) return;
+  if (!a || !gs.groups.size || !stemsOk || noStemsHere() || stemsHere.has(a) || gs.gets.has(a) || Date.now() - (gs.failed.get(a) || 0) < 3 * 60e3) return;
   const holders = [];
   for (const [gid, w] of gs.groups) {
     for (const p of w.peers) {
@@ -1459,7 +1463,7 @@ async function getStems(a, holders) {
       st.pct = 0;
       studyStemsBtn();
       try {
-        await putStemsBytes(a, await stemsFrom(h, a, (pct) => { st.pct = pct; studyStemsBtn(); }));
+        await storeIncoming(a, await stemsFrom(h, a, (pct) => { st.pct = pct; studyStemsBtn(); }));
         toast(`Pistas de «${title || 'la canción'}» de ${st.who}: ya están en este dispositivo.`);
         return;
       } catch (e) { plog('pistas de', st.who, e?.message || e); }
@@ -7878,6 +7882,7 @@ function showSettings() {
           ${touchOnly() ? '' : `<div class="set-row col bm-row"><span class="set-text"><span class="set-t">Importar de webs de acordes</span><span class="set-s">Arrastra este botón a la barra de marcadores del navegador. Luego, en la página de una canción (Ultimate Guitar, La Cuerda, Cifra Club…), púlsalo: se abre aquí para revisarla y guardarla. En otras webs, selecciona antes el texto.</span></span>
             <a class="btn primary bm-link" href="${esc(bookmarklet(location.href.split('#')[0]))}" data-act="bm" title="Arrástralo a la barra de marcadores">${ICON.download}<span>A ChordBook</span></a></div>`}
           ${setRow(ICON.download, 'Exportar copia', 'Todo en un archivo .json', '', '', 'export')}
+          ${setRow(ICON.disk, 'Archivos de este dispositivo', 'Pistas y modelos de IA guardados: cuánto ocupan, cuáles guardar y borrarlos', '', '#/files')}
         </div></section>
       <section class="set-group" id="install-sec" ${installOption() ? '' : 'hidden'}><h2>App</h2><div class="set-card">${setRow(ICON.download, 'Instalar ChordBook', 'Como una app, a pantalla completa y sin conexión', '', '', 'install')}</div></section>`;
   };
@@ -7921,6 +7926,141 @@ function showSettings() {
     // Canciones nuevas: a la lista, para verlas (una copia completa ya avisa con su resumen).
     if (await importFiles(picked)) go('#/');
   };
+}
+
+/** Los modelos de IA, por lo que hacen (los archivos que comparten van en «motor»). */
+const MODEL_GROUPS = [
+  { name: 'Separar en capas', sub: 'HTDemucs, en el mezclador', urls: [FILES[2].url] },
+  { name: 'Acordes con IA', sub: 'En el mezclador', urls: CHORD_FILES.slice(2).map((f) => f.url) },
+  { name: 'Letra con IA', sub: 'Whisper, en el mezclador', urls: LYRICS_FILES.slice(2).map((f) => f.url) },
+  { name: 'Voz principal y coros', sub: 'Mel-RoFormer, en el mezclador', urls: [KARAOKE_FILES.f16[2].url, KARAOKE_FILES.f32[2].url] },
+  { name: 'Motor de IA con el procesador', sub: 'onnxruntime-web: lo usan casi todos', urls: FILES.slice(0, 2).map((f) => f.url) },
+  { name: 'Motor de IA con la tarjeta gráfica', sub: 'onnxruntime-web con WebGPU', urls: ORT_GPU.map((f) => f.url) },
+];
+const KEEP_TXT = {
+  all: 'Todas las capas (y la voz en principal y coros, si las hay): unos 3 MB por minuto de canción.',
+  mix: 'Dos pistas: la voz y, en otra, todo lo demás junto. Para cantar con la voz o con el resto sin cambiar a Spotify, ocupando un tercio.',
+  some: 'Solo las que marques (las demás no se guardan: no se pueden oír en este dispositivo).',
+  none: 'Ninguna: no se bajan pistas aquí (ni llegan solas de tus otros dispositivos o del grupo). Las canciones suenan con su enlace.',
+};
+/**
+ * Ajustes → Archivos: lo que ChordBook guarda en este navegador (pistas y modelos de IA), cuánto
+ * ocupa y borrarlo; y qué pistas se guardan aquí (todas, voz y resto, algunas o ninguna).
+ */
+function showFiles() {
+  document.title = 'Archivos · ChordBook';
+  app.innerHTML = `
+    <header class="bar">
+      <a class="icon-btn" href="#/settings" aria-label="Volver">${ICON.back}</a>
+      <div class="bar-title"><div class="t">Archivos</div><div class="s">de este dispositivo</div></div>
+      <span class="icon-btn" aria-hidden="true"></span>
+    </header>
+    <main class="library settings files" id="files"><p class="files-wait">Mirando lo guardado…</p></main>`;
+  let stems = [], models = [], est = null, mixOk = null, busy = null, persisted = null, gone = false;
+  const keep = getKeep();
+  const songOf = (key) => state.songs.find((s) => audioOf(s) === key);
+  const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : mb(b));
+  const load = async () => {
+    [stems, models, est, mixOk, persisted] = await Promise.all([
+      stemsList().catch(() => []), modelsList().catch(() => []),
+      navigator.storage?.estimate?.().catch(() => null) ?? null, canMix(),
+      navigator.storage?.persisted?.().catch(() => null) ?? null,
+    ]);
+    stems.sort((x, y) => y.bytes - x.bytes);
+    if (!gone) draw();
+  };
+  const partsTxt = (head) => visibleParts(head).map((p) => `<span class="emo" title="${esc(p.name)}">${p.emoji}</span>`).join('');
+  const draw = () => {
+    const sBytes = stems.reduce((a, x) => a + x.bytes, 0);
+    const known = new Set(MODEL_GROUPS.flatMap((g) => g.urls));
+    const groups = [...MODEL_GROUPS.map((g) => ({ ...g, files: models.filter((m) => g.urls.includes(m.url)) })),
+      { name: 'Otros archivos de IA', sub: 'De versiones anteriores', files: models.filter((m) => !known.has(m.url)) }].filter((g) => g.files.length);
+    const mBytes = models.reduce((a, x) => a + x.bytes, 0);
+    const pend = keep.mode === 'none' ? stems.length : keep.mode === 'all' ? 0 : stems.length;
+    $('#files').innerHTML = `
+      <section class="set-group"><h2>Espacio</h2><div class="set-card">
+        <div class="set-row"><span class="set-ico">${ICON.disk}</span><span class="set-text"><span class="set-t">${est?.usage != null ? `ChordBook ocupa ${size(est.usage)}` : `Pistas y modelos: ${size(sBytes + mBytes)}`}</span>
+          <span class="set-s">${est?.quota ? `El navegador le deja hasta ${size(est.quota)}. ` : ''}Pistas: ${size(sBytes)} · modelos de IA: ${size(mBytes)}</span></span></div>
+        ${persisted === false && navigator.storage?.persist ? `<div class="set-row col"><span class="set-s">Si el dispositivo se queda sin sitio, el navegador podría borrar lo guardado (pistas y modelos; las canciones van aparte).</span><button class="btn" data-act="persist">Que el navegador no lo borre</button></div>` : ''}
+      </div></section>
+      <section class="set-group"><h2>Qué pistas se guardan aquí</h2><div class="set-card">
+        <div class="set-row col">${segmented('keepmode', keep.mode, [['all', 'Todas'], ['mix', 'Voz y resto'], ['some', 'Elegir'], ['none', 'Ninguna']], 'Qué pistas se guardan')}
+          <span class="set-s">${KEEP_TXT[keep.mode]}${keep.mode === 'mix' && mixOk === false ? ' <b>Este navegador no puede juntar el resto: se guardan la voz y las demás capas por separado.</b>' : ''}</span>
+          ${keep.mode === 'some' ? `<div class="keep-parts" role="group" aria-label="Pistas que se guardan">${PARTS.map((p) => `<button type="button" class="chip-btn" data-act="keeppart" data-v="${p.id}" aria-pressed="${keep.parts.includes(p.id)}"><span class="emo">${p.emoji}</span>${esc(p.name)}</button>`).join('')}</div>` : ''}
+          <span class="set-s">Vale para las que lleguen a partir de ahora (de tus otros dispositivos o del grupo). Las que lleguen recortadas no se ofrecen a los demás.</span>
+          ${pend && !busy ? `<button class="btn${keep.mode === 'none' ? ' danger' : ' primary'}" data-act="keepapply">${keep.mode === 'none' ? `Borrar las ${pend === 1 ? 'guardadas (1 canción)' : `${pend} canciones guardadas`}` : `Aplicarlo también a las ya guardadas (${pend === 1 ? '1 canción' : `${pend} canciones`})`}</button>` : ''}
+          ${busy ? `<span class="set-s files-busy" role="status">${esc(busy)}</span>` : ''}
+        </div>
+      </div></section>
+      <section class="set-group"><h2>Pistas guardadas${stems.length ? ` · ${stems.length === 1 ? '1 canción' : `${stems.length} canciones`}, ${size(sBytes)}` : ''}</h2><div class="set-card">
+        ${stems.length ? stems.map((x) => { const s = songOf(x.key); return `<div class="set-row files-row"><span class="set-text"><span class="set-t">${esc(s?.title || x.head?.title || 'Canción que ya no está')}</span><span class="set-s">${s?.artist ? `${esc(s.artist)} · ` : ''}${mb(x.bytes)} <span class="files-parts">${partsTxt(x.head)}</span>${partialKeys().has(x.key) ? ' · recortadas' : ''}</span></span>
+          <button class="icon-btn" data-act="delstem" data-k="${esc(x.key)}" aria-label="Borrar las pistas de ${esc(s?.title || 'esta canción')}" title="Borrar">${ICON.trash}</button></div>`; }).join('')
+          + `<div class="set-row"><button class="btn danger" data-act="delstems">Borrar todas las pistas</button></div>`
+          : '<div class="set-row"><span class="set-s">No hay pistas guardadas en este dispositivo.</span></div>'}
+      </div></section>
+      <section class="set-group"><h2>Modelos de IA${models.length ? ` · ${size(mBytes)}` : ''}</h2><div class="set-card">
+        ${groups.length ? groups.map((g, gi) => `<div class="set-row files-row"><span class="set-text"><span class="set-t">${esc(g.name)}</span><span class="set-s">${esc(g.sub)} · ${size(g.files.reduce((a, f) => a + f.bytes, 0))}</span></span>
+          <button class="icon-btn" data-act="delmodel" data-g="${gi}" aria-label="Borrar ${esc(g.name.toLowerCase())}" title="Borrar">${ICON.trash}</button></div>`).join('')
+          + '<div class="set-row"><span class="set-s">Los usa el mezclador (en el ordenador). Si los borras, se vuelven a bajar al usarlos.</span></div>'
+          : '<div class="set-row"><span class="set-s">No hay modelos de IA guardados en este dispositivo.</span></div>'}
+      </div></section>`;
+    $('#files').dataset.groups = JSON.stringify(groups.map((g) => g.files.map((f) => f.url)));
+  };
+  const sure = (title, message, label = 'Borrar') => choiceDialog({ title, message, choices: [{ label: 'Cancelar', value: false }, { label, value: true, kind: 'danger' }] });
+  const applyAll = async () => {
+    if (keep.mode === 'none') {
+      if (!(await sure('¿Borrar todas las pistas de este dispositivo?', '<p>Las canciones seguirán sonando con su enlace.</p>'))) return;
+      await deleteAllStems(); forgetAllPartial();
+    } else {
+      let saved = 0, i = 0;
+      for (const x of stems) {
+        i++;
+        busy = `Aplicando… ${i} de ${stems.length}`; draw();
+        try {
+          const r = await trimStored(x.key, keep, (f) => { busy = `Aplicando… ${i} de ${stems.length} (juntando el resto: ${Math.round(f * 100)} %)`; if (!gone) draw(); });
+          if (r === -1) { await deleteStems(x.key); forgetPartial(x.key); } else saved += r;
+        } catch (e) { plog('archivos', e?.message || e); }
+        if (gone) break;
+      }
+      toast(saved > 0 ? `Hecho: ${mb(saved)} menos.` : 'Hecho: ya estaban así.');
+    }
+    busy = null;
+    refreshStems();
+    await load();
+  };
+  app.onclick = async (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || (busy && b.dataset.act !== 'persist')) return;
+    const act = b.dataset.act, v = b.dataset.v;
+    if (act === 'keepmode') {
+      keep.mode = v;
+      if (v === 'some' && !keep.parts.length) keep.parts = ['vocals'];
+      setKeep(keep); draw();
+    } else if (act === 'keeppart') {
+      keep.parts = keep.parts.includes(v) ? keep.parts.filter((x) => x !== v) : [...keep.parts, v];
+      setKeep(keep); draw();
+    } else if (act === 'keepapply') applyAll();
+    else if (act === 'persist') { persisted = await navigator.storage.persist().catch(() => false); if (!persisted) toast('El navegador no lo ha permitido (suele hacerlo si instalas ChordBook como app).'); draw(); }
+    else if (act === 'delstem') {
+      const s = songOf(b.dataset.k);
+      if (!(await sure(`¿Borrar las pistas de «${s?.title || 'esta canción'}»?`, '<p>Solo en este dispositivo.</p>'))) return;
+      await deleteStems(b.dataset.k); forgetPartial(b.dataset.k);
+      refreshStems(); load();
+    } else if (act === 'delstems') {
+      if (!(await sure('¿Borrar todas las pistas de este dispositivo?', '<p>Las canciones seguirán sonando con su enlace.</p>'))) return;
+      await deleteAllStems(); forgetAllPartial();
+      refreshStems(); load();
+    } else if (act === 'delmodel') {
+      const urls = JSON.parse($('#files').dataset.groups || '[]')[Number(b.dataset.g)] || [];
+      if (!(await sure('¿Borrar este modelo de IA?', '<p>Se vuelve a bajar si lo usas en el mezclador.</p>'))) return;
+      await deleteModel(urls.map((url) => ({ url })));
+      load();
+    }
+  };
+  app.onchange = null;
+  refreshView = () => { if (!busy) load(); };
+  viewCleanup = () => { gone = true; };
+  load();
 }
 
 function showSync() {
@@ -8324,6 +8464,7 @@ function renderRoute() {
   else if (view === 'admin') showAdmin();
   else if (view === 'group' && id) showGroup(id, sub);
   else if (view === 'settings') showSettings();
+  else if (view === 'files') showFiles();
   else showHome(view === 'gigs' ? 'agenda' : ['books', 'groups'].includes(view) ? view : 'songs');
   window.scrollTo(0, 0);
 }

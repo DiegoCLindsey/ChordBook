@@ -359,14 +359,35 @@ export class Tape {
 // ---------- Lo guardado ----------
 // 'CBST', largo de la cabecera (u32), la cabecera en JSON y los paquetes de Opus seguidos.
 // Cabecera: { v, sr, desc (bytes de la configuración de Opus), segs: [{ t0, n, pk: [[tamaños] × 6] }],
-//   subs?: { vocals: { segs: [{ t0, n, pk: [[tamaños] × 2] }] } } }
+//   subs?: { vocals: { segs: [{ t0, n, pk: [[tamaños] × 2] }] } },
+//   has?: [índices de PARTS guardados], rest?: { desc?, segs: [{ t0, n, pk: [[tamaños]] }] } }
 // Las sub-pistas (la voz, en principal y coros: ver SUBS) van detrás de todo lo demás: lo de antes, que
-// no las conoce, lee las 6 pistas igual.
+// no las conoce, lee las 6 pistas igual. has: en este dispositivo solo se guardan esas partes (Ajustes →
+// Archivos; las demás, sin paquetes); rest: «el resto», todo menos la voz en una pista (detrás de todo).
 
 /** Las sub-pistas de una capa: la voz, en voz principal y coros (karaoke.js). */
 export const SUBS = { vocals: [{ id: 'lead', name: 'Voz principal', emoji: '🎤' }, { id: 'back', name: 'Coros', emoji: '🎶' }] };
 /** Todas las partes que suenan (las 6 capas y, detrás, las sub-pistas), en el orden de los volúmenes. */
 export const PARTS = [...STEMS.map((s, i) => ({ ...s, i })), ...SUBS.vocals.map((s, j) => ({ ...s, id: `vocals.${s.id}`, parent: 3, i: STEMS.length + j }))];
+/** «El resto»: todo menos la voz, en una pista (para guardar solo dos: ver stems-keep.js). */
+export const REST = { id: 'rest', name: 'Resto', emoji: '🎚️', i: PARTS.length, mix: true };
+PARTS.push(REST);
+
+/**
+ * Las partes que se ven y suenan de unas pistas: las capas que hay (con la voz separada en principal
+ * y coros, esas en vez de la voz) y, si lo hay, el resto.
+ */
+export function visibleParts(st) {
+  const has = st?.has ? new Set(st.has) : null, ok = (i) => !has || has.has(i);
+  const out = [];
+  for (const x of PARTS) {
+    if (x.parent != null || x.mix) continue;
+    if (x.id === 'vocals' && st?.subs?.vocals) out.push(...PARTS.filter((p) => p.parent === x.i && ok(p.i)));
+    else if (ok(x.i)) out.push(x);
+  }
+  if (st?.rest) out.push(REST);
+  return out;
+}
 
 const pkSizes = (segs) => segs.map((s) => ({ t0: s.t0, n: s.n, pk: s.stems.map((ps) => ps.map((p) => p.length)) }));
 const allPk = (segs) => segs.flatMap((s) => s.stems.flat());
@@ -376,8 +397,11 @@ export function packStems(st) {
   const head = { v: 1, sr: st.sr, desc: [...(st.desc || [])], segs: pkSizes(st.segs) };
   const sub = st.subs?.vocals?.segs?.length ? st.subs.vocals.segs : null;
   if (sub) head.subs = { vocals: { segs: pkSizes(sub) } };
+  if (st.has) head.has = [...st.has];
+  const rest = st.rest?.segs?.length ? st.rest : null;
+  if (rest) head.rest = { segs: pkSizes(rest.segs), ...(rest.desc ? { desc: [...rest.desc] } : {}) };
   const hb = new TextEncoder().encode(JSON.stringify(head));
-  const pks = [...allPk(st.segs), ...(sub ? allPk(sub) : [])];
+  const pks = [...allPk(st.segs), ...(sub ? allPk(sub) : []), ...(rest ? allPk(rest.segs) : [])];
   const out = new Uint8Array(8 + hb.length + pks.reduce((a, p) => a + p.length, 0)), dv = new DataView(out.buffer);
   out.set([67, 66, 83, 84]);
   dv.setUint32(4, hb.length, true);
@@ -399,6 +423,8 @@ export function unpackStems(bytes) {
   const segs = read(head.segs);
   const st = { sr: head.sr, desc: new Uint8Array(head.desc), segs, bytes: b.length };
   if (Array.isArray(head.subs?.vocals?.segs)) st.subs = { vocals: { segs: read(head.subs.vocals.segs) } };
+  if (Array.isArray(head.has)) st.has = head.has.filter(Number.isInteger);
+  if (Array.isArray(head.rest?.segs)) st.rest = { segs: read(head.rest.segs), ...(Array.isArray(head.rest.desc) ? { desc: new Uint8Array(head.rest.desc) } : {}) };
   return st;
 }
 
@@ -489,6 +515,8 @@ export async function loadStems(key) {
 }
 export async function saveStems(key, st) {
   const b = packStems(st);
+  // Enteras (las del mezclador): ya no son de las recortadas en este dispositivo (ver stems-keep.js)
+  if (!st.has) try { const k = 'chordbook.stems.partial', s = JSON.parse(localStorage.getItem(k) || '[]'); if (s.includes(key)) localStorage.setItem(k, JSON.stringify(s.filter((x) => x !== key))); } catch { /* no */ }
   await (await caches.open(STEMS_CACHE)).put(stemsReq(key), new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } }));
   return b.length;
 }
@@ -534,8 +562,34 @@ export async function stemsUsage() {
   if (!cachesOk()) return { bytes: 0, songs: 0 };
   const c = await caches.open(STEMS_CACHE), ks = await c.keys();
   let bytes = 0;
-  for (const k of ks) bytes += (await (await c.match(k))?.arrayBuffer())?.byteLength || 0;
+  for (const k of ks) bytes += (await (await c.match(k))?.blob())?.size || 0;
   return { bytes, songs: ks.length };
+}
+/** Lo guardado de cada canción: [{ key, bytes, head }] (head: la cabecera, sin leer los paquetes). */
+export async function stemsList() {
+  if (!cachesOk() || !(await caches.has(STEMS_CACHE))) return [];
+  const c = await caches.open(STEMS_CACHE), out = [];
+  for (const r of await c.keys()) {
+    const res = await c.match(r), blob = res && (await res.blob());
+    if (!blob) continue;
+    let head = null;
+    try {
+      const b = new Uint8Array(await blob.slice(0, 8).arrayBuffer()), hl = new DataView(b.buffer).getUint32(4, true);
+      head = JSON.parse(new TextDecoder().decode(await blob.slice(8, 8 + hl).arrayBuffer()));
+    } catch { /* ilegible */ }
+    out.push({ key: decodeURIComponent(new URL(r.url).pathname.split('/stems/').pop() || ''), bytes: blob.size, head });
+  }
+  return out;
+}
+/** Los archivos de los modelos guardados: [{ url, bytes }]. */
+export async function modelsList() {
+  if (!cachesOk() || !(await caches.has(MODELS_CACHE))) return [];
+  const c = await caches.open(MODELS_CACHE), out = [];
+  for (const r of await c.keys()) {
+    const res = await c.match(r), n = Number(res?.headers.get('content-length')) || (await res?.blob())?.size || 0;
+    out.push({ url: r.url, bytes: n });
+  }
+  return out;
 }
 
 export const mb = (b) => `${(b / 1e6).toFixed(b < 1e7 ? 1 : 0).replace('.', ',')} MB`;

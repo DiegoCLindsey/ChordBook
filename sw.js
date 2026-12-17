@@ -5,7 +5,7 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = 'da4c59fc7675';
+const VERSION = '4859c0b30d2a';
 const FILES = [
   './',
   'index.html',
@@ -49,6 +49,7 @@ const FILES = [
   'js/eta.js',
   'js/karaoke.js',
   'js/karaoke-worker.js',
+  'js/stems-keep.js',
   'js/icons.js',
   'js/stems.js',
   'js/stems-worker.js',

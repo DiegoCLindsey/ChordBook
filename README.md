@@ -33,6 +33,20 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
 - **Ajustes** (`#/settings`) reúne lo que antes estaba repartido en menús: cuenta y nube,
   administración, tema (automático / día / noche), notación, sostenidos y bemoles, tamaño de
   letra, interfaz grande, unirse a una sesión, afinador, importar, exportar e instalar la app.
+- **Archivos de este dispositivo** (Ajustes → Datos, `#/files`; también en el móvil): lo que
+  ChordBook guarda en el navegador y cuánto ocupa (con «Que el navegador no lo borre», que pide
+  almacenamiento persistente), las **pistas** de cada canción (qué partes tiene, cuánto ocupan,
+  borrar una o todas) y los **modelos de IA** por lo que hacen (separar, acordes, letra, coros y
+  los motores; borrarlos, y se vuelven a bajar al usarlos). Y **qué pistas se guardan aquí**:
+  *Todas*; *Voz y resto* (dos pistas: la voz y todo lo demás junto, decodificado, sumado y vuelto
+  a codificar en Opus con WebCodecs; para cantar con la voz o con el resto sin cambiar a Spotify,
+  ocupando un tercio; si el navegador no puede codificar, se quedan la voz y las demás capas por
+  separado); *Elegir* (solo las marcadas, incluidas voz principal, coros y el resto) o *Ninguna*
+  (no se bajan, ni llegan solas). Vale para las que lleguen de otros dispositivos o del grupo y,
+  con «Aplicarlo también a las ya guardadas», para las de antes. Las pistas recortadas llevan en
+  la cabecera qué partes tienen (`has`; las demás, sin paquetes) y «el resto» va detrás de todo
+  (`rest`, con su configuración de Opus); en este dispositivo se apuntan como recortadas y no se
+  ofrecen a los demás (ni a la cuenta ni al grupo), para que nadie reciba pistas a medias.
 - **Agenda**: abre en el **mes** (el calendario). «Lista» muestra los bolos y los ensayos de los
   grupos juntos, por fecha (próximos, sin fecha y «Ver anteriores»), y «Nuevo bolo o ensayo» crea un bolo o
   propone un ensayo; «Mes» vuelve al calendario.
