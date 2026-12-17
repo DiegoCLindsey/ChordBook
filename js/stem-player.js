@@ -1,0 +1,147 @@
+/**
+ * Las pistas separadas, sonando a la vez que la canción. Se decodifican a ratos (bloques de 4 s,
+ * lo que toca y lo siguiente) para no tener la canción entera en memoria; cada pista va por su
+ * volumen y todas juntas, al motor del mezclador (las zonas, la afinación y los acordes siguen
+ * valiendo). Donde no hay nada separado, suena lo capturado (live): se cruzan con un fundido.
+ */
+import { STEMS, PACKET, OUT_SR } from './stems.js';
+
+const BLOCK = 4; // segundos
+const PREROLL = 4; // paquetes de Opus antes de lo que hace falta (para que el decodificador entre)
+const KEEP = 5; // bloques decodificados que se guardan
+
+export class StemPlayer {
+  constructor(ac, dest, live) {
+    this.ac = ac;
+    this.live = live; // GainNode de lo capturado
+    this.bus = ac.createGain();
+    this.bus.connect(dest);
+    this.gains = STEMS.map(() => { const g = ac.createGain(); g.connect(this.bus); return g; });
+    this.st = null;
+    this.blocks = new Map(); // k → Promise<AudioBuffer[]>
+    this.playing = new Map(); // k → [AudioBufferSourceNode]
+    this.anchor = null; // { ctx, song }: la canción va por song en el instante ctx del audio
+    this.gen = 0;
+  }
+
+  /** Las pistas de la canción ({ sr, desc, segs }) o null. */
+  load(st) {
+    this.stop();
+    this.st = st && st.segs.length ? st : null;
+    this.blocks.clear();
+  }
+
+  setGains(vols) { vols.forEach((v, s) => this.gains[s].gain.setTargetAtTime(v, this.ac.currentTime, 0.02)); }
+
+  covered(t) { return !!this.st?.segs.some((s) => t >= s.t0 && t < s.t0 + s.n / OUT_SR); }
+
+  /** Por dónde va la canción ahora (null: parada o sin pistas: suena lo capturado). */
+  sync(t) {
+    const ac = this.ac;
+    if (t === null || !this.st) { if (this.anchor) this.stop(); return; }
+    const now = ac.currentTime;
+    if (this.anchor && Math.abs(this.anchor.song + (now - this.anchor.ctx) - t) > 0.12) this.stop();
+    if (!this.anchor) {
+      this.anchor = { ctx: now + 0.06, song: t + 0.06 };
+      const g = this.live.gain;
+      g.cancelScheduledValues(0);
+      g.setTargetAtTime(this.covered(this.anchor.song) ? 0 : 1, now, 0.015);
+    }
+    const songNow = this.anchor.song + (now - this.anchor.ctx);
+    const k0 = Math.floor(Math.max(0, songNow) / BLOCK);
+    for (let k = k0; k <= k0 + 1; k++) this.schedule(k);
+    // Fuera lo que ya pasó
+    for (const k of this.blocks.keys()) if (k < k0 - 1 || k > k0 + KEEP) this.blocks.delete(k);
+  }
+
+  schedule(k) {
+    if (this.playing.has(k) || !this.hasAudio(k)) return;
+    this.playing.set(k, []);
+    const gen = this.gen;
+    this.decode(k).then((bufs) => {
+      if (gen !== this.gen || !this.anchor) return;
+      const ac = this.ac, a = this.anchor;
+      let when = a.ctx + (k * BLOCK - a.song), off = 0;
+      const min = ac.currentTime + 0.02;
+      if (when < min) { off = min - when; when = min; }
+      if (off >= BLOCK) return;
+      this.playing.set(k, bufs.map((b, s) => {
+        const src = ac.createBufferSource();
+        src.buffer = b;
+        src.connect(this.gains[s]);
+        src.start(when, off);
+        return src;
+      }));
+      // Lo capturado se calla donde hay pistas (bordes de los tramos dentro del bloque)
+      const g = this.live.gain, at = (t) => Math.max(ac.currentTime, a.ctx + (t - a.song));
+      for (const s of this.st.segs) {
+        const s0 = s.t0, s1 = s.t0 + s.n / OUT_SR;
+        if (s0 > k * BLOCK + off && s0 < (k + 1) * BLOCK) g.setTargetAtTime(0, at(s0), 0.015);
+        if (s1 > k * BLOCK + off && s1 < (k + 1) * BLOCK) g.setTargetAtTime(1, at(s1), 0.015);
+      }
+    }).catch(() => this.playing.delete(k));
+  }
+
+  hasAudio(k) { return !!this.st?.segs.some((s) => s.t0 < (k + 1) * BLOCK && s.t0 + s.n / OUT_SR > k * BLOCK); }
+
+  stop() {
+    this.gen++;
+    for (const srcs of this.playing.values()) for (const s of srcs) { try { s.stop(); } catch { /* ya parada */ } s.disconnect(); }
+    this.playing.clear();
+    this.anchor = null;
+    const g = this.live.gain;
+    g.cancelScheduledValues(0);
+    g.setTargetAtTime(1, this.ac.currentTime, 0.015);
+  }
+
+  decode(k) {
+    if (!this.blocks.has(k)) this.blocks.set(k, decodeBlock(this.st, k).catch((e) => { this.blocks.delete(k); throw e; }));
+    return this.blocks.get(k);
+  }
+}
+
+/** Las 6 pistas del bloque k (4 s desde k·4 s), con ceros donde no hay nada separado. */
+export async function decodeBlock(st, k) {
+  const sr = OUT_SR, n = BLOCK * sr, A = k * n;
+  const bufs = STEMS.map(() => new AudioBuffer({ numberOfChannels: 2, length: n, sampleRate: sr }));
+  const jobs = [];
+  for (const seg of st.segs) {
+    const s0 = Math.round(seg.t0 * sr), la = Math.max(0, A - s0), lb = Math.min(seg.n, A + n - s0);
+    if (lb <= la) continue;
+    const p0 = Math.max(0, Math.floor(la / PACKET) - PREROLL), p1 = Math.min(seg.stems[0].length, Math.ceil(lb / PACKET) + 1);
+    seg.stems.forEach((pk, s) => jobs.push(decodeRange(st.desc, pk, p0, p1, (pos, L, R) => {
+      // pos: muestra del tramo; lo que cae en [la, lb), a su sitio del bloque
+      const from = Math.max(pos, la), to = Math.min(pos + L.length, lb);
+      if (to <= from) return;
+      const at = s0 + from - A;
+      bufs[s].copyToChannel(L.subarray(from - pos, to - pos), 0, at);
+      bufs[s].copyToChannel(R.subarray(from - pos, to - pos), 1, at);
+    })));
+  }
+  await Promise.all(jobs);
+  return bufs;
+}
+
+/** Decodifica los paquetes [p0, p1) y da cada trozo con la muestra del tramo en que empieza. */
+async function decodeRange(desc, pk, p0, p1, put) {
+  let first = true, err = null;
+  const dec = new AudioDecoder({
+    output: (a) => {
+      const n = a.numberOfFrames, L = new Float32Array(n), R = new Float32Array(n);
+      a.copyTo(L, { planeIndex: 0, format: 'f32-planar' });
+      a.copyTo(R, { planeIndex: a.numberOfChannels > 1 ? 1 : 0, format: 'f32-planar' });
+      // El primero sale recortado por delante (lo que Opus mete al principio): va pegado a su final
+      let pos = Math.round((a.timestamp / 1e6) * OUT_SR);
+      if (first && n < PACKET) pos += PACKET - n;
+      first = false;
+      a.close();
+      put(pos, L, R);
+    },
+    error: (e) => { err = e; },
+  });
+  dec.configure({ codec: 'opus', sampleRate: OUT_SR, numberOfChannels: 2, description: desc });
+  for (let p = p0; p < p1; p++) dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round(((p * PACKET) / OUT_SR) * 1e6), data: pk[p] }));
+  await dec.flush();
+  dec.close();
+  if (err) throw err;
+}

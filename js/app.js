@@ -521,10 +521,11 @@ function mixerSong(song) {
   const base = mixOf(song);
   const mix = heat ? { ...(base || { fc: newMix().fc, pc: newMix().pc, zones: [] }), heat } : base;
   const latin = state.settings.notation === 'latin'; // para los nombres de las notas de la cuadrícula
-  const key = JSON.stringify([song?.id, song?.title, song?.artist, mix, latin]);
+  const audio = audioOf(song); // las pistas separadas con IA van por enlace de audio
+  const key = JSON.stringify([song?.id, song?.title, song?.artist, mix, latin, audio]);
   if (key === mixer.song) return;
   mixer.song = key;
-  mixer.chan.postMessage({ type: 'song', v: MIX_V, id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix, latin });
+  mixer.chan.postMessage({ type: 'song', v: MIX_V, id: song?.id || null, title: song?.title || '', artist: song?.artist || '', mix, latin, audio });
 }
 
 /**

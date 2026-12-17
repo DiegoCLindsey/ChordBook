@@ -5,7 +5,7 @@
 // cambia la versión y el navegador instala la nueva en segundo plano. Se actualiza con
 // `npm run sw` y una prueba falla si se olvida.
 
-const VERSION = '0ca256355c4d';
+const VERSION = '45a0640655b5';
 const FILES = [
   './',
   'index.html',
@@ -38,6 +38,9 @@ const FILES = [
   'js/session.js',
   'js/vendor/qrcode.js',
   'js/icons.js',
+  'js/stems.js',
+  'js/stems-worker.js',
+  'js/stem-player.js',
   'js/kv.js',
   'js/lens.js',
   'js/music.js',
@@ -78,6 +81,17 @@ self.addEventListener('message', (e) => {
   else if (e.data === 'version') e.source?.postMessage({ version: VERSION });
 });
 
+// La ventana del mezclador, aislada (Document-Isolation-Policy, Chrome y Edge): así el modelo de
+// las pistas con IA puede usar varios núcleos (SharedArrayBuffer). GitHub Pages no deja poner
+// cabeceras: las pone el service worker. Esta política, a diferencia de COOP y COEP, no corta la
+// relación con la ventana de la app ni pide nada a lo que se carga de fuera.
+function isolated(r) {
+  if (!r || r.type === 'opaqueredirect' || r.status !== 200) return r;
+  const h = new Headers(r.headers);
+  h.set('Document-Isolation-Policy', 'isolate-and-credentialless');
+  return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -88,7 +102,8 @@ self.addEventListener('fetch', (e) => {
     // Cualquier página de la app (también la vuelta de Dropbox con ?code=…) es index.html,
     // salvo las que tienen su propio archivo (la ventana del mezclador).
     const own = url.pathname.endsWith('.html') && url.pathname !== new URL(shell).pathname + 'index.html';
-    e.respondWith((own ? caches.match(req, { ignoreSearch: true }) : caches.match(shell)).then((r) => r || fetch(req)));
+    const page = (own ? caches.match(req, { ignoreSearch: true }) : caches.match(shell)).then((r) => r || fetch(req));
+    e.respondWith(url.pathname.endsWith('/mixer.html') ? page.then(isolated) : page);
     return;
   }
   e.respondWith(caches.match(req, { ignoreSearch: true }).then((r) => r || fetch(req)));
