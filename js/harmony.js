@@ -341,10 +341,11 @@ const IV = (suffix) => {
   return iv;
 };
 /**
- * Toca unos acordes sintetizados en un AudioContext (en el tono off), desde el primero.
+ * Toca unos acordes sintetizados en un AudioContext (en el tono off), desde el primero o desde el
+ * segundo `from` de la canción (el que suena entonces, por lo que le queda).
  * Devuelve { stop, dur }; onAt(i) avisa del que empieza a sonar (y -1 al acabar).
  */
-export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16 } = {}) {
+export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from = null } = {}) {
   const out = ctx.createGain(), hz = (m) => 440 * 2 ** ((m - 69) / 12), timers = [];
   out.gain.value = gain; out.connect(ctx.destination);
   const note = (m, at, d, type, g) => {
@@ -356,14 +357,15 @@ export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16 } = {})
     e.gain.linearRampToValueAtTime(0, at + d);
     o.connect(e).connect(out); o.start(at); o.stop(at + d + 0.05);
   };
-  const t0 = ev[0]?.[0] || 0, start = ctx.currentTime + 0.1;
+  const t0 = Number.isFinite(from) ? from : ev[0]?.[0] || 0, start = ctx.currentTime + 0.1;
   let end = 0;
   ev.forEach((e, i) => {
-    const at = start + e[0] - t0, d = e[1], root = mod12(e[2] + off);
+    if (e[0] + e[1] <= t0 + 0.05) return; // ya pasó
+    const at = start + Math.max(0, e[0] - t0), d = e[1] - Math.max(0, t0 - e[0]), root = mod12(e[2] + off);
     for (const x of IV(e[3])) note(57 + mod12(root + x - 9), at, d, 'triangle', 0.25);
     note(36 + root, at, d, 'sine', 0.5);
     if (onAt) timers.push(setTimeout(() => onAt(i), (at - ctx.currentTime) * 1000));
-    end = Math.max(end, e[0] - t0 + d);
+    end = Math.max(end, at - start + d);
   });
   if (onAt) timers.push(setTimeout(() => onAt(-1), (start - ctx.currentTime + end) * 1000 + 50));
   return { dur: end, stop: () => { timers.forEach(clearTimeout); out.disconnect(); } };

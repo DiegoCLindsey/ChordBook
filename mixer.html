@@ -57,6 +57,7 @@
         </div>
         <button type="button" id="mx-auto" disabled>Proponer zonas</button>
         <button type="button" id="mx-ch-btn" aria-pressed="false" title="Los acordes de lo que suena (de lo elegido), mientras suena">Acordes</button>
+        <button type="button" id="mx-ly-btn" aria-pressed="false" title="La letra de la canción con IA (Whisper, en este navegador), con el tiempo de cada frase, y montar la canción con los acordes">Letra</button>
         <button type="button" id="mx-st-btn" aria-pressed="false" title="Separar la canción en batería, bajo, voz, guitarra, piano y otros con un modelo de IA (en este navegador)">Pistas IA</button>
         <button type="button" id="mx-reheat" title="Borrar el mapa de calor y rehacerlo escuchando" disabled>Rehacer mapa</button>
         <button type="button" id="mx-merge" title="Elige dos zonas o más para juntarlas en una" disabled>Juntar</button>
@@ -83,8 +84,39 @@
       <p class="mx-ch-err" id="mx-ch-err" role="status"></p>
       <div class="mx-ch-f">
         <button type="button" id="mx-ch-edited" hidden title="Olvidar lo corregido y volver a lo que se oye">Volver a lo sacado</button>
-        <button type="button" id="mx-ch-play" disabled>▶ Tocar</button>
+        <button type="button" id="mx-ch-play" disabled title="Tocarlos sintetizados desde donde va el reproductor (si suena, a la vez que la canción); si está al principio o al final, desde el primero">▶ Tocar</button>
         <button type="button" id="mx-ch-copy" disabled>Copiar</button>
+      </div>
+    </section>
+    <section class="mx-ch mx-ly" id="mx-ly" aria-label="Letra con IA" hidden>
+      <div class="mx-ch-h">
+        <b id="mx-ly-of">Letra con IA</b>
+        <label for="mx-ly-lang">Idioma</label>
+        <select id="mx-ly-lang">
+          <option value="">Detectarlo</option><option value="es">Español</option><option value="en">Inglés</option><option value="ca">Catalán</option><option value="gl">Gallego</option><option value="eu">Euskera</option><option value="pt">Portugués</option><option value="fr">Francés</option><option value="it">Italiano</option><option value="de">Alemán</option>
+        </select>
+        <button type="button" id="mx-ly-run">Sacar la letra</button>
+        <button type="button" id="mx-ly-stop" hidden>Parar</button>
+        <span id="mx-ly-msg"></span>
+        <progress id="mx-ly-prog" max="1" hidden></progress>
+      </div>
+      <p class="mx-ch-note" id="mx-ly-dl" hidden>La primera vez se descarga el modelo de voz a texto (Whisper large-v3-turbo, de OpenAI, unos 760 MB) y se queda en este navegador. Saca la letra de la pista de voz si la canción está separada (si no, de lo grabado, peor) y tarda más o menos lo que dura la canción, o algo más.</p>
+      <div class="mx-ch-now" id="mx-ly-now" hidden><span id="mx-ly-cur"></span></div>
+      <textarea id="mx-ly-text" class="mx-ch-text" rows="8" spellcheck="true" aria-label="La letra, para corregir: minuto y frase, una por línea"></textarea>
+      <p class="mx-ch-err" id="mx-ly-err" role="status"></p>
+      <div class="mx-ch-f">
+        <button type="button" id="mx-ly-edited" hidden title="Olvidar lo corregido y volver a lo que sacó el modelo">Volver a lo sacado</button>
+        <button type="button" id="mx-ly-copy" disabled>Copiar</button>
+        <button type="button" id="mx-ly-build" disabled title="Junta la letra con los acordes (los de IA si los hay; si no, los de al oído) en una canción de ChordBook">Montar la canción</button>
+        <button type="button" id="mx-ly-del" hidden title="Borrar de este navegador el modelo de voz a texto (lo sacado se queda)">Borrar el modelo</button>
+      </div>
+      <div class="mx-ly-song" id="mx-ly-song" hidden>
+        <p class="mx-ch-note" id="mx-ly-songnote"></p>
+        <textarea id="mx-ly-cp" class="mx-ch-text" rows="10" spellcheck="false" aria-label="La canción montada, en ChordPro"></textarea>
+        <div class="mx-ch-f">
+          <button type="button" id="mx-ly-send" title="Abre la canción en el editor de ChordBook con esta letra y estos acordes, para repasarla y guardarla">Llevar al editor de ChordBook</button>
+          <button type="button" id="mx-ly-cpcopy">Copiar</button>
+        </div>
       </div>
     </section>
     <section class="mx-ch mx-st" id="mx-st" aria-label="Pistas separadas con IA" hidden>

@@ -300,7 +300,9 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     nuevas. **Acordes**: abre un panel que saca los **acordes** de lo que suena (lo elegido, o
     toda la canción sin nada elegido), como texto corregible, una línea por acorde («0:01.5  Am  2»:
     minuto, acorde, duración), en el tono en que se ve la canción. Lo corregido a mano ya no sigue
-    a lo que se oye («Volver a lo sacado» lo deshace); **▶ Tocar** lo toca sintetizado. **Mínimo
+    a lo que se oye («Volver a lo sacado» lo deshace); **▶ Tocar** lo toca sintetizado, desde donde va
+el reproductor (si la canción suena, a la vez que ella: para comprobarlos de oído; parada al principio
+o al final, desde el primero). **Mínimo
     por acorde** (libre, 1 tiempo, 2 tiempos, 1 compás o 2 compases; de entrada, 2 tiempos): con
     el **pulso** de la canción, que sale de los golpes de todo lo que suena (lo que sube cada
     frecuencia de un salto al siguiente, cada octava con el mismo peso; el periodo, por
@@ -329,7 +331,25 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     worker (`js/chords-worker.js`) y el camino más probable entre sus 301 acordes (Viterbi con
     penalización por cambio). «Sacar con IA» / «Volver a sacar»; lo sacado se guarda por
     canción en el navegador y se corrige igual que lo de al oído (lo corregido de cada modo va
-    aparte). **Zonas**: se recuadran arrastrando en un
+    aparte). **Letra** (al lado de «Acordes»): saca la letra con **Whisper** (large-v3-turbo de
+    OpenAI, licencia MIT, en la conversión a ONNX de
+    [onnx-community](https://huggingface.co/onnx-community/whisper-large-v3-turbo_timestamped),
+    cuantizado a 4 bits), también en el navegador: la primera vez se descargan unos 760 MB
+    (comprobados con SHA-256; «Borrar el modelo» los quita). Escucha la **pista de voz** si la
+    canción está separada (si no, lo grabado, que sale peor) y tarda más o menos lo que dura la
+    canción, o algo más (se puede parar). El idioma se detecta o se elige. Sale por frases, con su
+    minuto («0:12.5  la frase»), corregibles como texto, y debajo va saliendo la que suena. Por
+    dentro (`js/lyrics-ai.js`, en `js/lyrics-worker.js`): el espectrograma log-mel de Whisper
+    (igual que el de librosa), de 30 en 30 s saltándose los silencios (donde Whisper se inventa
+    frases), con sus reglas para los tokens de tiempo, descartando lo que no es voz o se repite en
+    bucle, y el tiempo de cada **palabra** de la atención cruzada de sus cabezas de alineado (con
+    DTW, como `word_timestamps`); las frases largas o con huecos se parten en líneas. **Montar la
+    canción** junta la letra con los acordes (los de IA, o lo corregido de ellos; si no, los de
+    al oído) en ChordPro: cada acorde en la palabra en que suena (dentro de ella si cae bien
+    entrada: `mun[D]do`), el que viene de antes al principio de la línea y los que suenan sin
+    letra (intro, solos) en su propia línea. **Llevar al editor de ChordBook** abre la canción en
+    el editor con eso en lugar de lo que tenía, sin guardar: se repasa y se guarda, o se cancela.
+    Lo sacado (y lo corregido) se guarda por canción en el navegador. **Zonas**: se recuadran arrastrando en un
     hueco del plano y se les pone nombre al momento («Voz principal», «Guitarra 1 y voz 2»,
     «Batería»…). Cada zona tiene, en su botón de dB, el volumen y una **puerta**
     (de −80 a −10 dB; a la izquierda del todo, sin puerta): donde cubre la zona, lo que no llega

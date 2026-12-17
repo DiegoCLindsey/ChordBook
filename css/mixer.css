@@ -140,3 +140,10 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: #
 #mx-st-size { margin-right: auto; }
 .mx-st-batch { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .mx-ch-min[hidden], #mx-ch-aimsg:empty { display: none; }
+
+/* Letra con IA */
+.mx-ly select { min-height: 30px; font-size: 12px; background: #12141b; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; }
+.mx-ly progress { width: 8rem; }
+.mx-ly progress[hidden], .mx-ly-song[hidden], #mx-ly-msg:empty { display: none; }
+#mx-ly-cur { font-size: 18px; font-weight: 600; color: var(--ink); }
+.mx-ly-song { display: grid; gap: 8px; }
