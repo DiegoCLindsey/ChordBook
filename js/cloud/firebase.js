@@ -438,6 +438,75 @@ export function firebaseProvider() {
     },
   };
 
+  /**
+   * Pistas entre los de un grupo, de un dispositivo a otro (WebRTC; Firestore solo para encontrarse):
+   *   chordbook_groups/{id}/stems/{dispositivo} = { by, dev, label, audios, at }: qué pistas tiene cada
+   *     uno para el grupo; at se renueva cada pocos minutos mientras tiene la app abierta.
+   *   chordbook_groups/{id}/p2p/{petición} = { from, fromDev, to, toDev, audio, offer, answer, relay,
+   *     sent, n, parts, bytes, error, at }: quien pide deja su oferta y quien las tiene, su respuesta.
+   *     Si no hay manera de conectarse, los bytes van por …/p2p/{petición}/parts/{i} = { b }. Quien
+   *     pide lo borra todo al acabar.
+   */
+  const gstemsOf = (gid) => db().collection('chordbook_groups').doc(gid).collection('stems');
+  const p2pOf = (gid) => db().collection('chordbook_groups').doc(gid).collection('p2p');
+  const now = () => firebase.firestore.FieldValue.serverTimestamp();
+  const listen = (make, cb) => {
+    let stop = null;
+    let stopped = false;
+    prepare().then((ok) => {
+      if (!ok || stopped || !user) return;
+      stop = make().onSnapshot((snap) => cb(snap), (e) => cb(null, e));
+    }).catch((e) => cb(null, e));
+    return () => { stopped = true; stop?.(); };
+  };
+  const rows = (snap) => snap.docs.map((d) => {
+    const x = d.data({ serverTimestamps: 'estimate' });
+    return { ...x, id: d.id, ms: millis(x.at) };
+  });
+  const peers = {
+    /** cb([{ id, by, dev, label, audios, ms }]) de quienes comparten pistas en el grupo. */
+    watch(gid, cb) { return listen(() => gstemsOf(gid), (s, e) => cb(s && rows(s), e)); },
+    async publish(gid, dev, { label = '', audios }) {
+      await gstemsOf(gid).doc(dev).set({ by: me(), dev, label, audios, at: now() });
+    },
+    async unpublish(gid, dev) { await gstemsOf(gid).doc(dev).delete(); },
+    /** cb(peticiones para mí en el grupo). */
+    watchAsks(gid, cb) { return listen(() => p2pOf(gid).where('to', '==', me()), (s, e) => cb(s && rows(s), e)); },
+    async ask(gid, rid, data) { await p2pOf(gid).doc(rid).set({ ...data, from: me(), at: now() }); },
+    /** cb(la petición, o null si ya no está). */
+    watchAsk(gid, rid, cb) {
+      return listen(() => p2pOf(gid).doc(rid), (s, e) => cb(s?.exists ? s.data() : null, e));
+    },
+    async update(gid, rid, data) { await p2pOf(gid).doc(rid).update(data); },
+    /** Los bytes por la nube, en trozos (onPart(hecho, total)); al final dice cuántos. */
+    async sendParts(gid, rid, bytes, onPart) {
+      const ref = p2pOf(gid).doc(rid), n = Math.max(1, Math.ceil(bytes.length / STEM_CHUNK));
+      for (let i = 0; i < n; i++) {
+        await ref.collection('parts').doc(String(i)).set({ b: firebase.firestore.Blob.fromUint8Array(bytes.subarray(i * STEM_CHUNK, (i + 1) * STEM_CHUNK)) });
+        await onPart?.(i + 1, n);
+      }
+      await ref.update({ parts: n, bytes: bytes.length });
+    },
+    async getParts(gid, rid, n, size, onPart) {
+      const ref = p2pOf(gid).doc(rid), out = new Uint8Array(size);
+      let o = 0;
+      for (let i = 0; i < n; i++) {
+        const b = toBytes((await ref.collection('parts').doc(String(i)).get()).data()?.b);
+        if (o + b.length > out.length) throw new Error('Las pistas llegaron a medias.');
+        out.set(b, o); o += b.length;
+        onPart?.(i + 1, n);
+      }
+      if (o !== out.length) throw new Error('Las pistas llegaron a medias.');
+      return out;
+    },
+    /** Quita la petición (y sus trozos, si los hubo). */
+    async drop(gid, rid, parts = 0) {
+      const ref = p2pOf(gid).doc(rid);
+      for (let i = 0; i < parts; i++) await ref.collection('parts').doc(String(i)).delete().catch(() => {});
+      await ref.delete();
+    },
+  };
+
   return {
     id: 'firebase',
     name: 'Google (ChordBook)',
@@ -456,6 +525,7 @@ export function firebaseProvider() {
     sessions,
     live,
     stems,
+    peers,
     millis,
     isConnected: () => !!user,
 

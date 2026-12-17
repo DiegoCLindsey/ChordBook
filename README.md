@@ -422,6 +422,18 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     pista se quita o se pone tocándola (doble toque: solo esa). Lo que no esté separado suena en
     silencio. Hace falta un navegador que decodifique Opus con WebCodecs (Chrome, Edge; en
     Safari, según la versión): si no, el botón no sale.
+    **Con tu grupo (como un torrent)**: con **Ajustes → Compartir pistas con mis grupos**
+    (por dispositivo), cada uno dice en sus grupos online qué canciones del grupo tiene
+    separadas (`chordbook_groups/{id}/stems/{dispositivo}`, renovado cada 4 minutos con la app
+    a la vista: quien lleva más de 6 sin dar señales, no cuenta). Al poner una canción del
+    grupo que aquí no está separada, si alguien con la app abierta la tiene, se piden solas y
+    él las da sin preguntar: el botón **Pistas** va diciendo el tanto por ciento y, al llegar,
+    la canción suena con ellas. Van de un dispositivo a otro por WebRTC (un canal de datos;
+    Firestore solo para encontrarse: `…/p2p/{petición}` con la oferta y la respuesta enteras,
+    y un servidor STUN de Google); si a los 12 s no avanza (redes que no dejan) o el navegador
+    no tiene WebRTC, por la nube en trozos (`…/p2p/{petición}/parts/{i}`), que quien las pidió
+    borra al llegar. En un ensayo, con todos en la misma wifi, una canción de 3 minutos (unos
+    9 MB) llega en segundos. Hay que publicar las reglas nuevas de `firebase/firestore.rules`.
   - **Secciones en el audio**: con «Secciones» se marca dónde empieza cada sección: con la
     canción sonando, «Marcar» guarda el momento de la sección elegida y pasa a la siguiente;
     luego se afina con − y + (medio segundo), se escucha desde la marca o se quita. Las marcas

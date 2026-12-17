@@ -1018,7 +1018,12 @@ const stemsFor = (a) => stemsOk && stemsHere.has(a) && useStems();
 function studyStemsBtn() {
   const b = document.getElementById('sp-stems');
   if (!b) return;
-  b.hidden = !stemsOk || !study.loaded || !stemsHere.has(study.loaded);
+  const get = study.loaded && gs.gets.get(study.loaded); // llegando de otro del grupo
+  b.hidden = !stemsOk || !study.loaded || (!stemsHere.has(study.loaded) && !get);
+  b.disabled = !!get;
+  b.classList.toggle('getting', !!get);
+  b.querySelector('span').textContent = get ? `Pistas ${get.pct}%` : 'Pistas';
+  b.title = get ? `Llegando de ${get.who}…` : 'Oír las pistas separadas con IA (las del mezclador) en vez del enlace: cada instrumento se puede quitar';
   b.setAttribute('aria-pressed', String(study.src === 'stems'));
 }
 /** Si cambia lo que toca oír de la canción del reproductor (pistas o enlace), se cambia ahí mismo. */
@@ -1037,6 +1042,7 @@ function studyResrc() {
 async function refreshStems() {
   try { stemsOk = await canPlayStems(); stemsHere = new Set(stemsOk ? await stemKeys() : []); } catch { stemsHere = new Set(); }
   studyResrc();
+  syncShare();
 }
 
 // Pistas de paso por la nube (Firebase, 7 días): las manda la ventana del mezclador y los demás
@@ -1082,6 +1088,247 @@ async function pullStems(force = false) {
   }
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pullStems(); });
+
+// ---------- Pistas entre los del grupo (como un torrent, pero de uno a otro) ----------
+// Con «Compartir pistas con mis grupos» (Ajustes, por dispositivo), este dice en cada grupo online qué
+// canciones del grupo tiene separadas, y si alguien las pide se las pasa solo, sin preguntar. Al
+// poner una canción que no las tiene, se piden solas a quien las tenga y esté con la app abierta.
+// Van de un dispositivo a otro (WebRTC: Firestore solo para encontrarse) y, si no hay manera de
+// conectarse, por la nube (y se borran al llegar).
+const SHARE_STEMS_KEY = 'chordbook.stems.share';
+const shareStemsOn = () => kv.get(SHARE_STEMS_KEY) === '1';
+const STEMS_DEV_KEY = 'chordbook.stems.dev'; // este navegador (todas sus pestañas tienen las mismas pistas)
+const RTC = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+const PEER_FRESH = 6 * 60e3; // quien lleva más sin dar señales, se da por ido
+const gs = {
+  dev: kv.get(STEMS_DEV_KEY) || '', lead: false, groups: new Map(), published: new Map(), beat: 0,
+  gets: new Map(), failed: new Map(), gives: new Map(), sync: Promise.resolve(),
+};
+if (!gs.dev) { gs.dev = uid(); kv.set(STEMS_DEV_KEY, gs.dev).catch(() => {}); }
+// Una sola pestaña por navegador dice lo que hay y da (las demás también piden).
+if (navigator.locks?.request) {
+  navigator.locks.request('chordbook-stems-share', () => { gs.lead = true; resetShare(); return new Promise(() => {}); }).catch(() => {});
+} else gs.lead = true;
+function resetShare() {
+  for (const w of gs.groups.values()) w.stop();
+  gs.groups.clear();
+  gs.published.clear();
+  syncShare();
+}
+/** Escucha (y, si toca, publica en) los grupos online en los que estoy, o lo deja todo. */
+function syncShare() {
+  gs.sync = gs.sync.then(async () => {
+    const on = shareStemsOn() && stemsOk && (await fbOn().catch(() => false)) && !!myEmail();
+    const want = on ? state.groups.filter((g) => g.shared && myMember(g)) : [];
+    const fb = providers.firebase.peers;
+    for (const [gid, w] of gs.groups) {
+      if (want.some((g) => g.id === gid)) continue;
+      w.stop();
+      gs.groups.delete(gid);
+      if (gs.published.get(gid) && gs.published.get(gid) !== '[]') fb.unpublish(gid, gs.dev).catch(() => {});
+      gs.published.delete(gid);
+    }
+    for (const g of want) {
+      if (gs.groups.has(g.id)) continue;
+      const w = { peers: [] };
+      const stops = [fb.watch(g.id, (list) => { if (list) { w.peers = list; askStems(); } })];
+      if (gs.lead) stops.push(fb.watchAsks(g.id, (list) => { if (list) gaveTo(g.id, list); }));
+      w.stop = () => stops.forEach((f) => f());
+      gs.groups.set(g.id, w);
+    }
+    publishStems();
+  }).catch((e) => plog('pistas grupo', e?.message || e));
+  return gs.sync;
+}
+/** Lo que tengo de cada grupo (sus canciones con pistas aquí); force: aunque no haya cambiado (sigo aquí). */
+function publishStems(force = false) {
+  if (!gs.lead) return;
+  const fb = providers.firebase.peers;
+  for (const gid of gs.groups.keys()) {
+    const audios = [...new Set(state.songs.filter((s) => s.sharedIn === gid).map(audioOf).filter((a) => a && stemsHere.has(a)))].slice(0, 400);
+    const key = JSON.stringify(audios), was = gs.published.get(gid);
+    if (!audios.length) {
+      if (was && was !== '[]') fb.unpublish(gid, gs.dev).catch(() => {});
+      gs.published.set(gid, '[]');
+      continue;
+    }
+    if (!force && was === key) continue;
+    gs.published.set(gid, key);
+    gs.beat = Date.now();
+    fb.publish(gid, gs.dev, { label: myLabel() || deviceWhere(device.kind), audios }).catch((e) => { gs.published.delete(gid); plog('pistas grupo', e?.message || e); });
+  }
+}
+// Sigo aquí: cada 4 minutos con la app a la vista.
+setInterval(() => { if (!document.hidden && gs.lead && gs.groups.size && Date.now() - gs.beat > 230e3) publishStems(true); }, 30e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && gs.groups.size && Date.now() - gs.beat > 230e3) publishStems(true); });
+
+/** Quién tiene unas pistas, para decirlo: «Ana (iPhone)» o «tu Pixel 7». */
+function holderName(h) {
+  if (h.by === myEmail()) return `tu ${h.label || 'otro dispositivo'}`;
+  const m = findGroup(h.gid)?.members?.find((x) => x.email === h.by);
+  return `${m?.name || h.by.split('@')[0]}${h.label ? ` (${h.label})` : ''}`;
+}
+/** A la canción del reproductor le faltan las pistas y alguien del grupo (con la app abierta) las tiene: se piden. */
+function askStems() {
+  const a = study.loaded;
+  if (!a || !gs.groups.size || !stemsOk || stemsHere.has(a) || gs.gets.has(a) || Date.now() - (gs.failed.get(a) || 0) < 3 * 60e3) return;
+  const holders = [];
+  for (const [gid, w] of gs.groups) {
+    for (const p of w.peers) {
+      if (p.dev !== gs.dev && Array.isArray(p.audios) && p.audios.includes(a) && Date.now() - p.ms < PEER_FRESH && !holders.some((h) => h.dev === p.dev)) holders.push({ ...p, gid });
+    }
+  }
+  if (holders.length) getStems(a, holders.sort((x, y) => y.ms - x.ms));
+}
+async function getStems(a, holders) {
+  const song = studySong(), title = song && audioOf(song) === a ? song.title : '';
+  const st = { pct: 0, who: '' };
+  gs.gets.set(a, st);
+  try {
+    for (const h of holders.slice(0, 3)) {
+      st.who = holderName(h);
+      st.pct = 0;
+      studyStemsBtn();
+      try {
+        await putStemsBytes(a, await stemsFrom(h, a, (pct) => { st.pct = pct; studyStemsBtn(); }));
+        toast(`Pistas de «${title || 'la canción'}» de ${st.who}: ya están en este dispositivo.`);
+        return;
+      } catch (e) { plog('pistas de', st.who, e?.message || e); }
+    }
+    gs.failed.set(a, Date.now());
+  } finally {
+    gs.gets.delete(a);
+    await refreshStems(); // y el reproductor se pasa a ellas
+    studyStemsBtn();
+  }
+}
+/** Hasta que acabe de juntar candidatos (o un rato): así la oferta va entera, sin más mensajes. */
+const iceDone = (pc, ms = 2500) => new Promise((res) => {
+  if (pc.iceGatheringState === 'complete') return res();
+  const t = setTimeout(res, ms);
+  pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } });
+});
+/** Los bytes de unas pistas, de quien las tiene (onPct(0–100)). */
+async function stemsFrom(h, a, onPct) {
+  const fb = providers.firebase.peers, rid = uid();
+  let pc = null, stop = null, parts = 0, watchdog = null;
+  let settle;
+  const result = new Promise((res, rej) => { settle = (e, v) => (e ? rej(e) : res(v)); });
+  let last = Date.now();
+  const got = { bytes: null, o: 0 };
+  try {
+    let offer = null;
+    if (window.RTCPeerConnection) {
+      pc = new RTCPeerConnection(RTC);
+      const ch = pc.createDataChannel('stems');
+      ch.binaryType = 'arraybuffer';
+      ch.onmessage = (e) => {
+        last = Date.now();
+        if (typeof e.data === 'string') {
+          const m = JSON.parse(e.data);
+          if (m.bytes) got.bytes = new Uint8Array(m.bytes), got.o = 0;
+          else if (m.end) settle(got.bytes && got.o === got.bytes.length ? null : new Error('Llegaron a medias.'), got.bytes);
+          return;
+        }
+        const b = new Uint8Array(e.data);
+        if (!got.bytes || got.o + b.length > got.bytes.length) return settle(new Error('Llegan de más.'));
+        got.bytes.set(b, got.o);
+        got.o += b.length;
+        onPct(Math.round((100 * got.o) / got.bytes.length));
+      };
+      await pc.setLocalDescription(await pc.createOffer());
+      await iceDone(pc);
+      offer = pc.localDescription.sdp;
+    }
+    let relay = !offer, reading = false;
+    await fb.ask(h.gid, rid, { fromDev: gs.dev, to: h.by, toDev: h.dev, audio: a, offer, relay });
+    stop = fb.watchAsk(h.gid, rid, async (d, err) => {
+      if (err) return settle(err);
+      if (!d) return;
+      last = Date.now();
+      if (d.error) return settle(new Error(d.error));
+      if (d.answer && pc && pc.signalingState === 'have-local-offer') pc.setRemoteDescription({ type: 'answer', sdp: d.answer }).catch(() => {});
+      if (d.sent && d.n && !d.parts) onPct(Math.round((50 * d.sent) / d.n));
+      if (d.parts && !reading) {
+        reading = true;
+        parts = d.parts;
+        try { settle(null, await fb.getParts(h.gid, rid, d.parts, d.bytes, (i, n) => { last = Date.now(); onPct(50 + Math.round((50 * i) / n)); })); } catch (e) { settle(e); }
+      }
+    });
+    // Si de uno a otro no avanza, por la nube; y si tampoco, se deja.
+    watchdog = setInterval(() => {
+      const idle = Date.now() - last;
+      if (!relay && idle > 12e3) {
+        relay = true;
+        last = Date.now();
+        try { pc?.close(); } catch { /* ya cerrada */ }
+        fb.update(h.gid, rid, { relay: true }).catch((e) => settle(e));
+      } else if (relay && idle > 30e3 && !reading) settle(new Error('No contesta.'));
+    }, 1000);
+    return await result;
+  } finally {
+    clearInterval(watchdog);
+    stop?.();
+    try { pc?.close(); } catch { /* ya cerrada */ }
+    fb.drop(h.gid, rid, parts).catch(() => {});
+  }
+}
+/** Peticiones para este navegador: se dan solas (de uno a otro o, si lo piden, por la nube). */
+function gaveTo(gid, list) {
+  const ids = new Set(list.map((x) => x.id));
+  for (const [rid, g] of gs.gives) if (g.gid === gid && !ids.has(rid)) { g.done = true; setTimeout(() => { try { g.pc?.close(); } catch { /* ya cerrada */ } }, 2000); gs.gives.delete(rid); }
+  for (const x of list) if (x.toDev === gs.dev) giveStems(gid, x).catch((e) => plog('pistas para', x.from, e?.message || e));
+}
+async function giveStems(gid, x) {
+  const fb = providers.firebase.peers;
+  let g = gs.gives.get(x.id);
+  if (!g) {
+    // Abandonada (quien la pidió se fue sin borrarla): fuera.
+    if (Date.now() - x.ms > 3 * 60e3) return fb.drop(gid, x.id, x.parts || 0).catch(() => {});
+    g = { gid, pc: null, relay: false, done: false };
+    gs.gives.set(x.id, g);
+    g.ready = (async () => {
+      g.bytes = await stemsBytes(x.audio).catch(() => null);
+      if (!g.bytes) return fb.update(gid, x.id, { error: 'Ya no las tiene.' });
+      const song = state.songs.find((s) => s.sharedIn === gid && audioOf(s) === x.audio);
+      const m = findGroup(gid)?.members?.find((y) => y.email === x.from);
+      toast(`Pasando las pistas de «${song?.title || 'una canción'}» a ${x.from === myEmail() ? 'tu otro dispositivo' : m?.name || x.from.split('@')[0]}…`);
+      if (!x.offer || x.relay || !window.RTCPeerConnection) return;
+      const pc = g.pc = new RTCPeerConnection(RTC);
+      pc.ondatachannel = (e) => {
+        const ch = e.channel;
+        ch.binaryType = 'arraybuffer';
+        ch.onopen = () => pushStems(ch, g).catch(() => {});
+      };
+      await pc.setRemoteDescription({ type: 'offer', sdp: x.offer });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await iceDone(pc);
+      if (!g.relay && !g.done) await fb.update(gid, x.id, { answer: pc.localDescription.sdp });
+    })();
+  }
+  await g.ready;
+  if (x.relay && !g.relay && g.bytes && !g.done) {
+    g.relay = true;
+    try { g.pc?.close(); } catch { /* ya cerrada */ }
+    await fb.sendParts(gid, x.id, g.bytes, (i, n) => (i < n ? fb.update(gid, x.id, { sent: i, n }) : null));
+  }
+}
+/** Los bytes por el canal, en trozos de 16 KB y sin llenarlo de más. */
+async function pushStems(ch, g) {
+  const b = g.bytes, N = 16384;
+  ch.bufferedAmountLowThreshold = 1 << 20;
+  ch.send(JSON.stringify({ bytes: b.length }));
+  for (let o = 0; o < b.length; o += N) {
+    if (g.relay || g.done || ch.readyState !== 'open') return;
+    if (ch.bufferedAmount > 4 << 20) {
+      await new Promise((r) => { ch.onbufferedamountlow = r; ch.onclose = r; });
+      ch.onbufferedamountlow = null;
+      if (ch.readyState !== 'open') return;
+    }
+    ch.send(b.subarray(o, o + N));
+  }
+  ch.send(JSON.stringify({ end: true }));
+}
 
 /** El reproductor tiene lista la canción: si se pidió que sonara, suena. */
 function studyReady(a = null) {
@@ -1147,6 +1394,7 @@ function studyLoad(song) {
   studyLogin();
   studyStemsBtn();
   pullStems();
+  askStems();
   savePlayer(true);
 }
 
@@ -3470,6 +3718,7 @@ function applyShared(list) {
   }
   state.groups = next;
   watchItems();
+  syncShare();
   if (JSON.stringify(state.groups.filter((g) => g.shared)) === was) return;
   persistLocal();
   refreshView?.();
@@ -7200,6 +7449,8 @@ function showSettings() {
           ${setRow(ICON.cloud, 'Copia en la nube', esc(cloud.provider ? `${cloud.provider.name} · ${cloudStatusText(cloud.status)}` : 'Sin conectar: todo se queda en este dispositivo'), `<span class="cloud-dot" data-cloud="${cloud.status.state}"></span>`, '#/sync')}
           <div id="admin-slot">${adminRow()}</div>
           ${providers.firebase.configured ? setRow(ICON.headphones, 'Nombre de este dispositivo', esc(myLabel() ? `«${myLabel()}»` : `Sin nombre: en los demás sale como «${deviceWhere(device.kind)}»`), '', '', 'devname') : ''}
+          ${providers.firebase.configured ? `<label class="set-row"><span class="set-text"><span class="set-t">Compartir pistas con mis grupos</span><span class="set-s">Las pistas con IA de este dispositivo, para los de tus grupos online que tengan la app abierta. Y al revés: si a una canción le faltan y alguien las tiene, llegan solas. Van de un dispositivo a otro, sin preguntar</span></span>
+            <input type="checkbox" class="switch" data-act="sharestems" ${shareStemsOn() ? 'checked' : ''}></label>` : ''}
         </div></section>
       <section class="set-group"><h2>Apariencia</h2>
         <div class="set-card">
@@ -7258,6 +7509,12 @@ function showSettings() {
     if (e.target.dataset.act === 'glass') { setGlass(e.target.checked); draw(); }
     if (e.target.dataset.act === 'glassitems') setItemsGlass(e.target.checked);
     if (e.target.dataset.act === 'lens') setLens(e.target.checked);
+    if (e.target.dataset.act === 'sharestems') {
+      kv.set(SHARE_STEMS_KEY, e.target.checked ? '1' : '0').catch(() => {});
+      syncShare();
+      if (e.target.checked && !(cloud.provider?.id === 'firebase' && providers.firebase.isConnected())) toast('Para compartirlas, conecta ChordBook con «Google (ChordBook)» en Copia en la nube.');
+      else if (e.target.checked) toast('Hecho: tus pistas, para tus grupos; y las suyas, para ti.');
+    }
   };
   file.onchange = async () => {
     const picked = [...file.files];

@@ -18,6 +18,11 @@
 //   chordbook_groups/{id}/votes/{ensayo}__{quién}  respuesta a un ensayo propuesto:
 //                              { rid, voter (correo o 'm:<id>' si no tiene), answers: { opción: bool }, at }
 //   chordbook_groups/{id}/notes/{id}  comentario del grupo: { songId, key (línea), text, name, by, at }
+//   chordbook_groups/{id}/stems/{dispositivo}  quién comparte pistas con IA en el grupo:
+//                              { by, dev, label, audios (enlaces de las canciones), at (sigue ahí) }
+//   chordbook_groups/{id}/p2p/{petición}  para pasarse unas pistas de un dispositivo a otro:
+//                              { from, fromDev, to, toDev, audio, offer, answer, relay, sent, n,
+//                              parts, bytes, error, at } y, si van por la nube, parts/{i} = { b }
 //   chordbook_sessions/{código}  modo sesión: { owner, title, setlist (JSON), state } y people/{correo}
 
 rules_version = '2';
@@ -115,6 +120,47 @@ service cloud.firestore {
           && (resource == null || resource.data.by == myEmail());
         allow delete: if hasAccess()
           && (resource.data.by == myEmail() || myEmail() in groupData(gid).editors);
+      }
+
+      // Pistas compartidas: cada integrante dice las suyas (un documento por dispositivo); las
+      // ven todos. Las quita quien las puso o un admin del grupo.
+      match /stems/{did} {
+        allow read: if hasAccess() && myEmail() in groupData(gid).emails;
+        allow create, update: if hasAccess() && myEmail() in groupData(gid).emails
+          && request.resource.data.keys().hasOnly(['by', 'dev', 'label', 'audios', 'at'])
+          && request.resource.data.by == myEmail() && request.resource.data.dev == did
+          && request.resource.data.label is string && request.resource.data.label.size() <= 80
+          && request.resource.data.audios is list && request.resource.data.audios.size() <= 400
+          && (resource == null || resource.data.by == myEmail());
+        allow delete: if hasAccess()
+          && (resource.data.by == myEmail() || myEmail() in groupData(gid).admins);
+      }
+
+      // Peticiones de pistas entre dos integrantes: solo las ven y las tocan esos dos.
+      function p2pData(rid) { return get(/databases/$(database)/documents/chordbook_groups/$(gid)/p2p/$(rid)).data; }
+      match /p2p/{rid} {
+        allow read: if hasAccess() && myEmail() in groupData(gid).emails
+          && (resource.data.from == myEmail() || resource.data.to == myEmail());
+        allow create: if hasAccess() && myEmail() in groupData(gid).emails
+          && request.resource.data.keys().hasOnly(['from', 'fromDev', 'to', 'toDev', 'audio', 'offer', 'relay', 'at'])
+          && request.resource.data.from == myEmail()
+          && request.resource.data.to in groupData(gid).emails
+          && request.resource.data.audio is string && request.resource.data.audio.size() <= 2000
+          && (request.resource.data.offer == null || (request.resource.data.offer is string && request.resource.data.offer.size() < 60000));
+        allow update: if hasAccess() && (resource.data.from == myEmail() || resource.data.to == myEmail())
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['answer', 'relay', 'sent', 'n', 'parts', 'bytes', 'error'])
+          && request.resource.data.get('answer', '') is string && request.resource.data.get('answer', '').size() < 60000;
+        allow delete: if hasAccess() && (resource.data.from == myEmail() || resource.data.to == myEmail());
+
+        // Los bytes, si van por la nube: los sube quien las tiene; los lee y los borra quien las pidió.
+        match /parts/{i} {
+          allow read, delete: if hasAccess()
+            && (p2pData(rid).from == myEmail() || p2pData(rid).to == myEmail());
+          allow create, update: if hasAccess() && p2pData(rid).to == myEmail()
+            && request.resource.data.keys().hasOnly(['b']) && request.resource.data.b is bytes
+            && request.resource.data.b.size() <= 1000000;
+        }
       }
     }
 
