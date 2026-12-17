@@ -390,9 +390,16 @@ export function stemsSpan(st) {
   return { end: runs.reduce((a, [, b]) => Math.max(a, b), 0), secs: runs.reduce((a, [x, y]) => a + y - x, 0) };
 }
 /** Si este navegador puede decodificar las pistas (WebCodecs con Opus). */
+/** ¿Decodifica Opus el propio navegador (WebCodecs)? Si no, se usa el de WebAssembly (stem-player.js). */
+let nativeOpus = null;
+export function webCodecsOpus() {
+  if (typeof AudioDecoder === 'undefined') return Promise.resolve(false);
+  return (nativeOpus ||= AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: OUT_SR, numberOfChannels: 2 }).then((r) => !!r.supported, () => false));
+}
+/** Para oír las pistas basta Web Audio y WebAssembly (sin WebCodecs, con el decodificador de Opus en WebAssembly). */
 export async function canPlayStems() {
-  if (typeof AudioDecoder === 'undefined' || typeof AudioBuffer === 'undefined') return false;
-  try { return !!(await AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: OUT_SR, numberOfChannels: 2 })).supported; } catch { return false; }
+  if (typeof AudioBuffer === 'undefined') return false;
+  return (await webCodecsOpus()) || typeof WebAssembly === 'object';
 }
 
 export async function deleteStems(key) { if (cachesOk()) await (await caches.open(STEMS_CACHE)).delete(stemsReq(key)); }

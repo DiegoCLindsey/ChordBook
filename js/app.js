@@ -428,7 +428,7 @@ const mixer = { win: null, chan: null, song: '', pos: null, tone: null };
 function mixerButton() {
   const { ok, mobile } = mixerSupport();
   if (mobile) return ''; // en móviles y tabletas no hay captura de pestañas: ni se ofrece
-  const why = 'El mezclador funciona en Chrome o Edge: ábreme ahí';
+  const why = 'El mezclador (y separar pistas) funciona en Chrome o Edge en el ordenador. Las pistas ya separadas se oyen aquí, con «Pistas»';
   return `<button class="chip-btn${ok ? '' : ' off'}" data-sp="mixer" id="sp-mixer" aria-pressed="false"${ok ? '' : ' aria-disabled="true"'}
     aria-label="Mezclador" title="${ok ? 'Mezclador: oír solo la voz, el bajo, un lado… (en otra ventana)' : why}">${ICON.sliders}</button>`;
 }
@@ -560,7 +560,7 @@ function mixerPos() {
 
 function openMixer() {
   if (!mixerSupport().ok) {
-    toast('El mezclador funciona en Chrome o Edge en el ordenador: ¡ábreme ahí!');
+    toast('El mezclador (y separar pistas) funciona en Chrome o Edge en el ordenador. Las pistas ya separadas se oyen aquí, con «Pistas» en el reproductor: llegan con «Enviar a mis dispositivos» o de tu grupo.');
     return;
   }
   mixerChannel();

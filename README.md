@@ -420,8 +420,10 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     sale **Pistas** (encendido de entrada) y la canción suena con ellas en vez de Spotify o
     YouTube, con su reloj, la barra, las secciones y el paso a la siguiente como siempre; cada
     pista se quita o se pone tocándola (doble toque: solo esa). Lo que no esté separado suena en
-    silencio. Hace falta un navegador que decodifique Opus con WebCodecs (Chrome, Edge; en
-    Safari, según la versión): si no, el botón no sale.
+    silencio. Oírlas vale en cualquier navegador (Safari y Firefox incluidos, también en el
+    móvil): si no decodifica Opus con WebCodecs, se usa libopus en WebAssembly
+    ([opus-decoder](https://github.com/eshaz/wasm-audio-decoders), MIT, en `js/vendor/`, 88 KB
+    que solo se cargan entonces). Solo separarlas necesita Chrome o Edge en el ordenador.
     **Con tu grupo (como un torrent)**: con **Ajustes → Compartir pistas con mis grupos**
     (por dispositivo), cada uno dice en sus grupos online qué canciones del grupo tiene
     separadas (`chordbook_groups/{id}/stems/{dispositivo}`, renovado cada 4 minutos con la app
