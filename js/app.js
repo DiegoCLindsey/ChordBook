@@ -19,8 +19,8 @@ import { spotifyTint, songColors } from './tint.js';
 import { mixerSupport, parseSaved as parseMix, parseHeat, savedOf, mixFrom, newMix, MIX_V } from './mixer.js';
 import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, sendTargets, cmdDue, liveChanged, elsewhere, BEAT, TAKE_WAIT } from './remote.js';
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
-import { STEMS, PARTS, REST, visibleParts, loadStems, stemsBytes, putStemsBytes, stemKeys, stemsSpan, canPlayStems, stemsList, modelsList, deleteStems, deleteAllStems, deleteModel, mb, FILES, ORT_GPU, CHORD_FILES, LYRICS_FILES, KARAOKE_FILES } from './stems.js';
-import { StemPlayer } from './stem-player.js';
+import { STEMS, PARTS, REST, visibleParts, loadStems, stemsBytes, putStemsBytes, stemsSpan, canPlayStems, stemsList, modelsList, deleteStems, deleteAllStems, deleteModel, mb, FILES, ORT_GPU, CHORD_FILES, LYRICS_FILES, KARAOKE_FILES } from './stems.js';
+import { StemPlayer, stemLevels, levelsNorm } from './stem-player.js';
 import { getKeep, setKeep, storeIncoming, partialKeys, forgetPartial, forgetAllPartial, canMix, trimStored } from './stems-keep.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -1067,9 +1067,26 @@ function makeYouTube(host) {
  * con su propio reloj (el del audio).
  */
 const STEMS_ON_KEY = 'chordbook.stems.on';
+// Dónde suena cada pista (para la línea de tiempo), medido una vez: por canción y versión de sus pistas
+// (su tamaño), en 0..9 por trozo. Las últimas 60.
+const STEMS_LV_KEY = 'chordbook.stems.levels';
+const lvAll = () => { try { return JSON.parse(kv.get(STEMS_LV_KEY)) || {}; } catch { return {}; } };
+function lvGet(key, st) {
+  const e = lvAll()[key];
+  if (!e || e.b !== st.bytes) return null;
+  return new Map(Object.entries(e.v).map(([i, s]) => [Number(i), Float32Array.from(s, (c) => Number(c) / 9)]));
+}
+function lvPut(key, st, lv) {
+  const all = lvAll();
+  all[key] = { b: st.bytes, at: Date.now(), v: Object.fromEntries([...lv].map(([i, d]) => [i, [...levelsNorm(d)].map((x) => Math.round(x * 9)).join('')])) };
+  const keep = Object.entries(all).sort((x, y) => (y[1].at || 0) - (x[1].at || 0)).slice(0, 60);
+  kv.set(STEMS_LV_KEY, JSON.stringify(Object.fromEntries(keep))).catch(() => {});
+}
+/** Se ha movido la línea de tiempo de las pistas: la sección que toca se vuelve a calcular. */
+function studyStemsSeek() { study.active = null; studyHead(); }
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 function makeStems(host) {
-  let ac = null, master = null, sp = null, st = null, dur = 0, playing = false, base = 0, ctx0 = 0, n = 0;
+  let ac = null, master = null, sp = null, st = null, dur = 0, playing = false, base = 0, ctx0 = 0, n = 0, act = null, drag = false, held = 0;
   // Una por parte: las 6 capas y la voz en principal y coros (si está separada así: entonces, esas dos en vez de la voz)
   let on = PARTS.map(() => true);
   try { const v = JSON.parse(kv.get(STEMS_ON_KEY)); if (Array.isArray(v) && v.length >= STEMS.length) on = PARTS.map((_, i) => v[i] !== false); } catch { /* todas */ }
@@ -1092,26 +1109,107 @@ function makeStems(host) {
   const draw = () => {
     const span = st && stemsSpan(st);
     host.innerHTML = !st ? '<p class="small muted">Cargando las pistas…</p>'
-      : `<p class="small muted">Pistas con IA${span.secs < span.end - 1 ? ` (separado ${clock(span.secs)} de ${clock(span.end)}: lo demás, en silencio)` : ` · ${clock(span.end)}`} · toca para quitar o poner; doble toque: solo esa</p>
-      <svg class="fx-defs" width="0" height="0" aria-hidden="true"><filter id="sp-poster" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncG type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncB type="discrete" tableValues="0.16 0.42 0.7 0.95"/></feComponentTransfer></filter></svg>
-      <div class="sp-stems-row" role="group" aria-label="Pistas">${parts().map((x) => `<button type="button" class="chip-btn sp-stem${x.parent != null ? ' sub' : ''}" data-stem="${x.i}" aria-pressed="${on[x.i]}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><span class="emo">${x.emoji}</span>${x.parent != null ? `<small>${x.id === 'vocals.lead' ? 'principal' : 'coros'}</small>` : ''}</button>`).join('')}</div>`;
+      : `<p class="small muted">Pistas con IA${span.secs < span.end - 1 ? ` (separado ${clock(span.secs)} de ${clock(span.end)}: lo demás, en silencio)` : ''} · toca para quitar o poner; mantén pulsada (o doble toque): solo esa</p>
+      <svg class="fx-defs" width="0" height="0" aria-hidden="true"><filter id="sp-poster" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="0"/><feComponentTransfer result="g"><feFuncR type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncG type="discrete" tableValues="0.16 0.42 0.7 0.95"/><feFuncB type="discrete" tableValues="0.16 0.42 0.7 0.95"/></feComponentTransfer><feFlood class="sp-tint" result="c"/><feBlend class="sp-tint-b" in="g" in2="c" mode="multiply" result="m"/><feComposite in="m" in2="SourceAlpha" operator="in"/></filter></svg>
+      <div class="sp-stems-row" role="group" aria-label="Pistas">${parts().map((x) => `<button type="button" class="chip-btn sp-stem${x.parent != null ? ' sub' : ''}" data-stem="${x.i}" aria-pressed="${on[x.i]}" aria-label="${esc(x.name)}" title="${esc(x.name)}"><span class="emo">${x.emoji}</span>${x.parent != null ? `<small>${x.id === 'vocals.lead' ? 'principal' : 'coros'}</small>` : ''}</button>`).join('')}</div>
+      <div class="sp-tl"><canvas class="sp-tl-c" aria-hidden="true"></canvas><input type="range" class="sp-tl-r" min="0" max="${Math.max(0.1, dur).toFixed(1)}" step="0.1" value="${now().toFixed(1)}" aria-label="Por dónde va la canción"></div>
+      <div class="sp-tl-t small muted"><span class="sp-tl-now">${clock(now())}</span><span>${clock(dur)}</span></div>`;
+    paint();
   };
-  const save = () => { kv.set(STEMS_ON_KEY, JSON.stringify(on)).catch(() => {}); gains(); host.querySelectorAll('[data-stem]').forEach((b) => b.setAttribute('aria-pressed', String(on[b.dataset.stem]))); };
-  host.addEventListener('click', (e) => { const b = e.target.closest('[data-stem]'); if (!b) return; on[b.dataset.stem] = !on[b.dataset.stem]; save(); });
-  host.addEventListener('dblclick', (e) => { const b = e.target.closest('[data-stem]'); if (!b) return; on = on.map((_, i) => i === Number(b.dataset.stem)); save(); });
+  // La línea de tiempo: en el color de acento, dónde suenan las pistas puestas (los coros, por ejemplo,
+  // de vez en cuando). Se mide una vez por canción (decodificándolas, poco a poco) y se guarda.
+  const measure = () => {
+    const key = study.loaded, cur = st, ps = parts().map((x) => x.i);
+    const saved = lvGet(key, st);
+    if (saved) { act = saved; return paint(); }
+    act = new Map();
+    stemLevels(st, ps, 400, (lv) => { if (st === cur) { act = new Map([...lv].map(([i, d]) => [i, levelsNorm(d)])); paint(); } }, () => st !== cur)
+      .then((lv) => { if (st === cur) lvPut(key, st, lv); }).catch(() => {});
+  };
+  // Los emojis, bañados del color de acento (como atributo: en un SVG oculto, el CSS no llega al filtro)
+  // (en tema oscuro, aclarando: si no, se pierden sobre el fondo)
+  const tint = (col = getComputedStyle(host).getPropertyValue('--accent').trim()) => {
+    const f = host.querySelector('.sp-tint'), bl = host.querySelector('.sp-tint-b');
+    if (f && col && f.getAttribute('flood-color') !== col) f.setAttribute('flood-color', col);
+    bl?.setAttribute('mode', isDark() ? 'screen' : 'multiply');
+  };
+  const paint = () => {
+    tint();
+    const c = host.querySelector('.sp-tl-c');
+    if (!c || !st || !act) return;
+    const w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
+    if (!w || !h) return;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    const g = c.getContext('2d');
+    g.scale(dpr, dpr);
+    const shown = parts().filter((x) => on[x.i]).map((x) => act.get(x.i)).filter(Boolean);
+    const col = getComputedStyle(host).getPropertyValue('--accent').trim() || '#888';
+    g.fillStyle = col;
+    tint(col);
+    const N = 400, bw = w / N;
+    for (let b = 0; b < N; b++) {
+      let v = 0;
+      for (const a of shown) v = Math.max(v, a[b]);
+      if (v < 0.08) continue;
+      const bh = Math.max(2, v * h);
+      g.globalAlpha = 0.35 + 0.65 * v;
+      g.fillRect(b * bw, (h - bh) / 2, Math.max(1, bw - 0.3), bh);
+    }
+  };
+  const showPos = () => {
+    const r = host.querySelector('.sp-tl-r'), t = host.querySelector('.sp-tl-now'), x = now();
+    if (r && !drag) r.value = x.toFixed(1);
+    if (t) t.textContent = clock(drag && r ? Number(r.value) : x);
+  };
+  const solo = (i) => {
+    // Otra vez en la que ya va sola: todas
+    const only = parts().every((x) => on[x.i] === (x.i === i));
+    on = on.map((_, j) => only || j === i);
+    save();
+  };
+  const save = () => { kv.set(STEMS_ON_KEY, JSON.stringify(on)).catch(() => {}); gains(); host.querySelectorAll('[data-stem]').forEach((b) => b.setAttribute('aria-pressed', String(on[b.dataset.stem]))); paint(); };
+  host.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-stem]');
+    if (!b) return;
+    if (Date.now() - held < 700) return; // acaba de dejarla sola (pulsación larga)
+    on[b.dataset.stem] = !on[b.dataset.stem];
+    save();
+  });
+  host.addEventListener('dblclick', (e) => { const b = e.target.closest('[data-stem]'); if (b) solo(Number(b.dataset.stem)); });
+  // Pulsación larga (en el móvil, donde el doble toque no siempre llega): solo esa
+  let press = null;
+  host.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-stem]');
+    if (!b) return;
+    clearTimeout(press);
+    press = setTimeout(() => { held = Date.now(); solo(Number(b.dataset.stem)); navigator.vibrate?.(15); }, 550);
+  });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) host.addEventListener(ev, () => clearTimeout(press));
+  host.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-stem]')) e.preventDefault(); });
+  host.addEventListener('input', (e) => { if (e.target.matches('.sp-tl-r')) { drag = true; showPos(); } });
+  host.addEventListener('change', (e) => {
+    if (!e.target.matches('.sp-tl-r')) return;
+    drag = false;
+    p.seek(Number(e.target.value));
+    studyStemsSeek();
+  });
+  new ResizeObserver(() => paint()).observe(host);
+  new MutationObserver(() => paint()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] }); // tema u otro color de acento
   const tick = () => {
     if (!playing || study.ctrl !== p) return;
     const t = now();
     if (t >= dur) { base = dur; playing = false; sp.sync(null); report(); return; }
     sp.sync(t);
+    showPos();
     if (++n % 3 === 0) report();
+    if (n % 40 === 0) paint(); // por si ha cambiado el color de acento (el de la canción)
   };
   steadyTick(tick, 150);
   const p = {
     load() {
       const key = study.loaded;
       if (playing) p.pause();
-      st = null; dur = 0; base = 0;
+      st = null; dur = 0; base = 0; act = null;
       sp?.load(null);
       draw();
       loadStems(key).then((x) => {
@@ -1119,6 +1217,7 @@ function makeStems(host) {
         st = x; dur = x ? stemsSpan(x).end : 0;
         sp?.load(st);
         gains(); draw(); report(); studyReady();
+        if (st) measure();
       }).catch(() => { host.innerHTML = '<p class="small muted">No se han podido cargar las pistas.</p>'; });
     },
     play() {
@@ -1128,7 +1227,7 @@ function makeStems(host) {
       ctx0 = ac.currentTime; playing = true;
       tick(); report();
     },
-    pause() { if (ac) base = now(); playing = false; sp?.sync(null); report(); },
+    pause() { if (ac) base = now(); playing = false; sp?.sync(null); showPos(); report(); },
     /** Las pistas han cambiado en el mezclador (p. ej., la voz en principal y coros): sin parar. */
     refresh() {
       const key = study.loaded;
@@ -1136,16 +1235,17 @@ function makeStems(host) {
       loadStems(key).then((x) => {
         if (study.loaded !== key || study.ctrl !== p || !x || x.bytes === st?.bytes) return;
         const t = now();
-        st = x; dur = stemsSpan(x).end;
+        st = x; dur = stemsSpan(x).end; act = null;
         sp?.load(st);
         if (playing) { base = t; ctx0 = ac.currentTime; }
-        gains(); draw();
+        gains(); draw(); measure();
       }).catch(() => {});
     },
     toggle() { if (playing) p.pause(); else p.play(); },
     seek(t) {
       base = Math.max(0, Math.min(Number(t) || 0, dur));
       if (playing) { ctx0 = ac.currentTime; sp.sync(base); }
+      showPos();
       report();
     },
     hasVolume: () => true,
@@ -1157,7 +1257,8 @@ function makeStems(host) {
 // Las pistas de este dispositivo y si se quieren oír (en vez del enlace)
 const USE_STEMS_KEY = 'chordbook.useStems';
 const useStems = () => kv.get(USE_STEMS_KEY) !== '0';
-let stemsHere = new Set(), stemsOk = false;
+// stemsKara: las que tienen la voz separada en principal y coros (si otro dispositivo las tiene así y aquí no, se bajan otra vez)
+let stemsHere = new Set(), stemsKara = new Set(), stemsOk = false;
 /** Ajustes → Archivos: en este dispositivo no se guardan pistas (ni llegan solas). */
 const noStemsHere = () => getKeep().mode === 'none';
 const stemsFor = (a) => stemsOk && stemsHere.has(a) && useStems();
@@ -1190,7 +1291,12 @@ function studyResrc() {
   studyHead();
 }
 async function refreshStems() {
-  try { stemsOk = await canPlayStems(); stemsHere = new Set(stemsOk ? await stemKeys() : []); } catch { stemsHere = new Set(); }
+  try {
+    stemsOk = await canPlayStems();
+    const l = stemsOk ? await stemsList() : [];
+    stemsHere = new Set(l.map((x) => x.key));
+    stemsKara = new Set(l.filter((x) => x.head?.subs?.vocals).map((x) => x.key));
+  } catch { stemsHere = new Set(); stemsKara = new Set(); }
   study.ctrl?.refresh?.();
   studyResrc();
   syncShare();
@@ -1209,7 +1315,7 @@ async function sendStems(m) {
     const bytes = await stemsBytes(m.audio);
     if (!bytes) return reply({ error: 'No están guardadas en este navegador.' });
     const song = findSong(m.id);
-    const r = await providers.firebase.stems.send({ audio: m.audio, title: song?.title || '', artist: song?.artist || '', avail: !!m.avail }, bytes, (done, total) => reply({ done, total }));
+    const r = await providers.firebase.stems.send({ audio: m.audio, title: song?.title || '', artist: song?.artist || '', avail: !!m.avail, kara: stemsKara.has(m.audio) }, bytes, (done, total) => reply({ done, total }));
     kv.set(STEMS_SEEN, JSON.stringify({ ...seenStems(), [r.id]: r.at })).catch(() => {});
     reply({ ok: true });
   } catch (e) { reply({ error: e?.message || String(e) }); }
@@ -1274,11 +1380,12 @@ async function syncAcctStemsNow() {
 /** Lo que tiene este navegador, en la cuenta (si ha cambiado, o para decir que sigue ahí). */
 function publishAcctStems(force = false) {
   if (!acs.on || !gs.lead) return;
-  const part = partialKeys(), audios = [...stemsHere].filter((x) => !part.has(x)).sort().slice(0, 500), key = JSON.stringify([audios, myLabel()]);
+  const part = partialKeys(), audios = [...stemsHere].filter((x) => !part.has(x)).sort().slice(0, 500), kara = audios.filter((x) => stemsKara.has(x));
+  const key = JSON.stringify([audios, kara, myLabel()]);
   if (!force && key === acs.pub) return;
   acs.pub = key;
   acs.beat = Date.now();
-  providers.firebase.stems.setDev(gs.dev, { label: myLabel() || '', kind: device.kind, audios, at: acs.beat })
+  providers.firebase.stems.setDev(gs.dev, { label: myLabel() || '', kind: device.kind, audios, kara, at: acs.beat })
     .catch((e) => { acs.pub = ''; plog('pistas cuenta', e?.message || e); });
 }
 setInterval(() => { if (!document.hidden && acs.on && Date.now() - acs.beat > 230e3) publishAcctStems(true); }, 30e3);
@@ -1289,17 +1396,22 @@ const acctDevName = (d) => `tu ${cleanLabel(d?.label) || { phone: 'móvil', tabl
 const acctHolders = (a) => acs.devs.filter((d) => d.id !== gs.dev && Array.isArray(d.audios) && d.audios.includes(a)).sort((x, y) => (y.at || 0) - (x.at || 0));
 const acctItem = (a) => { const it = acs.items.get(a); return it && it.parts > 0 && !providers.firebase.stems.expired(it) ? it : null; };
 const myAsk = (a) => acs.asks.find((x) => x.audio === a && x.by === gs.dev) || null;
+/** Aquí las de a no tienen la voz en principal y coros, y en la cuenta las hay así (en la nube o en otro mío). */
+const stemsBetter = (a) => stemsHere.has(a) && !stemsKara.has(a) && (!!acctItem(a)?.kara || acctHolders(a).some((d) => Array.isArray(d.kara) && d.kara.includes(a)));
+/** Ya están aquí las pistas de a (y no hay otras mejores). */
+const stemsDone = (a) => stemsHere.has(a) && !stemsBetter(a);
 /** La canción del reproductor no tiene pistas aquí: si están en la nube, se bajan; si las tiene otro mío, se piden. */
 function acctStemsWant() {
   studyStemsBtn();
   const a = study.loaded;
-  if (!acs.on || !a || !useStems() || noStemsHere() || stemsHere.has(a) || acs.gets.has(a) || gs.gets.has(a)) return;
-  const it = acctItem(a);
-  if (it) return acctDownload(it);
-  if (myAsk(a) || !acctHolders(a).length) return;
+  if (!acs.on || !a || !useStems() || noStemsHere() || stemsDone(a) || acs.gets.has(a) || gs.gets.has(a)) return;
+  const it = acctItem(a), better = stemsHere.has(a); // si ya las hay, solo las que traen principal y coros
+  if (it && (!better || it.kara)) return acctDownload(it);
+  const holders = acctHolders(a).filter((d) => !better || (Array.isArray(d.kara) && d.kara.includes(a)));
+  if (myAsk(a) || !holders.length) return;
   const song = findSong(study.songId);
   plog('pistas: pedidas', a);
-  providers.firebase.stems.ask(a, { title: song?.title || '', artist: song?.artist || '', by: gs.dev, label: myLabel() || '', kind: device.kind, at: Date.now() })
+  providers.firebase.stems.ask(a, { title: song?.title || '', artist: song?.artist || '', kara: better, by: gs.dev, label: myLabel() || '', kind: device.kind, at: Date.now() })
     .catch((e) => plog('pistas: pedir', e?.message || e));
   acs.asks = [...acs.asks, { audio: a, by: gs.dev, at: Date.now(), done: false }]; // hasta que llegue de vuelta
   setTimeout(() => acctAskLate(a), ASK_WAIT);
@@ -1307,7 +1419,7 @@ function acctStemsWant() {
 /** Ha pasado un rato y nadie ha subido lo pedido: se dice por qué. */
 function acctAskLate(a) {
   const ask = myAsk(a);
-  if (!ask || ask.done || stemsHere.has(a) || acs.gets.has(a) || acs.told.has(a)) return;
+  if (!ask || ask.done || stemsDone(a) || acs.gets.has(a) || acs.told.has(a)) return;
   acs.told.add(a);
   const h = acctHolders(a)[0], song = state.songs.find((s) => audioOf(s) === a);
   const what = `las pistas de «${song?.title || 'la canción'}»`;
@@ -1318,7 +1430,7 @@ function acctAskLate(a) {
 /** Bajar unas pistas de la nube (subidas para quien las quiera). */
 async function acctDownload(it) {
   const a = it.audio;
-  if (acs.gets.has(a) || stemsHere.has(a)) return;
+  if (acs.gets.has(a) || stemsDone(a)) return;
   const st = { pct: 0, who: 'la nube' };
   acs.gets.set(a, st);
   studyStemsBtn();
@@ -1341,9 +1453,9 @@ function acctAsksIn() {
   for (const x of acs.asks) {
     if (now - (x.at || 0) > ASK_DAYS * 864e5) { if (x.by === gs.dev || gs.lead) fb.unask(x.audio).catch(() => {}); continue; }
     if (x.by === gs.dev) {
-      if (stemsHere.has(x.audio)) fb.unask(x.audio).catch(() => {}); // ya están (de otro sitio)
+      if (stemsDone(x.audio)) fb.unask(x.audio).catch(() => {}); // ya están (de otro sitio)
       else if (x.done && acctItem(x.audio)) acctDownload(acctItem(x.audio));
-    } else if (!x.done && gs.lead && stemsHere.has(x.audio) && !partialKeys().has(x.audio) && !acs.gave.has(x.audio)) acctGive(x);
+    } else if (!x.done && gs.lead && stemsHere.has(x.audio) && (!x.kara || stemsKara.has(x.audio)) && !partialKeys().has(x.audio) && !acs.gave.has(x.audio)) acctGive(x);
   }
   studyStemsBtn();
 }

@@ -948,6 +948,9 @@ async function karaokeRun(key = stemKey, st0 = null) {
     nst.bytes = await saveStems(key, nst);
     stems.set(key, nst);
     kaMark(key, true);
+    // Si se suben a la nube, otra vez (así tus otros dispositivos se bajan las que traen principal y coros)
+    const li = upOn && list.items.find((x) => x.audio === key);
+    if (li) batchUp(li);
     if (key === stemKey) { player?.load(nst); stemVols(); }
     say({ type: 'stemsChanged' });
     kaMsg = 'Hecho: la voz va ahora en dos, «Voz principal» y «Coros»: elige arriba cuáles suenan (y en ChordBook, en «Pistas»).';

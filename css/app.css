@@ -1082,11 +1082,22 @@ body.study-dock:has(.tabbar) #app { padding-bottom: calc(var(--dock-h, 0px) + 5.
 .sp-stems { padding: 0.55rem 0.7rem; display: grid; gap: 0.45rem; }
 .sp-stems p { margin: 0; }
 .sp-stems-row { display: flex; justify-content: space-between; gap: 0.3rem; max-width: 22rem; } /* juntos aunque el reproductor sea ancho */
-.sp-stems .fx-defs { position: absolute; }
+.sp-stems .fx-defs { display: block; position: absolute; width: 0; height: 0; overflow: hidden; } /* sin display: none: si no, hay navegadores que no aplican el filtro */
 .sp-stem { flex: none; width: 48px; height: 48px; min-height: 0; padding: 0; border-radius: 50%; justify-content: center; overflow: visible; font-size: 1.2rem; line-height: 1; }
 .sp-stem .emo { display: block; line-height: 1.3; padding: 0.15em; } /* con aire: que el filtro no recorte lo que sobresale del emoji */
 html .study .sp-stems .sp-stem[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); color: inherit; }
-.sp-stem .emo { filter: url(#sp-poster); } /* los emojis, posterizados en 4 grises (como los de los integrantes; el piano conserva sus teclas) */
+.sp-stem .emo { filter: url(#sp-poster); } /* los emojis, posterizados en 4 tonos y bañados del color de acento (el piano conserva sus teclas) */
+.sp-stem { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: manipulation; } /* mantener pulsada: solo esa (sin menú ni selección) */
+/* La línea de tiempo de las pistas: dónde suenan las puestas (color de acento) y el control para moverse */
+.sp-tl { position: relative; height: 30px; max-width: 25rem; }
+.sp-tl-c { position: absolute; inset: 3px 0; width: 100%; height: 24px; border-radius: 4px; background: color-mix(in srgb, var(--border) 45%, transparent); pointer-events: none; }
+.sp-tl-r { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; accent-color: var(--accent); -webkit-appearance: none; appearance: none; cursor: pointer; }
+.sp-tl-r::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+.sp-tl-r::-moz-range-track { height: 100%; background: transparent; }
+.sp-tl-r::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 30px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.sp-tl-r::-moz-range-thumb { width: 4px; height: 30px; border: 0; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.sp-tl-r:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.sp-tl-t { display: flex; justify-content: space-between; max-width: 25rem; margin-top: -0.25rem !important; font-variant-numeric: tabular-nums; }
 .sp-stem[aria-pressed='false'] { opacity: 0.4; }
 /* La voz en principal y coros: debajo, cuál es */
 .sp-stem.sub { position: relative; }

@@ -183,3 +183,14 @@ test('la tarjeta gráfica: se pide la potente y se nombra corto', async () => {
   }
   try { /* nada */ } finally { if (old) Object.defineProperty(globalThis, 'navigator', old); else delete globalThis.navigator; }
 });
+
+test('dónde suena una pista: de dB a 0..1, cada una comparada consigo misma', async () => {
+  const { levelsNorm } = await import('../js/stem-player.js').catch(() => ({}));
+  if (!levelsNorm) return; // stem-player.js necesita el navegador (AudioBuffer…)
+  const db = Float32Array.from([-90, -70, -60, -20, -18, -20, NaN, -35]);
+  const v = [...levelsNorm(db)];
+  assert.deepEqual(v.slice(0, 3), [0, 0, 0]); // silencio y lo que se cuela
+  assert.ok(v[3] > 0.9 && v[4] === 1);
+  assert.equal(v[6], 0); // aún sin medir
+  assert.ok(v[7] > 0.3 && v[7] < 0.6);
+});
