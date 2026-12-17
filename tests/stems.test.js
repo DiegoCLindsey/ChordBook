@@ -110,3 +110,24 @@ test('lo guardado: los paquetes de cada pista, tal cual, y lo que falta por sepa
   assert.deepEqual(missing([[1, 3.5], [11, 12]], [[0, 2]], 1), [[2, 3.5], [11, 12]]);
   assert.deepEqual(missing([[1, 3.5], [11, 12]], [[0, 2]]), []);
 });
+
+test('onnxF64toF32: las constantes float64 de un ONNX pasan a float32, sin cambiar de tamaño', async () => {
+  const { onnxF64toF32 } = await import('../js/stems.js');
+  // Un ModelProto mínimo: graph(7) { node(1) { name(3), attribute(5) { name(1), t(5) { dims(1), data_type(2)=11, raw_data(9) } } } }
+  const vint = (v) => { const o = []; do { let c = v & 127; v >>>= 7; if (v) c |= 128; o.push(c); } while (v); return o; };
+  const len = (f, bytes) => [(f << 3) | 2, ...vint(bytes.length), ...bytes];
+  const d = new Uint8Array(new Float64Array([0.5, -2.25, 3]).buffer);
+  const t = [8, 3, 16, 11, ...len(9, [...d])];
+  const at = [...len(1, [...new TextEncoder().encode('value')]), ...len(5, t)];
+  const node = [...len(3, [...new TextEncoder().encode('c')]), ...len(5, at)];
+  const model = new Uint8Array([8, 8, ...len(7, len(1, node))]);
+  const n0 = model.length;
+  assert.equal(onnxF64toF32(model), 1);
+  assert.equal(model.length, n0);
+  // El tensor, ya en float32: data_type 1 y los tres valores
+  const s = [...model].join(',');
+  assert.ok(s.includes('16,1,74,12,'), 'data_type FLOAT y raw_data de 12 bytes');
+  const p = [...model].findIndex((_, k) => model[k] === 74 && model[k + 1] === 12) + 2;
+  assert.deepEqual([...new Float32Array(model.slice(p, p + 12).buffer)], [0.5, -2.25, 3]);
+  assert.equal(onnxF64toF32(model), 0, 'ya no queda ninguna');
+});

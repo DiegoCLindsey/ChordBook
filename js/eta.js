@@ -17,10 +17,11 @@ export const KINDS = ['sep', 'chords', 'bass', 'lyrics', 'karaoke'];
 export const AFTER = ['chords', 'bass', 'lyrics', 'karaoke'];
 
 /** La media de lo medido, con lo nuevo (pesa la mitad: si el ordenador cambia, se nota pronto). */
-export function learn(speed, kind, secs, songSecs) {
+export function learn(speed, kind, secs, songSecs, how = undefined) {
   if (!(songSecs >= 5) || !(secs > 0) || !KINDS.includes(kind)) return speed;
-  const r = secs / songSecs, old = speed[kind];
-  return { ...speed, [kind]: { r: old ? (old.r + r) / 2 : r, n: (old?.n || 0) + 1 } };
+  // how: con qué se ha hecho (la tarjeta gráfica o el procesador); si cambia, lo de antes no vale
+  const r = secs / songSecs, old = speed[kind]?.how === how ? speed[kind] : null;
+  return { ...speed, [kind]: { r: old ? (old.r + r) / 2 : r, n: (old?.n || 0) + 1, ...(how ? { how } : {}) } };
 }
 export const rateOf = (speed, kind) => speed?.[kind]?.r ?? RATE0[kind];
 export const measured = (speed, kind) => !!speed?.[kind];
