@@ -1365,7 +1365,8 @@ function batchEnded(m) {
   batchNext();
 }
 /** ¿Se puede separar otra a la vez, en la segunda tarjeta? (la primera ya separa con la suya) */
-const sideOk = () => gpus.length > 1 && !sideNo && !sideJob && !batch.side && !!sepJob?.gpu && gpuEngine && !!freeGpu();
+// (y con memoria de sobra: cada una tiene el modelo entero cargado; el navegador dice hasta 8 GB)
+const sideOk = () => gpus.length > 1 && (navigator.deviceMemory || 8) >= 8 && !sideNo && !sideJob && !batch.side && !!sepJob?.gpu && gpuEngine && !!freeGpu();
 const sepBusy = () => !!(sepJob || sideJob || batch.sep || batch.side);
 function batchSep() {
   if (!batch.wait.length) return;
