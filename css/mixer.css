@@ -141,6 +141,9 @@ span.mx-ch-c { border: 1px solid var(--line); border-radius: 10px; background: v
 .mx-ch-f button[hidden] { display: none; }
 .mx-ch-f button:disabled { opacity: 0.45; cursor: default; }
 .mx-seg[hidden] { display: none; }
+.mx-ch-stems { flex-wrap: wrap; width: fit-content; margin: 6px 0 2px; }
+.mx-ch-stems button:disabled { opacity: .4; }
+.mx-ch-stems button.got:not([aria-pressed=true])::after { content: ' ✓'; color: var(--accent); }
 .mx-gain-h small { font-weight: 400; color: var(--muted); }
 .mx-st progress { width: 100%; accent-color: var(--accent); }
 .mx-st progress[hidden], .mx-st [hidden] { display: none; }
