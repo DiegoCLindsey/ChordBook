@@ -22,6 +22,7 @@ import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURC
 import { STEMS, PARTS, REST, visibleParts, loadStems, stemsBytes, putStemsBytes, stemsSpan, canPlayStems, stemsList, modelsList, deleteStems, deleteAllStems, deleteModel, mb, FILES, ORT_GPU, CHORD_FILES, LYRICS_FILES, KARAOKE_FILES } from './stems.js';
 import { StemPlayer, stemLevels, levelsNorm } from './stem-player.js';
 import { ChordSynth } from './harmony.js';
+import { extractPlan, extractAll } from './ai-extract.js';
 import { getKeep, setKeep, storeIncoming, partialKeys, forgetPartial, forgetAllPartial, canMix, trimStored } from './stems-keep.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -1282,15 +1283,19 @@ const SYN = [
   { id: 'bass', emoji: '🎵', name: 'Bajo', bass: true, gain: 0.2 },
 ];
 const SYN_ON_KEY = 'chordbook.synthOn';
-const syn = { key: null, got: {}, on: new Set(), ctx: null, out: null, synth: null, sig: '' };
+const syn = { key: null, got: {}, on: new Set(), ctx: null, out: null, synth: null, sig: '', plan: 0, job: null };
 try { const v = JSON.parse(kv.get(SYN_ON_KEY) || '[]'); if (Array.isArray(v)) syn.on = new Set(v.filter((x) => SYN.some((y) => y.id === x))); } catch { /* ninguna */ }
 const synReq = (kind, key) => new Request(new URL(`ai/${kind}/${encodeURIComponent(key)}`, location.href).href);
 /** Lo guardado de una canción (enlace de audio): lo corregido a mano, si lo hay, o lo sacado. */
 async function synLoad(key, force = false) {
   if (!force && key === syn.key) return;
-  syn.key = key; syn.got = {}; syn.sig = '';
+  syn.key = key; syn.got = {}; syn.sig = ''; syn.plan = 0;
   synDraw();
   if (!key || !('caches' in self)) return;
+  // Con las pistas aquí: lo que aún se puede sacar de ellas (en este dispositivo, sin el mezclador)
+  if (stemsOk && stemsHere.has(key)) {
+    loadStems(key).then((st) => (st ? extractPlan(key, st) : [])).then((pl) => { if (syn.key === key) { syn.plan = pl.length; syn.planIds = pl.map((x) => x.id); synDraw(); } }).catch(() => {});
+  }
   try {
     const c = await caches.open('chordbook.ai');
     const rs = await Promise.all(SYN.map((x) => c.match(x.id === 'bass' ? synReq('bass', key) : synReq('chords', x.id === 'all' ? key : `${key}#${x.id}`))));
@@ -1308,16 +1313,20 @@ const synHas = () => SYN.filter((x) => syn.got[x.id]);
 function synDraw() {
   const box = document.getElementById('sp-syn');
   if (!box) return;
-  const has = synHas();
-  box.hidden = !has.length || !study.loaded || study.loaded !== syn.key;
+  const has = synHas(), job = syn.job?.key === syn.key ? syn.job : null;
+  box.hidden = (!has.length && !syn.plan && !job) || !study.loaded || study.loaded !== syn.key;
   if (box.hidden) return;
-  const all = has.every((x) => syn.on.has(x.id));
-  box.innerHTML = `<small class="muted">Sintetizado</small>${has.map((x) => `<button type="button" class="chip-btn sp-syn-b" data-syn="${x.id}" aria-pressed="${syn.on.has(x.id)}" title="${esc(x.name)}: lo sacado en el mezclador, sintetizado, a la vez que la canción" aria-label="${esc(x.name)} sintetizado"><span class="emo">${x.emoji}</span></button>`).join('')}${has.length > 1 ? `<button type="button" class="chip-btn sp-syn-all" data-syn="*" aria-pressed="${all}" title="${all ? 'Quitar todas' : 'Todas las pistas sintetizadas a la vez'}">Todas</button>` : ''}`;
+  const all = has.length && has.every((x) => syn.on.has(x.id));
+  const NM = { all: 'acordes', guitar: 'guitarra', piano: 'piano', other: 'otros', bass: 'bajo' };
+  const get = job ? `<button type="button" class="chip-btn sp-syn-get" data-syn="get" aria-pressed="true" title="Parar">■</button><small class="sp-syn-msg muted" role="status">${esc(job.msg)}</small>`
+    : syn.plan ? `<button type="button" class="chip-btn sp-syn-get" data-syn="get" title="Sacar de las pistas de este dispositivo (con el procesador; la primera vez descarga el modelo de acordes, unos 24 MB): ${esc((syn.planIds || []).map((x) => NM[x]).join(', '))}">✨ ${has.length ? 'Sacar lo que falta' : 'Sacar acordes'}</button>${syn.err ? `<small class="sp-syn-msg muted" role="status">${esc(syn.err)}</small>` : ''}` : '';
+  box.innerHTML = `<small class="muted">Sintetizado</small>${has.map((x) => `<button type="button" class="chip-btn sp-syn-b" data-syn="${x.id}" aria-pressed="${syn.on.has(x.id)}" title="${esc(x.name)}: lo sacado en el mezclador, sintetizado, a la vez que la canción" aria-label="${esc(x.name)} sintetizado"><span class="emo">${x.emoji}</span></button>`).join('')}${has.length > 1 ? `<button type="button" class="chip-btn sp-syn-all" data-syn="*" aria-pressed="${all}" title="${all ? 'Quitar todas' : 'Todas las pistas sintetizadas a la vez'}">Todas</button>` : ''}${get}`;
 }
 function synClick(e) {
   const b = e.target.closest('[data-syn]');
   if (!b) return;
   const id = b.dataset.syn, has = synHas().map((x) => x.id);
+  if (id === 'get') return synGet();
   if (id === '*') { const all = has.every((x) => syn.on.has(x)); for (const x of has) { if (all) syn.on.delete(x); else syn.on.add(x); } } else if (syn.on.has(id)) syn.on.delete(id); else syn.on.add(id);
   kv.set(SYN_ON_KEY, JSON.stringify([...syn.on])).catch(() => {});
   // Con el toque (el navegador solo deja sonar así)
@@ -1330,6 +1339,37 @@ function synClick(e) {
   syn.sig = '';
   synDraw();
   synTick();
+}
+/**
+ * Sacar acordes (de todo y de cada pista) y la línea de bajo de las pistas de este dispositivo,
+ * aquí mismo (también en el móvil). Con la pantalla encendida mientras tanto, si se deja.
+ */
+async function synGet() {
+  if (syn.job) { syn.job.stop = true; syn.job.worker?.terminate(); return; }
+  const key = syn.key;
+  if (!key) return;
+  const job = syn.job = { key, msg: 'Empezando…', stop: false, worker: null };
+  syn.err = '';
+  let lock = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* sin bloqueo */ }
+  synDraw();
+  let n = 0;
+  try {
+    const st = await loadStems(key);
+    if (!st) throw new Error('no están las pistas');
+    n = await extractAll(key, st, {
+      note: (t) => { job.msg = t; const m = document.querySelector('#sp-syn .sp-syn-msg'); if (m) m.textContent = t; },
+      stop: () => job.stop,
+      onWorker: (w) => { job.worker = w; },
+    });
+    if (job.stop) syn.err = n ? `Parado (${n} sacado${n > 1 ? 's' : ''}).` : 'Parado.';
+  } catch (e) {
+    syn.err = job.stop ? 'Parado.' : `No se ha podido: ${e?.message || e}`;
+  } finally {
+    lock?.release().catch(() => {});
+    syn.job = null;
+    if (syn.key === key) synLoad(key, true); else synDraw();
+  }
 }
 /** Cada poco: lo que tiene que sonar (si cambia, de nuevo) y por dónde va la canción. */
 function synTick() {
@@ -1388,6 +1428,7 @@ async function refreshStems() {
   } catch { stemsHere = new Set(); stemsKara = new Set(); }
   study.ctrl?.refresh?.();
   studyResrc();
+  if (syn.key && stemsHere.has(syn.key) && !syn.plan) synLoad(syn.key, true); // han llegado: ya se puede sacar de ellas
   syncShare();
   syncAcctStems();
 }

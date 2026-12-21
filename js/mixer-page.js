@@ -21,6 +21,7 @@ import { STEMS, ORT_GPU, gpuList, PARTS, visibleParts, KARAOKE_FILES, OUT_SR, MO
 import { StemPlayer, decodeBlock } from './stem-player.js';
 import { chordOf } from './chords-ai.js';
 import { bassLine, octaveOf, snapChords } from './bass.js';
+import { HARM, harmOf, stemHas } from './ai-extract.js';
 import { splitLines, lyricsText, parseLyrics, buildSong } from './lyrics-ai.js';
 import { scoreOf, beatsOf, keyOfChords, fromSheet } from './score.js';
 import { plan as etaPlan, learn, measured, rateOf, span, endsAt, DUR0 } from './eta.js';
@@ -393,8 +394,6 @@ try { const v = localStorage.getItem('chordbook.mixer.chstem'); if (CH_STEMS[v])
 const chKey = (key = stemKey, stem = chStem) => (stem === 'all' || bassOn() ? key : `${key}#${stem}`);
 /** Con qué timbre se tocan: la guitarra rasgueada, el piano como un piano; lo demás, como siempre. */
 const chVoice = () => (!aiOn() || bassOn() ? null : chStem === 'guitar' || chStem === 'piano' ? chStem : null);
-/** Si unas pistas tienen algo en la capa i (al guardar solo voz y resto, las demás no están). */
-const stemHas = (st, i) => !!st?.segs?.some((seg) => seg.stems[i]?.length);
 const aiGot = (key = stemKey) => (bassOn() ? bassLines.get(key) : aiChords.get(chKey(key)));
 let aiJob = null, aiMsg = '', aiReady = false;
 modelReady(CHORD_FILES).then((ok) => { aiReady = ok; recState(); }).catch(() => {});
@@ -423,7 +422,6 @@ async function aiSave(key, v, bass = false) {
   try { await (await caches.open(AI_CACHE)).put((bass ? bassReq : aiReq)(key), new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } })); } catch { /* sin sitio */ }
   say({ type: 'aiChanged', key: key.replace(/#(guitar|piano|other)$/, '') }); // el reproductor de la app los sintetiza
 }
-const HARM = STEMS.map((x, i) => i).filter((i) => !['drums', 'vocals'].includes(STEMS[i].id)); // sin batería ni voz
 /** De dónde se sacarían: las pistas separadas o lo grabado. */
 function aiSource(kind = bassOn() ? 'bass' : 'chords', stem = chStem) {
   const st = stemsOf(), tape = stemKey && tapes.get(stemKey), heard = tape ? tape.secs() : 0;
@@ -451,7 +449,7 @@ async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true)
       }
       note(`Juntando las pistas… ${Math.round(((k + 1) / blocks) * 100)} %`);
     }
-    return { x, sr: OUT_SR, from: which === HARM ? 'de las pistas, sin batería ni voz' : `de la pista de ${which.map((i) => STEMS[i].name.toLowerCase()).join(' y ')}` };
+    return { x, sr: OUT_SR, from: which.length > 1 ? 'de las pistas, sin batería ni voz' : which[0] >= STEMS.length ? 'de la pista del resto (sin voz)' : `de la pista de ${STEMS[which[0]].name.toLowerCase()}` };
   }
   const tape = tapes.get(stemKey), runs = tape.runs(0.2), end = runs.at(-1)[1];
   const [L, R] = tape.read(0, Math.ceil(end * tape.sr)), x = new Float32Array(L.length);
@@ -512,7 +510,7 @@ async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = nu
       aiReady = true;
     }
     const t0 = performance.now();
-    const { x, sr, from } = await aiAudio(stem === 'all' ? HARM : [CH_STEMS[stem].i], undefined, st || stemsOf());
+    const { x, sr, from } = await aiAudio(stem === 'all' ? (st || stemsOf() ? harmOf(st || stemsOf()) : HARM) : [CH_STEMS[stem].i], undefined, st || stemsOf());
     const secs = x.length / sr;
     noteDur(key, secs);
     const r = await new Promise((res, rej) => {
