@@ -163,3 +163,32 @@ test('cómo suena un acorde en guitarra y en piano', async () => {
   assert.equal(starts.length, 5);
   assert.ok(starts[4] - starts[0] > 0.08);
 });
+
+test('varias pistas sintetizadas siguiendo a un reproductor (y al saltar, desde ahí)', async () => {
+  const { ChordSynth } = await import('../js/harmony.js');
+  const notes = [];
+  let buses = 0;
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+  const node = () => ({ gain: param(), frequency: param(), Q: param(), connect(x) { return x || this; }, disconnect() {}, start(at) { notes.push(at); }, stop() {} });
+  const ctx = { currentTime: 10, destination: {}, createGain: () => { buses++; return node(); }, createOscillator: node, createBiquadFilter: node };
+  const s = new ChordSynth(ctx);
+  const chords = [[0, 2, 0, ''], [2, 2, 9, 'm'], [4, 2, 5, '']], bass = [[0, 1, 0, '', null, 36], [1, 1, 7, '', null, 43], [2, 1, 9, '', null, 45]];
+  s.set([{ ev: chords, voice: 'piano' }, { ev: bass, bass: true }, { ev: [] }]);
+  assert.equal(s.tracks.length, 2); // la vacía, fuera
+  s.sync(0.5);
+  // Lo que toca hasta el segundo 2: el Do (en curso, desde ya) y dos notas del bajo
+  assert.ok(notes.length > 0 && notes.every((a) => a >= 10 && a < 11.6));
+  const n1 = notes.length;
+  s.sync(0.5); // nada nuevo
+  assert.equal(notes.length, n1);
+  ctx.currentTime = 11; s.sync(1.5); // sigue: el La menor y la nota del segundo 2
+  assert.ok(notes.length > n1);
+  assert.ok(notes.slice(n1).every((a) => Math.abs(a - 11.53) < 0.05));
+  // Un salto (o parar): corta y vuelve a empezar desde ahí
+  const b0 = buses;
+  ctx.currentTime = 11.2; s.sync(4.5);
+  assert.ok(buses > b0);
+  assert.ok(notes.at(-1) >= 11.2 && notes.at(-1) < 11.3);
+  s.sync(null);
+  assert.equal(s.playing, false);
+});

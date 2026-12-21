@@ -355,57 +355,113 @@ export function voicing(root, suffix, voice = 'piano') {
   return [lo, lo + 12, ...hi];
 }
 /**
- * Toca unos acordes sintetizados en un AudioContext (en el tono off), desde el primero o desde el
- * segundo `from` de la canción (el que suena entonces, por lo que le queda). Con `bass`, solo
- * las notas del bajo (en su octava, e[5], si se sabe). voice: con qué suena ('guitar' rasgueada,
- * 'piano' o, si no, un órgano suave con su bajo).
- * Devuelve { stop, dur }; onAt(i) avisa del que empieza a sonar (y -1 al acabar).
+ * Las notas de un acorde (o de una nota del bajo) e = [t, d, raíz, sufijo, bajo?, midi?] en out,
+ * desde at (del AudioContext) durante d segundos, en el tono off. Con `bass`, solo la nota del bajo
+ * (en su octava, e[5], si se sabe); voice: con qué suena ('guitar' rasgueada, 'piano' o, si no, un
+ * órgano suave con su bajo).
  */
-export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from = null, bass = false, voice = null } = {}) {
-  const out = ctx.createGain(), hz = (m) => 440 * 2 ** ((m - 69) / 12), timers = [];
-  out.gain.value = gain; out.connect(ctx.destination);
+export function chordNotes(ctx, out, e, at, d, { off = 0, bass = false, voice = null } = {}) {
+  const hz = (m) => 440 * 2 ** ((m - 69) / 12);
   // fall: hasta dónde baja tras el ataque (y en cuánto); bright: un filtro que se va cerrando (cuerda)
-  const note = (m, at, d, type, g, { fall = 0.5, decay = 0.4, bright = 0 } = {}) => {
-    const o = ctx.createOscillator(), e = ctx.createGain();
+  const note = (m, a, dd, type, g, { fall = 0.5, decay = 0.4, bright = 0 } = {}) => {
+    const o = ctx.createOscillator(), env = ctx.createGain();
     o.type = type; o.frequency.value = hz(m);
-    e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(g, at + 0.012);
-    e.gain.exponentialRampToValueAtTime(g * fall, at + Math.max(0.02, Math.min(d, decay)));
-    e.gain.setValueAtTime(g * fall, at + Math.max(0.02, d - 0.06));
-    e.gain.linearRampToValueAtTime(0, at + d);
+    env.gain.setValueAtTime(0, a); env.gain.linearRampToValueAtTime(g, a + 0.012);
+    env.gain.exponentialRampToValueAtTime(g * fall, a + Math.max(0.02, Math.min(dd, decay)));
+    env.gain.setValueAtTime(g * fall, a + Math.max(0.02, dd - 0.06));
+    env.gain.linearRampToValueAtTime(0, a + dd);
     let src = o;
     if (bright && ctx.createBiquadFilter) {
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass'; f.Q.value = 0.7;
-      f.frequency.setValueAtTime(bright, at); f.frequency.exponentialRampToValueAtTime(Math.max(300, bright / 5), at + Math.max(0.05, Math.min(d, 1.2)));
+      f.frequency.setValueAtTime(bright, a); f.frequency.exponentialRampToValueAtTime(Math.max(300, bright / 5), a + Math.max(0.05, Math.min(dd, 1.2)));
       src = o.connect(f);
     }
-    src.connect(e).connect(out); o.start(at); o.stop(at + d + 0.05);
+    src.connect(env).connect(out); o.start(a); o.stop(a + dd + 0.05);
   };
+  const root = mod12(e[2] + off);
+  if (bass) {
+    // Solo el bajo: la nota (en su octava, si se sabe) y su octava de arriba, para oírla en altavoces pequeños
+    const m = Number.isFinite(e[5]) ? e[5] + off : 28 + mod12(root - 4);
+    note(m, at, d, 'triangle', 0.7);
+    note(m + 12, at, d, 'sine', 0.3);
+  } else if (voice === 'guitar' || voice === 'piano') {
+    // Rasgueado (de grave a agudo) o a la vez, y cada nota se apaga como en el instrumento
+    const ms = voicing(root, e[3], voice), gtr = voice === 'guitar';
+    ms.forEach((m, k) => {
+      const a = at + (gtr ? k * 0.022 : 0), dd = Math.max(0.05, d - (a - at));
+      if (gtr) note(m, a, dd, 'sawtooth', 0.16, { fall: 0.12, decay: 1.6, bright: 3200 });
+      else { note(m, a, dd, 'triangle', 0.24, { fall: 0.18, decay: 1.4 }); note(m + 12, a, dd, 'sine', 0.06, { fall: 0.1, decay: 0.8 }); }
+    });
+  } else {
+    for (const x of IV(e[3])) note(57 + mod12(root + x - 9), at, d, 'triangle', 0.25);
+    note(36 + root, at, d, 'sine', 0.5);
+  }
+}
+/**
+ * Toca unos acordes sintetizados en un AudioContext (en el tono off), desde el primero o desde el
+ * segundo `from` de la canción (el que suena entonces, por lo que le queda). bass y voice:
+ * como en chordNotes.
+ * Devuelve { stop, dur }; onAt(i) avisa del que empieza a sonar (y -1 al acabar).
+ */
+export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from = null, bass = false, voice = null } = {}) {
+  const out = ctx.createGain(), timers = [];
+  out.gain.value = gain; out.connect(ctx.destination);
   const t0 = Number.isFinite(from) ? from : ev[0]?.[0] || 0, start = ctx.currentTime + 0.1;
   let end = 0;
   ev.forEach((e, i) => {
     if (e[0] + e[1] <= t0 + 0.05) return; // ya pasó
-    const at = start + Math.max(0, e[0] - t0), d = e[1] - Math.max(0, t0 - e[0]), root = mod12(e[2] + off);
-    if (bass) {
-      // Solo el bajo: la nota (en su octava, si se sabe) y su octava de arriba, para oírla en altavoces pequeños
-      const m = Number.isFinite(e[5]) ? e[5] + off : 28 + mod12(root - 4);
-      note(m, at, d, 'triangle', 0.7);
-      note(m + 12, at, d, 'sine', 0.3);
-    } else if (voice === 'guitar' || voice === 'piano') {
-      // Rasgueado (de grave a agudo) o a la vez, y cada nota se apaga como en el instrumento
-      const ms = voicing(root, e[3], voice), gtr = voice === 'guitar';
-      ms.forEach((m, k) => {
-        const a = at + (gtr ? k * 0.022 : 0), dd = Math.max(0.05, d - (a - at));
-        if (gtr) note(m, a, dd, 'sawtooth', 0.16, { fall: 0.12, decay: 1.6, bright: 3200 });
-        else { note(m, a, dd, 'triangle', 0.24, { fall: 0.18, decay: 1.4 }); note(m + 12, a, dd, 'sine', 0.06, { fall: 0.1, decay: 0.8 }); }
-      });
-    } else {
-      for (const x of IV(e[3])) note(57 + mod12(root + x - 9), at, d, 'triangle', 0.25);
-      note(36 + root, at, d, 'sine', 0.5);
-    }
+    const at = start + Math.max(0, e[0] - t0), d = e[1] - Math.max(0, t0 - e[0]);
+    chordNotes(ctx, out, e, at, d, { off, bass, voice });
     if (onAt) timers.push(setTimeout(() => onAt(i), (at - ctx.currentTime) * 1000));
     end = Math.max(end, at - start + d);
   });
   if (onAt) timers.push(setTimeout(() => onAt(-1), (start - ctx.currentTime + end) * 1000 + 50));
   return { dur: end, stop: () => { timers.forEach(clearTimeout); out.disconnect(); } };
+}
+
+/**
+ * Varias pistas sintetizadas a la vez, siguiendo a un reproductor: sync(t) con el segundo de la
+ * canción (o null, parado) cada poco; va programando lo que toca en el próximo segundo y medio y,
+ * si la canción salta (o el reloj se va más de 0,3 s), corta y vuelve a empezar desde ahí.
+ * tracks: [{ ev, voice, bass, gain }].
+ */
+export class ChordSynth {
+  constructor(ctx, dest = ctx.destination) {
+    this.ctx = ctx; this.dest = dest; this.tracks = []; this.off = 0; this.bus = null; this.ahead = 1.5;
+  }
+  set(tracks, off = 0) {
+    this.tracks = tracks.filter((x) => x.ev?.length).map((x) => ({ ...x, k: 0, out: null }));
+    this.off = off;
+    this.reset();
+  }
+  reset() {
+    const b = this.bus;
+    this.bus = null;
+    if (!b) return;
+    try { b.gain.setTargetAtTime(0, this.ctx.currentTime, 0.015); } catch { /* da igual */ }
+    setTimeout(() => b.disconnect(), 120);
+  }
+  get playing() { return !!this.bus; }
+  sync(t) {
+    if (!Number.isFinite(t) || !this.tracks.length) return this.reset();
+    const ctx = this.ctx, now = ctx.currentTime;
+    if (this.bus && Math.abs(this.base + (now - this.ctx0) - t) > 0.3) this.reset();
+    if (!this.bus) {
+      this.bus = ctx.createGain(); this.bus.gain.value = 1; this.bus.connect(this.dest);
+      this.base = t; this.ctx0 = now + 0.03;
+      for (const x of this.tracks) {
+        x.out = ctx.createGain(); x.out.gain.value = x.gain ?? 0.16; x.out.connect(this.bus);
+        x.k = x.ev.findIndex((e) => e[0] + e[1] > t + 0.05);
+        if (x.k < 0) x.k = x.ev.length;
+      }
+    }
+    const until = this.base + (now - this.ctx0) + this.ahead;
+    for (const x of this.tracks) {
+      while (x.k < x.ev.length && x.ev[x.k][0] < until) {
+        const e = x.ev[x.k++], s0 = Math.max(e[0], this.base), d = e[0] + e[1] - s0;
+        if (d > 0.05) chordNotes(ctx, x.out, e, this.ctx0 + (s0 - this.base), d, { off: this.off, bass: x.bass, voice: x.voice });
+      }
+    }
+  }
 }
