@@ -374,6 +374,37 @@ function drawChords(force = false) {
 }
 setInterval(() => drawChords(), 250);
 
+// ---------- Versión nueva ----------
+// Esta ventana se abre desde ChordBook y puede pasar horas abierta: si sale una versión nueva (el
+// service worker la tiene esperando, o la app ya se ha actualizado), lo dice y se actualiza aquí
+// (recargando: si estaba filtrando, hay que volver a pulsar «Empezar»).
+let swReg = null, swReload = false;
+function newVersion(why) {
+  const el = $('#mx-new');
+  el.hidden = false;
+  el.querySelector('span').textContent = why;
+  const busy = sepJob || sideJob || aiJob || lyJob || kaJob || batch.on || mass.on;
+  $('#mx-new-go').title = `${busy ? 'Ahora hay algo en marcha: se cortará. ' : ''}Recarga esta ventana con la versión nueva${stream ? ' (luego, vuelve a pulsar «Empezar»)' : ''}`;
+}
+$('#mx-new-go').addEventListener('click', () => {
+  if (swReg?.waiting) { swReload = true; swReg.waiting.postMessage('skipWaiting'); setTimeout(() => location.reload(), 3000); } else location.reload();
+});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReload) location.reload();
+    else newVersion('ChordBook se ha actualizado. Esta ventana sigue con la versión de antes: actualízala para tener lo nuevo.');
+  });
+  navigator.serviceWorker.getRegistration().then((reg) => {
+    if (!reg) return;
+    swReg = reg;
+    const check = () => { if (reg.waiting && navigator.serviceWorker.controller) newVersion('Hay una versión nueva de ChordBook. Esta ventana sigue con la de antes.'); };
+    check();
+    reg.addEventListener('updatefound', () => { const w = reg.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') check(); }); });
+    reg.update().catch(() => {});
+    setInterval(() => reg.update().catch(() => {}), 20 * 60e3);
+  }).catch(() => {});
+}
+
 // ---------- Acordes con IA (de toda la canción) ----------
 // Con el modelo de acordes (chords-ai.js, 9 MB, se descarga al usarlo por primera vez), de las
 // pistas separadas sin batería ni voz (el bajo, guitarra, piano y otros: se oye mejor la armonía)
@@ -2471,8 +2502,8 @@ function buildInputs(key = stemKey) {
 /** Monta la canción (si hace falta, o a la fuerza); devuelve lo montado. */
 function build(key = stemKey, force = false) {
   const inp = buildInputs(key), d = drafts.get(key);
-  // Sin letra: solo si se sabe que no tiene (instrumental) y hay acordes
-  if (!inp.lines.length && (!lyrics.get(key) || !inp.ev.length)) return d || null;
+  // Sin letra (instrumental, o aún sin sacar): solo con los acordes; al llegar la letra, se vuelve a montar
+  if (!inp.lines.length && !inp.ev.length) return d || null;
   if (d && !force && (d.sig === inp.sig || !d.auto)) return d;
   const times = [], text = buildSong(inp.lines, inp.ev, chordName, { times });
   const nd = { text, times, base: times.filter((t) => t != null), auto: true, sig: inp.sig, from: inp.from, snap: inp.snap, reviewed: false, savedAt: d?.savedAt || null, at: Date.now() };
@@ -2668,9 +2699,9 @@ function stepInfo(n) {
   }
   const d = drafts.get(key);
   if (n === 4) {
-    if (d) return { state: stale() ? 'ready' : 'done', sum: `Montada${d.auto ? '' : ' · corregida a mano'}${stale() ? ' · hay cambios: vuelve a montarla' : ''}` };
-    if (noLyrics(lyrics.get(key)) && !buildInputs(key).ev.length) return { state: 'blocked', sum: 'Sin letra: hacen falta los acordes (paso 2)' };
-    return lyrics.get(key) ? { state: 'ready', sum: 'Se monta sola' } : { state: 'blocked', sum: 'Hace falta la letra (paso 3; si no tiene, «Es instrumental»)' };
+    const l = lyrics.get(key), only = !lyLines(l).length ? (l ? ' · sin letra' : ' · solo acordes: la letra, al sacarla (paso 3)') : '';
+    if (d) return { state: stale() ? 'ready' : 'done', sum: `Montada${only}${d.auto ? '' : ' · corregida a mano'}${stale() ? ' · hay cambios: vuelve a montarla' : ''}` };
+    return buildInputs(key).ev.length ? { state: 'ready', sum: 'Se monta sola' } : { state: 'blocked', sum: 'Hacen falta los acordes (paso 2)' };
   }
   if (n === 5) return d ? (d.reviewed ? { state: 'done', sum: 'Repasada' } : { state: 'ready', sum: 'Sin repasar' }) : { state: 'blocked', sum: '' };
   if (n === 6) return d ? (d.savedAt ? { state: 'done', sum: `Guardada en ChordBook ${ago(d.savedAt)}` } : { state: 'ready', sum: d.reviewed ? 'Lista para guardar' : '' }) : { state: 'blocked', sum: '' };
@@ -2689,7 +2720,7 @@ function drawSteps(force = false) {
     saveSteps();
     drawStems(); chordsDirty = true; drawChords(true); drawLyrics(true);
   }
-  if (key && lyrics.get(key) && !allJob) build(key); // se monta sola (si no está corregida a mano)
+  if (key && (lyrics.get(key) || aiChords.get(key)) && !allJob) build(key); // se monta sola (si no está corregida a mano)
   for (let n = 1; n <= 6; n++) {
     const el = $(`#mx-s${n}`), info = stepInfo(n), open = stepOpen.has(n);
     el.dataset.state = info.state;

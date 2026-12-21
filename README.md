@@ -272,7 +272,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     arranca sola: el navegador pide un toque.
   - **Mezclador** (el icono de deslizadores en el pie del reproductor; Chrome o Edge en el ordenador): abre una
     pestaña aparte (`mixer.html`; en Chrome se pone al lado de ChordBook con «Añadir pestaña a la
-    vista dividida», y la primera vez lo recuerda), con los colores de la app (día o noche, según
+    vista dividida», y la primera vez lo recuerda; si sale una versión nueva de ChordBook mientras
+    está abierta, arriba lo dice y **Actualizar** la recarga con ella), con los colores de la app (día o noche, según
     Ajustes → Tema, y si se cambia, cambia también; el mapa de frecuencias va siempre en oscuro,
     como una pantalla; con una canción de Spotify sonando, el acento es el de su portada, como en
     el reproductor). Tiene tres pestañas. **De la canción a la hoja** (la de entrada) saca
@@ -287,7 +288,8 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     50 ms por encima de −36 dB— o Whisper no oye nada, se toma como instrumental sin descargar el
     modelo; la hoja se monta entonces solo con los acordes, de cuatro en cuatro por línea, y
     «Sacarlo todo» llega al final igual), **4 Letra con acordes** (se monta sola en
-    cuanto están la letra y los acordes, y se vuelve a montar si cambian, mientras no se corrija a
+    cuanto hay acordes —sin letra aún, solo con ellos: la progresión, de cuatro en cuatro— y,
+    al llegar la letra, otra vez con ella, y se vuelve a montar si cambian, mientras no se corrija a
     mano; con **Ajustar los cambios de acorde a los golpes del bajo**, de entrada, cada cambio va
     al ataque de la nota del bajo más cercana a menos de 0,25 s que sea su bajo o su raíz, o a la
     más cercana a menos de 0,1 s: más justo que lo que da el modelo), **5 Revisar** (la **hoja**,
@@ -419,7 +421,12 @@ o al final, desde el primero). **Mínimo
     ChordBook**, debajo de lo que suena, sale la fila **Sintetizado** con lo sacado de esa canción
     (🎶 acordes de todo, 🎸, 🎹, 🎼 y 🎵 bajo; lo corregido a mano, si lo hay) y **Todas**: cada una
     se pone o se quita y suenan a la vez que la canción (el enlace o las pistas), en el tono en que
-    se ve, con el volumen del reproductor; lo puesto se recuerda. Por dentro, `ChordSynth` (en
+    se ve, con el volumen del reproductor; lo puesto se recuerda. **Solo sintetizado** (en el pie
+    del reproductor, en las canciones con algo sacado): en vez del enlace (o las pistas) suena solo
+    lo sintetizado, con su propio reloj (el del audio), su play y pausa y su barra de tiempo, que
+    marca dónde hay algo; dura lo que lo sacado y, si no hay nada elegido en la fila, suena todo.
+    Sirve también en el móvil, donde Spotify solo da 30 s. Se recuerda; en las canciones sin nada
+    sacado, suena el enlace. Por dentro, `ChordSynth` (en
     `js/harmony.js`) programa lo del próximo segundo y medio con el reloj de audio y, si la canción
     salta o el reloj se va más de 0,3 s, corta y vuelve a empezar desde ahí; al sacar o corregir algo
     en el mezclador, avisa al reproductor y se vuelve a leer. **Sin el mezclador** (en el móvil,
