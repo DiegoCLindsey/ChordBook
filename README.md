@@ -418,7 +418,14 @@ o al final, desde el primero). **Mínimo
     se ve, con el volumen del reproductor; lo puesto se recuerda. Por dentro, `ChordSynth` (en
     `js/harmony.js`) programa lo del próximo segundo y medio con el reloj de audio y, si la canción
     salta o el reloj se va más de 0,3 s, corta y vuelve a empezar desde ahí; al sacar o corregir algo
-    en el mezclador, avisa al reproductor y se vuelve a leer. **Bajo** (el tercer modo del panel): la línea de bajo, nota a nota, de la pista de bajo
+    en el mezclador, avisa al reproductor y se vuelve a leer. **Sin el mezclador** (en el móvil,
+    por ejemplo, con las pistas que han llegado de otro dispositivo): si la canción tiene pistas en
+    ese dispositivo y falta algo por sacar, la fila lleva **✨ Sacar acordes** (o «Sacar lo que
+    falta»): con el procesador, uno tras otro, los acordes de todo, de cada pista que haya y la
+    línea de bajo; la primera vez descarga el modelo de acordes y su motor (unos 24 MB); deja la
+    pantalla encendida mientras tanto (si el navegador deja) y se para con ■. Con solo voz y resto
+    guardados, los acordes salen del resto (y sin bajo, que no está). Lo comparten el mezclador y el
+    reproductor en `js/ai-extract.js`. **Bajo** (el tercer modo del panel): la línea de bajo, nota a nota, de la pista de bajo
     (hace falta la canción separada; sin modelo, en `js/bass.js`): la frecuencia de cada tramo de
     10 ms con YIN (a 4 kHz, de 35 a 420 Hz, el primer valle bajo el umbral para no coger la octava
     de abajo), la afinación de la canción (la mediana de lo que se desvía), una mediana de 5 tramos
