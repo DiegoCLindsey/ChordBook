@@ -36,6 +36,8 @@ button {
   border: 1px solid var(--line); background: var(--raise); color: var(--ink); cursor: pointer;
 }
 button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.mx-new { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 18%, var(--raise)); font-size: 13px; }
+.mx-new[hidden] { display: none; }
 .mx-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .mx-song { color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mx-status { display: flex; align-items: center; gap: 10px; flex: none; font-size: 13px; color: var(--muted); }
