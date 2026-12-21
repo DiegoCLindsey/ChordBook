@@ -21,6 +21,7 @@ import { deviceInfo, deviceWhere, deviceLabel, cleanLabel, estPos, sendTargets, 
 import { parseAudio, audioOf, audioSrc, audioId, audioUrl, loadYouTubeApi, SOURCES } from './audio.js';
 import { STEMS, PARTS, REST, visibleParts, loadStems, stemsBytes, putStemsBytes, stemsSpan, canPlayStems, stemsList, modelsList, deleteStems, deleteAllStems, deleteModel, mb, FILES, ORT_GPU, CHORD_FILES, LYRICS_FILES, KARAOKE_FILES } from './stems.js';
 import { StemPlayer, stemLevels, levelsNorm } from './stem-player.js';
+import { ChordSynth } from './harmony.js';
 import { getKeep, setKeep, storeIncoming, partialKeys, forgetPartial, forgetAllPartial, canMix, trimStored } from './stems-keep.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -471,6 +472,7 @@ function mixerChannel() {
     // Mandar las pistas separadas a mis otros dispositivos (las sube la pestaña de la ventana)
     else if (m.type === 'stemsSend' && typeof m.audio === 'string' && mixer.song) sendStems(m);
     else if (m.type === 'stemsChanged') refreshStems(); // separadas o borradas en la ventana
+    else if (m.type === 'aiChanged' && m.key === syn.key) synLoad(m.key, true); // acordes o bajo sacados (o corregidos)
     // La canción montada en la ventana (letra con IA y acordes): al editor, para repasarla y guardarla
     else if (m.type === 'draft' && typeof m.text === 'string' && mixer.song) {
       const song = findSong(m.id);
@@ -716,6 +718,7 @@ function studyPanel() {
         </div>
         <div class="sp-prog" id="sp-prog" aria-hidden="true"><i></i></div>
         <div class="sp-frame" id="sp-frame">${Object.keys(SOURCES).map((src) => `<div class="sp-src" data-src="${src}" hidden><div id="sp-host-${src}"></div></div>`).join('')}<div class="sp-src" data-src="stems" hidden><div id="sp-host-stems" class="sp-stems"></div></div></div>
+        <div class="sp-syn" id="sp-syn" role="group" aria-label="Sintetizado: lo sacado en el mezclador" hidden></div>
         <p class="sp-wait small" id="sp-wait" role="status" hidden></p>
         <div class="sp-none" id="sp-none" hidden><p class="muted small">Esta canción no tiene enlace de audio.</p><button class="chip-btn" data-sp="link">Añadir enlace</button></div>
         <div class="sp-foot">
@@ -746,6 +749,8 @@ function studyPanel() {
     // Y la lente del reproductor se ajusta a su tamaño.
     new ResizeObserver(() => { document.body.style.setProperty('--dock-h', `${aside.offsetHeight}px`); fitLens(); }).observe(aside);
     steadyTick(studyTick, 250);
+    aside.querySelector('#sp-syn').addEventListener('click', synClick);
+    steadyTick(synTick, 200);
     // Si se mueve la hoja a mano, durante un rato no se la lleva a la sección que suena.
     const touched = () => { study.touched = performance.now(); };
     for (const ev of ['wheel', 'touchmove']) window.addEventListener(ev, touched, { passive: true });
@@ -812,6 +817,7 @@ function setStudyVolume(v) {
   state.settings.studyVol = Math.max(0, Math.min(100, Math.round(v)));
   persistLocal();
   study.ctrl?.volume?.(state.settings.studyVol);
+  if (syn.out) syn.out.gain.value = state.settings.studyVol / 100;
 }
 // ¿Spotify da canciones enteras en este navegador (hay sesión)? Se sabe por lo que dura lo que suena.
 const SP_FULL_KEY = 'chordbook.spotify-full';
@@ -1262,6 +1268,79 @@ function makeStems(host) {
     volume(v) { if (master) master.gain.value = v / 100; },
   };
   return p;
+}
+
+// ---------- Lo sacado en el mezclador, sintetizado, a la vez que la canción ----------
+// Los acordes (de toda la armonía o de cada pista) y la línea de bajo que guarda el mezclador en
+// este navegador: cada uno se pone o se quita, o todos a la vez, y suenan con lo que esté sonando
+// (el enlace o las pistas), en el tono en que se ve la canción.
+const SYN = [
+  { id: 'all', emoji: '🎶', name: 'Acordes (todo)', gain: 0.12 },
+  { id: 'guitar', emoji: '🎸', name: 'Guitarra', voice: 'guitar', gain: 0.16 },
+  { id: 'piano', emoji: '🎹', name: 'Piano', voice: 'piano', gain: 0.16 },
+  { id: 'other', emoji: '🎼', name: 'Otros', gain: 0.12 },
+  { id: 'bass', emoji: '🎵', name: 'Bajo', bass: true, gain: 0.2 },
+];
+const SYN_ON_KEY = 'chordbook.synthOn';
+const syn = { key: null, got: {}, on: new Set(), ctx: null, out: null, synth: null, sig: '' };
+try { const v = JSON.parse(kv.get(SYN_ON_KEY) || '[]'); if (Array.isArray(v)) syn.on = new Set(v.filter((x) => SYN.some((y) => y.id === x))); } catch { /* ninguna */ }
+const synReq = (kind, key) => new Request(new URL(`ai/${kind}/${encodeURIComponent(key)}`, location.href).href);
+/** Lo guardado de una canción (enlace de audio): lo corregido a mano, si lo hay, o lo sacado. */
+async function synLoad(key, force = false) {
+  if (!force && key === syn.key) return;
+  syn.key = key; syn.got = {}; syn.sig = '';
+  synDraw();
+  if (!key || !('caches' in self)) return;
+  try {
+    const c = await caches.open('chordbook.ai');
+    const rs = await Promise.all(SYN.map((x) => c.match(x.id === 'bass' ? synReq('bass', key) : synReq('chords', x.id === 'all' ? key : `${key}#${x.id}`))));
+    const got = {};
+    for (let i = 0; i < SYN.length; i++) {
+      const v = rs[i] ? await rs[i].json().catch(() => null) : null, ev = v?.edit?.ev || v?.ev;
+      if (Array.isArray(ev) && ev.length) got[SYN[i].id] = ev;
+    }
+    if (syn.key !== key) return;
+    syn.got = got; syn.sig = '';
+    synDraw();
+  } catch { /* sin caché */ }
+}
+const synHas = () => SYN.filter((x) => syn.got[x.id]);
+function synDraw() {
+  const box = document.getElementById('sp-syn');
+  if (!box) return;
+  const has = synHas();
+  box.hidden = !has.length || !study.loaded || study.loaded !== syn.key;
+  if (box.hidden) return;
+  const all = has.every((x) => syn.on.has(x.id));
+  box.innerHTML = `<small class="muted">Sintetizado</small>${has.map((x) => `<button type="button" class="chip-btn sp-syn-b" data-syn="${x.id}" aria-pressed="${syn.on.has(x.id)}" title="${esc(x.name)}: lo sacado en el mezclador, sintetizado, a la vez que la canción" aria-label="${esc(x.name)} sintetizado"><span class="emo">${x.emoji}</span></button>`).join('')}${has.length > 1 ? `<button type="button" class="chip-btn sp-syn-all" data-syn="*" aria-pressed="${all}" title="${all ? 'Quitar todas' : 'Todas las pistas sintetizadas a la vez'}">Todas</button>` : ''}`;
+}
+function synClick(e) {
+  const b = e.target.closest('[data-syn]');
+  if (!b) return;
+  const id = b.dataset.syn, has = synHas().map((x) => x.id);
+  if (id === '*') { const all = has.every((x) => syn.on.has(x)); for (const x of has) { if (all) syn.on.delete(x); else syn.on.add(x); } } else if (syn.on.has(id)) syn.on.delete(id); else syn.on.add(id);
+  kv.set(SYN_ON_KEY, JSON.stringify([...syn.on])).catch(() => {});
+  // Con el toque (el navegador solo deja sonar así)
+  if (!syn.ctx && syn.on.size) {
+    syn.ctx = new AudioContext({ latencyHint: 'playback' });
+    syn.out = syn.ctx.createGain(); syn.out.gain.value = studyVolume() / 100; syn.out.connect(syn.ctx.destination);
+    syn.synth = new ChordSynth(syn.ctx, syn.out);
+  }
+  syn.ctx?.resume().catch(() => {});
+  syn.sig = '';
+  synDraw();
+  synTick();
+}
+/** Cada poco: lo que tiene que sonar (si cambia, de nuevo) y por dónde va la canción. */
+function synTick() {
+  if (!syn.synth) return;
+  const song = study.view && study.loaded === syn.key ? studySong() : null, off = song ? studyOff(song) : 0;
+  const tracks = song ? SYN.filter((x) => syn.on.has(x.id) && syn.got[x.id]) : [];
+  const sig = `${syn.key}|${off}|${tracks.map((x) => x.id).join(',')}`;
+  if (sig !== syn.sig) { syn.sig = sig; syn.synth.set(tracks.map((x) => ({ ev: syn.got[x.id], voice: x.voice || null, bass: !!x.bass, gain: x.gain })), off); }
+  const go = tracks.length && study.playing && study.ctrl;
+  if (go && syn.ctx.state !== 'running') syn.ctx.resume().catch(() => {});
+  syn.synth.sync(go ? studyNow() : null);
 }
 
 // Las pistas de este dispositivo y si se quieren oír (en vez del enlace)
@@ -1782,6 +1861,7 @@ function studyLoad(song) {
   if (study.ctrl && study.ctrl !== pl && study.playing) study.ctrl.pause(); // la otra fuente se calla
   study.ctrl = pl;
   study.loaded = a;
+  synLoad(a);
   study.playing = false;
   study.pos = 0;
   study.top = 0;

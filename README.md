@@ -410,7 +410,15 @@ o al final, desde el primero). **Mínimo
     esa pista: la guitarra rasgueada (bajo entre Mi2 y Re♯3, quinta, octava y el resto encima, una
     cuerda tras otra y apagándose con un filtro que se cierra), el piano con el bajo en la mano
     izquierda y el acorde cerrado alrededor del Do central (`voicing` en `js/harmony.js`), y lo
-    demás como siempre. **Bajo** (el tercer modo del panel): la línea de bajo, nota a nota, de la pista de bajo
+    demás como siempre; con dos o más cosas sacadas, **▶ Todas a la vez** las toca juntas (los
+    acordes de cada pista y la línea de bajo, cada una con su timbre). **En el reproductor de
+    ChordBook**, debajo de lo que suena, sale la fila **Sintetizado** con lo sacado de esa canción
+    (🎶 acordes de todo, 🎸, 🎹, 🎼 y 🎵 bajo; lo corregido a mano, si lo hay) y **Todas**: cada una
+    se pone o se quita y suenan a la vez que la canción (el enlace o las pistas), en el tono en que
+    se ve, con el volumen del reproductor; lo puesto se recuerda. Por dentro, `ChordSynth` (en
+    `js/harmony.js`) programa lo del próximo segundo y medio con el reloj de audio y, si la canción
+    salta o el reloj se va más de 0,3 s, corta y vuelve a empezar desde ahí; al sacar o corregir algo
+    en el mezclador, avisa al reproductor y se vuelve a leer. **Bajo** (el tercer modo del panel): la línea de bajo, nota a nota, de la pista de bajo
     (hace falta la canción separada; sin modelo, en `js/bass.js`): la frecuencia de cada tramo de
     10 ms con YIN (a 4 kHz, de 35 a 420 Hz, el primer valle bajo el umbral para no coger la octava
     de abajo), la afinación de la canción (la mediana de lo que se desvía), una mediana de 5 tramos

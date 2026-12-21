@@ -1102,6 +1102,13 @@ html .study .sp-stems .sp-stem[aria-pressed='true'] { background: color-mix(in s
 /* La voz en principal y coros: debajo, cuál es */
 .sp-stem.sub { position: relative; }
 .sp-stem.sub small { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 2px; font-size: 0.62rem; line-height: 1; white-space: nowrap; color: var(--muted); }
+.sp-syn { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.4rem 0 0.1rem; }
+.sp-syn[hidden] { display: none; }
+.sp-syn > small { margin-right: 0.2rem; }
+.sp-syn-b { width: 38px; height: 38px; min-height: 0; padding: 0; border-radius: 50%; justify-content: center; font-size: 1rem; line-height: 1; }
+.sp-syn-b[aria-pressed='false'] { opacity: 0.45; }
+html .study .sp-syn .sp-syn-b[aria-pressed='true'], html .study .sp-syn .sp-syn-all[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); color: inherit; }
+.sp-syn-all { min-height: 30px; font-size: 0.8rem; }
 .sp-stems-row:has(.sub) { padding-bottom: 0.9em; max-width: 25rem; }
 .sp-wait { margin: 0.4rem 0.7rem 0; padding: 0.45rem 0.6rem; border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--text); }
 .sp-stems-row:has(.sub) .sp-stem { width: auto; height: auto; aspect-ratio: 1; flex: 1 1 0; min-width: 0; max-width: 48px; font-size: clamp(0.9rem, 3.4vw, 1.2rem); }

@@ -265,13 +265,36 @@ const currentEv = () => edited.get(editKey())?.ev || shownEv();
 let synth = null; // { ctx, play }
 function stopSynth() {
   if (!synth) return;
-  synth.play.stop();
+  for (const x of synth.all || [synth.play]) x.stop();
   synth.ctx.close().catch(() => {});
   synth = null;
   $('#mx-ch-play').textContent = '▶ Tocar';
+  $('#mx-ch-playall').textContent = '▶ Todas a la vez';
+}
+/** Todo lo sacado de la canción (los acordes de cada pista y la línea de bajo), con su timbre. */
+function allTracks(key = stemKey) {
+  const out = [];
+  for (const id of Object.keys(CH_STEMS)) {
+    const k = id === 'all' ? key : `${key}#${id}`, ev = edited.get(`ia|${k}`)?.ev || aiChords.get(k)?.ev;
+    if (ev?.length) out.push({ id, ev, voice: id === 'guitar' || id === 'piano' ? id : null, gain: id === 'all' || id === 'other' ? 0.12 : 0.16 });
+  }
+  const b = edited.get(`bajo|${key}`)?.ev || bassLines.get(key)?.ev;
+  if (b?.length) out.push({ id: 'bass', ev: b, bass: true, gain: 0.2 });
+  return out;
+}
+function playAll() {
+  if (synth) { const was = !!synth.all; stopSynth(); if (was) return; }
+  const tr = allTracks();
+  if (tr.length < 2) return;
+  const ctx = new AudioContext(), end = Math.max(...tr.map((x) => x.ev.at(-1)[0] + x.ev.at(-1)[1]));
+  const t = local() ? localT : songPos(), from = Number.isFinite(t) && t > 0.5 && t < end - 0.2 ? t : 0;
+  const all = tr.map((x) => synthChords(ctx, x.ev, { off: songOff(), from, bass: !!x.bass, voice: x.voice, gain: x.gain }));
+  const dur = Math.max(...all.map((x) => x.dur)), timer = setTimeout(() => stopSynth(), (dur + 0.3) * 1000);
+  synth = { ctx, all: [...all, { stop: () => clearTimeout(timer) }] };
+  $('#mx-ch-playall').textContent = '■ Parar';
 }
 function playChords() {
-  if (synth) { stopSynth(); return; }
+  if (synth) { const was = !synth.all; stopSynth(); if (was) return; }
   const ev = currentEv();
   if (!ev.length) return;
   const ctx = new AudioContext();
@@ -331,10 +354,13 @@ function drawChords(force = false) {
     $('#mx-ch-edited').hidden = !ed;
     const ev = currentEv();
     $('#mx-ch-play').disabled = $('#mx-ch-copy').disabled = !ev.length;
+    const nAll = ai && stemKey ? allTracks().length : 0;
+    $('#mx-ch-playall').hidden = nAll < 2;
+    $('#mx-ch-playall').title = `Todo lo sacado de la canción a la vez, cada pista con su timbre (${allTracks().map((x) => (x.id === 'bass' ? 'bajo' : CH_STEMS[x.id].name.toLowerCase())).join(', ')})`;
     $('#mx-ch-now').hidden = !ev.length;
   }
   $('#mx-ch-note').hidden = !(local() && songId && stream);
-  if (synth) return; // lo marca lo que se toca
+  if (synth && !synth.all) return; // lo marca lo que se toca
   // Lo que suena ahora y lo siguiente
   const t = local() ? localT : songPos(), ev = currentEv();
   if (t === null || !ev.length) return;
@@ -395,6 +421,7 @@ async function aiLoad(key) {
 async function aiSave(key, v, bass = false) {
   (bass ? bassLines : aiChords).set(key, v);
   try { await (await caches.open(AI_CACHE)).put((bass ? bassReq : aiReq)(key), new Response(JSON.stringify(v), { headers: { 'Content-Type': 'application/json' } })); } catch { /* sin sitio */ }
+  say({ type: 'aiChanged', key: key.replace(/#(guitar|piano|other)$/, '') }); // el reproductor de la app los sintetiza
 }
 const HARM = STEMS.map((x, i) => i).filter((i) => !['drums', 'vocals'].includes(STEMS[i].id)); // sin batería ni voz
 /** De dónde se sacarían: las pistas separadas o lo grabado. */
@@ -585,6 +612,7 @@ $('#mx-ch-text').addEventListener('input', (e) => {
 });
 $('#mx-ch-edited').addEventListener('click', () => { edited.delete(editKey()); aiEditKeep(); $('#mx-ch-err').textContent = ''; drawChords(true); });
 $('#mx-ch-play').addEventListener('click', playChords);
+$('#mx-ch-playall').addEventListener('click', playAll);
 $('#mx-ch-setkey').addEventListener('click', () => {
   const key = chordsShown?.key;
   if (!key || !songId) return;
