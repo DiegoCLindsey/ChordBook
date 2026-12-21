@@ -142,3 +142,24 @@ test('tocar los acordes desde un segundo de la canción', async () => {
   all.stop();
   assert.equal(all.dur, 6);
 });
+
+test('cómo suena un acorde en guitarra y en piano', async () => {
+  const { voicing, synthChords } = await import('../js/harmony.js');
+  // Do en guitarra: Do3 Sol3 Do4 Mi4 Sol4; La menor: La2 Mi3 La3 Do4 Mi4
+  assert.deepEqual(voicing(0, '', 'guitar'), [48, 55, 60, 64, 67]);
+  assert.deepEqual(voicing(9, 'm', 'guitar'), [45, 52, 57, 60, 64]);
+  assert.ok(voicing(7, '7', 'guitar').length <= 6);
+  assert.ok(voicing(4, 'maj7', 'guitar').every((m) => m >= 40 && m <= 72));
+  // Piano: el bajo (y su octava) y el acorde cerrado
+  const p = voicing(2, 'm7', 'piano');
+  assert.deepEqual(p.slice(0, 2), [38, 50]);
+  assert.deepEqual(p.slice(2).map((m) => m % 12).sort((a, b) => a - b), [0, 2, 5, 9]);
+  // Rasgueado: cada cuerda un poco después
+  const starts = [];
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const node = () => ({ gain: param(), frequency: param(), Q: param(), connect(x) { return x || this; }, disconnect() {}, start(at) { starts.push(at); }, stop() {} });
+  const ctx = { currentTime: 0, destination: {}, createGain: node, createOscillator: node, createBiquadFilter: node };
+  synthChords(ctx, [[0, 2, 0, '']], { voice: 'guitar' }).stop();
+  assert.equal(starts.length, 5);
+  assert.ok(starts[4] - starts[0] > 0.08);
+});

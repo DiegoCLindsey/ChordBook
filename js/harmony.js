@@ -341,22 +341,45 @@ const IV = (suffix) => {
   return iv;
 };
 /**
+ * Las notas (MIDI) con que suena un acorde en un instrumento: en guitarra, como en el mástil
+ * (el bajo entre Mi2 y Re#3, quinta, octava y el resto encima; hasta 6 cuerdas); en piano, el bajo
+ * en la mano izquierda y el acorde cerrado en la derecha, alrededor del Do central.
+ */
+export function voicing(root, suffix, voice = 'piano') {
+  const iv = IV(suffix), r = mod12(root);
+  if (voice === 'guitar') {
+    const b = 40 + mod12(r - 4), up = iv.slice(1).filter((x) => x !== 7);
+    return [b, b + 7, b + 12, ...up.map((x) => b + 12 + x), b + 19].slice(0, 6).sort((a, c) => a - c);
+  }
+  const lo = 36 + mod12(r), hi = iv.map((x) => 57 + mod12(r + x - 9)).sort((a, c) => a - c);
+  return [lo, lo + 12, ...hi];
+}
+/**
  * Toca unos acordes sintetizados en un AudioContext (en el tono off), desde el primero o desde el
  * segundo `from` de la canción (el que suena entonces, por lo que le queda). Con `bass`, solo
- * las notas del bajo (en su octava, e[5], si se sabe).
+ * las notas del bajo (en su octava, e[5], si se sabe). voice: con qué suena ('guitar' rasgueada,
+ * 'piano' o, si no, un órgano suave con su bajo).
  * Devuelve { stop, dur }; onAt(i) avisa del que empieza a sonar (y -1 al acabar).
  */
-export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from = null, bass = false } = {}) {
+export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from = null, bass = false, voice = null } = {}) {
   const out = ctx.createGain(), hz = (m) => 440 * 2 ** ((m - 69) / 12), timers = [];
   out.gain.value = gain; out.connect(ctx.destination);
-  const note = (m, at, d, type, g) => {
+  // fall: hasta dónde baja tras el ataque (y en cuánto); bright: un filtro que se va cerrando (cuerda)
+  const note = (m, at, d, type, g, { fall = 0.5, decay = 0.4, bright = 0 } = {}) => {
     const o = ctx.createOscillator(), e = ctx.createGain();
     o.type = type; o.frequency.value = hz(m);
-    e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(g, at + 0.015);
-    e.gain.exponentialRampToValueAtTime(g * 0.5, at + Math.min(d, 0.4));
-    e.gain.setValueAtTime(g * 0.5, at + Math.max(0.02, d - 0.06));
+    e.gain.setValueAtTime(0, at); e.gain.linearRampToValueAtTime(g, at + 0.012);
+    e.gain.exponentialRampToValueAtTime(g * fall, at + Math.max(0.02, Math.min(d, decay)));
+    e.gain.setValueAtTime(g * fall, at + Math.max(0.02, d - 0.06));
     e.gain.linearRampToValueAtTime(0, at + d);
-    o.connect(e).connect(out); o.start(at); o.stop(at + d + 0.05);
+    let src = o;
+    if (bright && ctx.createBiquadFilter) {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.Q.value = 0.7;
+      f.frequency.setValueAtTime(bright, at); f.frequency.exponentialRampToValueAtTime(Math.max(300, bright / 5), at + Math.max(0.05, Math.min(d, 1.2)));
+      src = o.connect(f);
+    }
+    src.connect(e).connect(out); o.start(at); o.stop(at + d + 0.05);
   };
   const t0 = Number.isFinite(from) ? from : ev[0]?.[0] || 0, start = ctx.currentTime + 0.1;
   let end = 0;
@@ -368,6 +391,14 @@ export function synthChords(ctx, ev, { off = 0, onAt = null, gain = 0.16, from =
       const m = Number.isFinite(e[5]) ? e[5] + off : 28 + mod12(root - 4);
       note(m, at, d, 'triangle', 0.7);
       note(m + 12, at, d, 'sine', 0.3);
+    } else if (voice === 'guitar' || voice === 'piano') {
+      // Rasgueado (de grave a agudo) o a la vez, y cada nota se apaga como en el instrumento
+      const ms = voicing(root, e[3], voice), gtr = voice === 'guitar';
+      ms.forEach((m, k) => {
+        const a = at + (gtr ? k * 0.022 : 0), dd = Math.max(0.05, d - (a - at));
+        if (gtr) note(m, a, dd, 'sawtooth', 0.16, { fall: 0.12, decay: 1.6, bright: 3200 });
+        else { note(m, a, dd, 'triangle', 0.24, { fall: 0.18, decay: 1.4 }); note(m + 12, a, dd, 'sine', 0.06, { fall: 0.1, decay: 0.8 }); }
+      });
     } else {
       for (const x of IV(e[3])) note(57 + mod12(root + x - 9), at, d, 'triangle', 0.25);
       note(36 + root, at, d, 'sine', 0.5);

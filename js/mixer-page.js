@@ -255,7 +255,7 @@ function chordsWait(res) {
 }
 // Lo corregido a mano (por canción, selección y mínimo): { ev, text, off }; ya no sigue a lo que se oye.
 const edited = new Map();
-const editKey = () => (aiOn() ? `${bassOn() ? 'bajo' : 'ia'}|${stemKey}` : `${gramKey()}|${minIdx}`);
+const editKey = () => (aiOn() ? `${bassOn() ? 'bajo' : 'ia'}|${chKey()}` : `${gramKey()}|${minIdx}`);
 /** Lo sacado: al oído (de lo que suena), con IA o la línea de bajo (de toda la canción). */
 const shownEv = () => (aiOn() ? aiGot()?.ev || [] : chordsShown?.ev || []);
 /** Lo que vale ahora: lo corregido o lo sacado. */
@@ -278,7 +278,7 @@ function playChords() {
   // Desde donde va el reproductor (si suena, a la vez que la canción); si no se sabe o ya acabó, desde el principio
   const t = local() ? localT : songPos();
   const from = Number.isFinite(t) && t > 0.5 && t < ev.at(-1)[0] + ev.at(-1)[1] - 0.2 ? t : null;
-  synth = { ctx, play: synthChords(ctx, ev, { off: songOff(), from, bass: bassOn(), onAt: (i) => {
+  synth = { ctx, play: synthChords(ctx, ev, { off: songOff(), from, bass: bassOn(), voice: chVoice(), onAt: (i) => {
     if (i < 0) { stopSynth(); return; }
     $('#mx-ch-cur').textContent = evName(ev[i]);
     $('#mx-ch-next').textContent = ev[i + 1] ? `→ ${evName(ev[i + 1])}` : '';
@@ -305,7 +305,8 @@ function drawChords(force = false) {
       chordsShown = { ev: r.segs.map((c) => [c.t0, Math.round((c.t1 - c.t0) * 100) / 100, c.root, c.suffix]), key: r.key, secs: g.secs() };
     }
     const any = chosen(mix).length + subtracted(mix).length > 0, ai = aiOn(), got = ai ? aiGot() : null;
-    $('#mx-ch-of').textContent = bassOn() ? 'Línea de bajo (de su pista)' : ai ? `Acordes con IA${got ? ` (${got.from})` : ''}` : `Acordes de ${any ? 'lo elegido' : 'toda la canción'}`;
+    $('#mx-ch-of').textContent = bassOn() ? 'Línea de bajo (de su pista)' : ai ? `Acordes con IA${got ? ` (${got.from})` : chStem !== 'all' ? ` (de la pista de ${CH_STEMS[chStem].name.toLowerCase()})` : ''}` : `Acordes de ${any ? 'lo elegido' : 'toda la canción'}`;
+    drawChStems();
     document.querySelectorAll('#mx-ch-src [data-src]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.src === chSrc)));
     $('#mx-ch-minrow').hidden = ai;
     $('#mx-ch-ai').hidden = !ai || !!aiJob;
@@ -326,7 +327,7 @@ function drawChords(force = false) {
       const want = ed && ed.off === off ? ed.text : txt;
       if (ta.value !== want) ta.value = want;
     }
-    ta.placeholder = ai ? (aiJob ? '' : !aiSource().ok ? aiSource().why : bassOn() ? 'Pulsa «Sacar las notas»: escucha la pista de bajo entera y saca lo que toca, nota a nota (minuto, nota y duración).' : 'Pulsa «Sacar con IA»: escucha la canción entera (lo separado o lo grabado) y saca los acordes.') : chordsWait(chordsShown);
+    ta.placeholder = ai ? (aiJob ? '' : !aiSource().ok ? aiSource().why : bassOn() ? 'Pulsa «Sacar las notas»: escucha la pista de bajo entera y saca lo que toca, nota a nota (minuto, nota y duración).' : chStem !== 'all' ? `Pulsa «Sacar con IA»: escucha la pista de ${CH_STEMS[chStem].name.toLowerCase()} entera y saca sus acordes (y con «Tocar» se oyen como ${chStem === 'other' ? 'un órgano' : `un ${CH_STEMS[chStem].name.toLowerCase()}`}).` : 'Pulsa «Sacar con IA»: escucha la canción entera (lo separado o lo grabado) y saca los acordes.') : chordsWait(chordsShown);
     $('#mx-ch-edited').hidden = !ed;
     const ev = currentEv();
     $('#mx-ch-play').disabled = $('#mx-ch-copy').disabled = !ev.length;
@@ -359,7 +360,16 @@ const bassOn = () => chSrc === 'bass';
 const aiChords = new Map(); // enlace → { ev, from, tuning, at } o null
 // La línea de bajo (bass.js): de la pista de bajo, nota a nota ([t, d, nota, '', null, midi])
 const bassLines = new Map(); // enlace → { ev, tuning, at } o null
-const aiGot = (key = stemKey) => (bassOn() ? bassLines.get(key) : aiChords.get(key));
+// Los acordes de toda la armonía (sin batería ni voz) o de una pista sola (enlace#pista)
+const CH_STEMS = { all: { name: 'Todo', emoji: '' }, ...Object.fromEntries(['guitar', 'piano', 'other'].map((id) => { const x = STEMS.find((y) => y.id === id); return [id, { ...x, i: STEMS.indexOf(x) }]; })) };
+let chStem = 'all';
+try { const v = localStorage.getItem('chordbook.mixer.chstem'); if (CH_STEMS[v]) chStem = v; } catch { /* todo */ }
+const chKey = (key = stemKey, stem = chStem) => (stem === 'all' || bassOn() ? key : `${key}#${stem}`);
+/** Con qué timbre se tocan: la guitarra rasgueada, el piano como un piano; lo demás, como siempre. */
+const chVoice = () => (!aiOn() || bassOn() ? null : chStem === 'guitar' || chStem === 'piano' ? chStem : null);
+/** Si unas pistas tienen algo en la capa i (al guardar solo voz y resto, las demás no están). */
+const stemHas = (st, i) => !!st?.segs?.some((seg) => seg.stems[i]?.length);
+const aiGot = (key = stemKey) => (bassOn() ? bassLines.get(key) : aiChords.get(chKey(key)));
 let aiJob = null, aiMsg = '', aiReady = false;
 modelReady(CHORD_FILES).then((ok) => { aiReady = ok; recState(); }).catch(() => {});
 const AI_CACHE = 'chordbook.ai';
@@ -370,11 +380,13 @@ async function aiLoad(key) {
   aiChords.set(key, null); bassLines.set(key, null);
   try {
     const c = await caches.open(AI_CACHE);
-    const [r, rb] = await Promise.all([c.match(aiReq(key)), c.match(bassReq(key))]);
+    const subs = Object.keys(CH_STEMS).filter((x) => x !== 'all').map((x) => `${key}#${x}`);
+    const [r, rb, ...rs] = await Promise.all([c.match(aiReq(key)), c.match(bassReq(key)), ...subs.map((k) => c.match(aiReq(k)))]);
     if (r) aiChords.set(key, await r.json());
     if (rb) bassLines.set(key, await rb.json());
+    for (let j = 0; j < subs.length; j++) aiChords.set(subs[j], rs[j] ? await rs[j].json() : null);
     // Lo corregido a mano, con lo sacado
-    if (aiChords.get(key)?.edit) edited.set(`ia|${key}`, aiChords.get(key).edit);
+    for (const k of [key, ...subs]) if (aiChords.get(k)?.edit) edited.set(`ia|${k}`, aiChords.get(k).edit);
     if (bassLines.get(key)?.edit) edited.set(`bajo|${key}`, bassLines.get(key).edit);
   } catch { /* nada */ }
   loadedOne(key, 'ai');
@@ -386,10 +398,16 @@ async function aiSave(key, v, bass = false) {
 }
 const HARM = STEMS.map((x, i) => i).filter((i) => !['drums', 'vocals'].includes(STEMS[i].id)); // sin batería ni voz
 /** De dónde se sacarían: las pistas separadas o lo grabado. */
-function aiSource(kind = bassOn() ? 'bass' : 'chords') {
+function aiSource(kind = bassOn() ? 'bass' : 'chords', stem = chStem) {
   const st = stemsOf(), tape = stemKey && tapes.get(stemKey), heard = tape ? tape.secs() : 0;
   if (!stemKey) return { ok: false, why: 'Abre una canción en ChordBook.' };
   if (kind === 'bass') return st ? { ok: true, why: 'Escuchar la pista de bajo y sacar sus notas, una a una' } : { ok: false, why: 'Hace falta la canción separada (Pistas IA): las notas salen de la pista de bajo.' };
+  if (stem !== 'all') {
+    const nm = CH_STEMS[stem].name.toLowerCase();
+    if (!st) return { ok: false, why: `Hace falta la canción separada (Pistas IA): los acordes salen de la pista de ${nm}.` };
+    if (!stemHas(st, CH_STEMS[stem].i)) return { ok: false, why: `No está la pista de ${nm} (se guardaron solo la voz y el resto): vuelve a separar la canción.` };
+    return { ok: true, why: `Escuchar la pista de ${nm} y sacar sus acordes` };
+  }
   if (st) return { ok: true, why: 'Escuchar las pistas separadas (sin batería ni voz) y sacar los acordes de toda la canción' };
   if (heard >= 10) return { ok: true, why: `Escuchar lo grabado (${clock(heard)}) y sacar sus acordes` };
   return { ok: false, why: 'Hace falta la canción: sepárala (Pistas IA) o ponla entera con «Empezar» pulsado (se graba al sonar).' };
@@ -399,7 +417,7 @@ async function aiAudio(which = HARM, note = (t) => { aiMsg = t; drawChords(true)
   if (st) {
     const end = stemsSpan(st).end, blocks = Math.ceil(end / 4), x = new Float32Array(Math.ceil(end * OUT_SR));
     for (let k = 0; k < blocks; k++) {
-      const bufs = await decodeBlock(st, k), at = k * 4 * OUT_SR;
+      const bufs = await decodeBlock(st, k, new Set(which)), at = k * 4 * OUT_SR;
       for (const i of which) {
         const L = bufs[i].getChannelData(0), R = bufs[i].getChannelData(1);
         for (let j = 0; j < L.length && at + j < x.length; j++) x[at + j] += 0.5 * (L[j] + R[j]);
@@ -455,9 +473,9 @@ async function bassRun(key = stemKey, st = null) {
     drawChords(true);
   }
 }
-async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = null) {
+async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = null, stem = 'all') {
   if (kind === 'bass') return bassRun(key, st);
-  if (aiJob || !key || (!st && !aiSource('chords').ok)) return;
+  if (aiJob || !key || (!st && !aiSource('chords', stem).ok)) return;
   aiJob = { key, worker: null };
   stopSynth();
   try {
@@ -467,7 +485,7 @@ async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = nu
       aiReady = true;
     }
     const t0 = performance.now();
-    const { x, sr, from } = await aiAudio(HARM, undefined, st || stemsOf());
+    const { x, sr, from } = await aiAudio(stem === 'all' ? HARM : [CH_STEMS[stem].i], undefined, st || stemsOf());
     const secs = x.length / sr;
     noteDur(key, secs);
     const r = await new Promise((res, rej) => {
@@ -483,9 +501,10 @@ async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = nu
     const ev = r.chords.map((c) => [c, chordOf(c.label)]).filter(([, ch]) => ch)
       .map(([c, ch]) => (ch.bass === null ? [r2(c.t), r2(c.d), ch.root, ch.suffix] : [r2(c.t), r2(c.d), ch.root, ch.suffix, ch.bass]));
     tookSecs('chords', (performance.now() - t0) / 1000, secs);
-    await aiSave(key, { ev, from, tuning: r.tuning, at: Date.now() });
-    edited.delete(`ia|${key}`);
-    aiMsg = `${ev.length} acordes${Math.abs(r.tuning) >= 0.05 ? ` (afinación corregida ${r.tuning > 0 ? '+' : ''}${Math.round((r.tuning * 100) / 3)} cents)` : ''}.`;
+    const k2 = stem === 'all' ? key : `${key}#${stem}`;
+    await aiSave(k2, { ev, from, tuning: r.tuning, at: Date.now() });
+    edited.delete(`ia|${k2}`);
+    aiMsg = `${ev.length} acordes${stem !== 'all' && !ev.length ? ` (la pista de ${CH_STEMS[stem].name.toLowerCase()} casi no suena)` : ''}${Math.abs(r.tuning) >= 0.05 ? ` (afinación corregida ${r.tuning > 0 ? '+' : ''}${Math.round((r.tuning * 100) / 3)} cents)` : ''}.`;
   } catch (e) {
     aiMsg = `No se han podido sacar: ${e?.message || e}`;
   } finally {
@@ -495,7 +514,31 @@ async function aiRun(kind = bassOn() ? 'bass' : 'chords', key = stemKey, st = nu
     drawChords(true);
   }
 }
-$('#mx-ch-ai').addEventListener('click', () => aiRun());
+$('#mx-ch-ai').addEventListener('click', () => aiRun(undefined, undefined, null, chStem));
+/** De qué pista se sacan los acordes (con IA): las que hay. */
+function drawChStems() {
+  const box = $('#mx-ch-stems'), st = stemsOf();
+  box.hidden = !aiOn() || bassOn() || !st;
+  if (box.hidden) return;
+  if (!box.childElementCount) {
+    box.innerHTML = Object.entries(CH_STEMS).map(([id, x]) => `<button type="button" data-stem="${id}" aria-pressed="false">${x.emoji ? `${x.emoji} ` : ''}${x.name}</button>`).join('');
+  }
+  for (const b of box.querySelectorAll('[data-stem]')) {
+    const id = b.dataset.stem, x = CH_STEMS[id], got = aiChords.get(chKey(stemKey, id));
+    b.setAttribute('aria-pressed', String(id === chStem));
+    b.disabled = id !== 'all' && !stemHas(st, x.i);
+    b.classList.toggle('got', !!got?.ev?.length);
+    b.title = id === 'all' ? 'De toda la armonía: las pistas sin batería ni voz' : b.disabled ? `No está la pista de ${x.name.toLowerCase()}` : `Solo de la pista de ${x.name.toLowerCase()}${got ? ' (ya sacados)' : ''}`;
+  }
+}
+$('#mx-ch-stems').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-stem]');
+  if (!b || b.disabled) return;
+  chStem = b.dataset.stem;
+  try { localStorage.setItem('chordbook.mixer.chstem', chStem); } catch { /* da igual */ }
+  stopSynth(); $('#mx-ch-err').textContent = ''; aiMsg = '';
+  drawChords(true);
+});
 $('#mx-ch-src').addEventListener('click', (e) => {
   const b = e.target.closest('[data-src]');
   if (!b) return;
@@ -526,7 +569,7 @@ showMin();
 let aiEditTimer = 0;
 function aiEditKeep() {
   if (!aiOn() || !stemKey) return;
-  const got = aiGot(), key = stemKey, bass = bassOn();
+  const got = aiGot(), key = chKey(), bass = bassOn();
   if (!got) return;
   const ed = edited.get(editKey());
   if (ed) got.edit = ed; else delete got.edit;
@@ -843,7 +886,9 @@ const freeGpu = (ok = () => true) => gpus.find((g) => ok(g) && !gpuBusy.has(g.pr
 /** «tarjeta gráfica NVIDIA» o «procesador»: con qué se hace algo (pref: la tarjeta; null: el procesador). */
 const engTxt = (pref) => (pref ? `tarjeta gráfica${gpuNameOf(pref) ? ` ${gpuNameOf(pref)}` : ''}` : 'procesador');
 const withGpu = (pref) => ` con la tarjeta gráfica${gpuNameOf(pref) ? ` (${gpuNameOf(pref)})` : ''}`;
-const cores = () => Math.max(1, (navigator.hardwareConcurrency || 2) - 1);
+// Sin aislamiento (cross-origin isolated), los modelos van con un solo hilo
+const cores = () => (self.crossOriginIsolated ? Math.max(1, (navigator.hardwareConcurrency || 2) - 1) : 1);
+const hilos = () => (cores() === 1 ? 'un hilo' : `${cores()} hilos`);
 const cap1 = (t) => t[0].toUpperCase() + t.slice(1);
 /** Con qué cuenta este equipo (tarjetas y procesador), arriba del todo y en «Toda la lista». */
 function drawHw() {
@@ -851,7 +896,7 @@ function drawHw() {
   let t = !gpus.length ? `Este navegador no deja usar la tarjeta gráfica (WebGPU): todo va con el ${cpu}.`
     : gpus.length > 1 ? `Tarjetas gráficas: ${names.join(' y ')} (con las dos, en «Toda la lista» se separan dos canciones a la vez, o voz y coros en la que esté libre) · ${cpu}.`
       : `Tarjeta gráfica: ${names[0]} · ${cpu}.`;
-  if (gpus.length && sepNoGpu()) t += ' Separar en capas va con el procesador: con la tarjeta falló en este navegador.';
+  if (gpus.length && sepNoGpu()) t += gpuFailNow ? ' Separar en capas va con el procesador en esta ventana: con la tarjeta ha fallado (al volver a abrirla se prueba otra vez).' : ' Separar en capas va con el procesador: con la tarjeta ha fallado tres veces seguidas en este navegador.';
   if (gpus.length === 1 && /intel|amd|qualcomm/i.test(names[0])) t += ' ¿Tienes otra más potente (NVIDIA, por ejemplo)? En Windows: Configuración → Sistema → Pantalla → Gráficos → tu navegador → «Alto rendimiento», y reinícialo.';
   for (const id of ['#mx-hw1', '#mx-hw2']) { const el = document.querySelector(id); if (el && el.textContent !== t) el.textContent = t; }
   const sep = document.querySelector('#mx-th-sep'), ka = document.querySelector('#mx-th-ka');
@@ -862,7 +907,7 @@ function drawHw() {
 function engChip(n, pref, run) {
   const el = document.querySelector(`#mx-s${n}-eng`);
   if (!el) return;
-  const t = pref === undefined ? '' : cap1(pref ? engTxt(pref) : `procesador (${cores()} hilos)`);
+  const t = pref === undefined ? '' : cap1(pref ? engTxt(pref) : `procesador (${hilos()})`);
   if (el.textContent !== t) el.textContent = t;
   el.toggleAttribute('data-gpu', !!pref);
   el.toggleAttribute('data-run', !!run);
@@ -1202,10 +1247,18 @@ $('#mx-st-dropall').addEventListener('click', async () => {
   drawStems();
 });
 
-// Si la separación con la tarjeta gráfica ha fallado en este navegador, desde entonces, el procesador
+// Si la separación con la tarjeta gráfica falla: en esta ventana, desde entonces, el procesador; y
+// para siempre (en este navegador) solo si falla tres veces seguidas. Al ir bien, se olvida.
 const SEP_CPU_K = 'chordbook.mixer.sep.cpu';
-function sepNoGpu(why) {
-  try { if (why) localStorage.setItem(SEP_CPU_K, String(why).slice(0, 200)); return !!localStorage.getItem(SEP_CPU_K); } catch { return false; }
+let gpuFailNow = false;
+function sepNoGpu(why, ok = false) {
+  try {
+    let v;
+    try { v = JSON.parse(localStorage.getItem(SEP_CPU_K) || '{}') || {}; } catch { v = { n: 1 }; } // lo de antes: un fallo
+    if (ok) { gpuFailNow = false; if (v.n) localStorage.removeItem(SEP_CPU_K); return false; }
+    if (why) { gpuFailNow = true; v = { n: (v.n || 0) + 1, why: String(why).slice(0, 200), at: Date.now() }; localStorage.setItem(SEP_CPU_K, JSON.stringify(v)); }
+    return gpuFailNow || v.n >= 3;
+  } catch { return gpuFailNow; }
 }
 let sideJob = null, sideNo = false; // la segunda separación, en la otra tarjeta (solo en «Toda la lista»)
 let gpuEngine = false; // el motor para la tarjeta ya está guardado
@@ -1267,7 +1320,7 @@ async function separate(key = stemKey, then = null, side = false) {
       if (m.secs) job.times.push(m.secs);
       const per = job.times.length ? job.times.slice(-4).reduce((x, y) => x + y, 0) / Math.min(4, job.times.length) : 0;
       const left = per * (job.total - job.done);
-      let t = `Separando${job.gpu ? withGpu(job.pref) : ` con el procesador (${cores()} hilos)`}… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
+      let t = `Separando${job.gpu ? withGpu(job.pref) : ` con el procesador (${hilos()})`}… ${job.done} de ${job.total} trozos${per ? ` · queda${left >= 90 ? 'n' : ''} ${left >= 90 ? `unos ${Math.round(left / 60)} min` : `menos de ${left < 50 ? 'un minuto' : '2 min'}`}` : ''}. Puedes seguir escuchando.`;
       if (!self.crossOriginIsolated && !job.gpu) t += ' (Va con un solo núcleo: cierra esta ventana y vuelve a abrirla desde ChordBook para que vaya más rápido.)';
       note(t);
     } else if (m.type === 'seg') {
@@ -1280,6 +1333,7 @@ async function separate(key = stemKey, then = null, side = false) {
       if (m.type === 'done') {
         have.add(key);
         tookSecs(side ? 'sep2' : 'sep', (performance.now() - sepT0) / 1000, sepSecs, m.gpu ? `gpu:${gpuNameOf(job.pref)}` : 'cpu');
+        if (m.gpu) sepNoGpu(null, true);
         noteDur(key, stDur(stems.get(key)));
       }
       return finish(m.type === 'done', m.type === 'done' ? 'Separado. Marca «Sonar con las capas» para oírlas y elegir cuáles.' : `No se ha podido separar: ${m.text}`);

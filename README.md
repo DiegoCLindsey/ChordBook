@@ -403,7 +403,14 @@ o al final, desde el primero). **Mínimo
     worker (`js/chords-worker.js`) y el camino más probable entre sus 301 acordes (Viterbi con
     penalización por cambio). «Sacar con IA» / «Volver a sacar»; lo sacado se guarda por
     canción en el navegador y se corrige igual que lo de al oído (lo corregido de cada modo va
-    aparte). **Bajo** (el tercer modo del panel): la línea de bajo, nota a nota, de la pista de bajo
+    aparte). Con la canción separada, debajo se elige **de qué pista**: **Todo** (la armonía sin
+    batería ni voz, la de la hoja), **🎸 Guitarra**, **🎹 Piano** u **🎼 Otros**, cada una con sus
+    acordes guardados y corregidos aparte (las ya sacadas llevan ✓; las que no se guardaron, al
+    guardar solo voz y resto, salen apagadas). **▶ Tocar** los toca sintetizados con el timbre de
+    esa pista: la guitarra rasgueada (bajo entre Mi2 y Re♯3, quinta, octava y el resto encima, una
+    cuerda tras otra y apagándose con un filtro que se cierra), el piano con el bajo en la mano
+    izquierda y el acorde cerrado alrededor del Do central (`voicing` en `js/harmony.js`), y lo
+    demás como siempre. **Bajo** (el tercer modo del panel): la línea de bajo, nota a nota, de la pista de bajo
     (hace falta la canción separada; sin modelo, en `js/bass.js`): la frecuencia de cada tramo de
     10 ms con YIN (a 4 kHz, de 35 a 420 Hz, el primer valle bajo el umbral para no coger la octava
     de abajo), la afinación de la canción (la mediana de lo que se desvía), una mediana de 5 tramos
@@ -527,7 +534,9 @@ o al final, desde el primero). **Mínimo
     la potente, la siguiente ya grabada se separa a la vez en la otra (si falla en esa, vuelve a la
     cola y se sigue con una), y voz principal y coros va en la que esté libre; cada tarjeta mide lo
     suyo para el tiempo estimado («sep» y «sep2»). Si la tarjeta falla o da números inválidos, sigue con el procesador (con
-    varios núcleos; bastante más lento) y lo recuerda en ese navegador. El tiempo estimado de
+    varios núcleos si la ventana está aislada; si no, uno, y así lo dice; bastante más lento): en
+    esa ventana ya no lo vuelve a probar, pero al abrirla de nuevo sí; solo tras tres fallos
+    seguidos lo deja con el procesador en ese navegador (y al ir bien con la tarjeta, se olvida). El tiempo estimado de
     «Toda la lista» aprende por separado con una y con otro. Las pistas se guardan en Opus (unos 3 MB por minuto, las 6), por enlace de
     audio, y se borran por canción o todas. «Sonar con las pistas»: donde ya están separadas,
     suenan ellas en vez de lo capturado (al compás del reproductor), cada una con su casilla y
