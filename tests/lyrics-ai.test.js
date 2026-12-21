@@ -168,3 +168,17 @@ test('canción: el minuto de cada línea', () => {
   assert.equal(txt, '[C]\n\n[G]hola\n');
   assert.deepEqual(times, [0, null, 4]);
 });
+
+test('una canción sin letra: los acordes de cuatro en cuatro, y cada cuatro líneas una en blanco', () => {
+  const NM = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
+  const prog = [0, 9, 5, 7];
+  const ev = Array.from({ length: 20 }, (_, i) => [i * 2, 2, prog[i % 4], i % 4 === 3 ? '7' : i % 4 === 1 ? 'm' : '']);
+  const times = [];
+  const txt = buildSong([], ev, (e) => NM[e[2]] + e[3], { times });
+  const rows = txt.trimEnd().split('\n');
+  assert.equal(rows[0], '[C] [Am] [F] [G7]');
+  assert.deepEqual(rows.map((r) => r === ''), [false, false, false, false, true, false]);
+  assert.deepEqual(times.filter((t) => t != null), [0, 8, 16, 24, 32]);
+  // El mismo acorde seguido, una vez
+  assert.equal(buildSong([], [[0, 2, 0, ''], [2, 2, 0, ''], [4, 2, 7, '']], (e) => NM[e[2]]), '[C] [G]\n');
+});

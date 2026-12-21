@@ -661,6 +661,26 @@ function lyLines(got = lyrics.get(stemKey)) {
   return got.edit != null ? parseLyrics(got.edit, got.lines).lines : got.lines;
 }
 function lyNote(t) { lyMsg = t; drawLyrics(true); }
+/** Cuánto de un audio tiene algo de voz: la parte (de 0 a 1) de tramos de 50 ms por encima de -36 dB. */
+function voiced(x, sr) {
+  const n = Math.max(1, Math.round(sr * 0.05)), frames = Math.floor(x.length / n);
+  let on = 0;
+  for (let f = 0; f < frames; f++) {
+    let e = 0;
+    for (let j = f * n; j < (f + 1) * n; j++) e += x[j] * x[j];
+    if (Math.sqrt(e / n) > 0.016) on++;
+  }
+  return frames ? on / frames : 0;
+}
+/** Sin letra: lo sacado no tiene frases (o se ha marcado así): la hoja se monta solo con los acordes. */
+const noLyrics = (l) => !!l && !lyLines(l).length;
+/** Marcarla como instrumental (sin sacar la letra). */
+async function lyNone(key = stemKey) {
+  if (!key || lyJob) return;
+  await lySave(key, { lines: [], instrumental: true, lang: null, from: 'a mano', at: Date.now() });
+  lyMsg = 'Sin letra: la hoja se monta solo con los acordes.';
+  drawLyrics(true); drawSteps(true);
+}
 /** Por dónde va la letra, con el tiempo que lleva (cada segundo, aunque el modelo no diga nada). */
 function lyTick() {
   const l = lyJob?.last;
@@ -674,6 +694,17 @@ async function lyRun(key = stemKey, st = null) {
   lyProg = null;
   stopSynth();
   try {
+    const src = st || stemsOf();
+    const t0 = performance.now();
+    const { x, sr, from } = await aiAudio(src ? VOX : HARM, lyNote, src);
+    const secs = x.length / sr;
+    noteDur(key, secs);
+    // Con la voz separada y casi muda: instrumental, sin pasar por el modelo (ni descargarlo)
+    if (src && voiced(x, sr) < 0.02) {
+      await lySave(key, { lines: [], instrumental: true, lang: null, from, at: Date.now() });
+      lyMsg = 'La voz casi no suena: se toma como instrumental (la hoja, solo con los acordes).';
+      return;
+    }
     if (!(await modelReady(LYRICS_FILES))) {
       const total = LYRICS_FILES.reduce((a, f) => a + f.bytes, 0);
       await downloadModel((got) => { lyProg = got / total; lyNote(`Descargando el modelo de voz a texto… ${mb(got)} de ${mb(total)}`); }, lyJob.ctrl.signal, LYRICS_FILES);
@@ -681,11 +712,6 @@ async function lyRun(key = stemKey, st = null) {
       recState();
     }
     lyProg = null;
-    const src = st || stemsOf();
-    const t0 = performance.now();
-    const { x, sr, from } = await aiAudio(src ? VOX : HARM, lyNote, src);
-    const secs = x.length / sr;
-    noteDur(key, secs);
     if (lyJob) lyJob.secs = secs;
     const lang = lyLang;
     const r = await new Promise((res, rej) => {
@@ -710,7 +736,7 @@ async function lyRun(key = stemKey, st = null) {
     tookSecs('lyrics', (performance.now() - t0) / 1000, secs);
     const lines = splitLines(r.segs);
     await lySave(key, { lines, lang: r.lang, from, at: Date.now() });
-    lyMsg = lines.length ? `${lines.length} frases${r.lang ? ` (${r.lang})` : ''}.` : 'No se ha oído letra.';
+    lyMsg = lines.length ? `${lines.length} frases${r.lang ? ` (${r.lang})` : ''}.` : 'No se ha oído letra: se toma como instrumental (la hoja, solo con los acordes).';
   } catch (e) {
     lyMsg = e?.name === 'AbortError' ? 'Parado.' : `No se ha podido sacar: ${e?.message || e}`;
   } finally {
@@ -728,7 +754,8 @@ function drawLyrics(force = false) {
     const got = lyrics.get(stemKey) || null, src = lySource();
     $('#mx-ly-lang').value = lyLang;
     $('#mx-ly-run').hidden = !!lyJob;
-    $('#mx-ly-run').textContent = got ? 'Volver a sacar' : 'Sacar la letra';
+    $('#mx-ly-run').textContent = got && !noLyrics(got) ? 'Volver a sacar' : 'Sacar la letra';
+    $('#mx-ly-none').hidden = !!lyJob || noLyrics(got) || !stemKey;
     $('#mx-ly-run').disabled = !src.ok;
     $('#mx-ly-run').title = src.why;
     $('#mx-ly-stop').hidden = !lyJob;
@@ -742,7 +769,7 @@ function drawLyrics(force = false) {
       const want = got ? (got.edit ?? lyricsText(got.lines)) : '';
       if (ta.value !== want) ta.value = want;
     }
-    ta.placeholder = lyJob ? '' : src.ok ? 'Pulsa «Sacar la letra»: escucha la canción entera (la voz, si está separada) y saca la letra con el minuto de cada frase.' : src.why;
+    ta.placeholder = lyJob ? '' : noLyrics(got) ? 'Sin letra (instrumental): la hoja se monta solo con los acordes. Si sí tiene, pulsa «Sacar la letra» o escríbela aquí (minuto y frase, una por línea).' : src.ok ? 'Pulsa «Sacar la letra»: escucha la canción entera (la voz, si está separada) y saca la letra con el minuto de cada frase. Si no tiene letra, «Es instrumental».' : `${src.why} Si no tiene letra, «Es instrumental».`;
     $('#mx-ly-edited').hidden = got?.edit == null;
     const n = lyLines(got).length;
     $('#mx-ly-copy').disabled = !n;
@@ -761,7 +788,8 @@ $('#mx-ly-lang').addEventListener('change', (e) => {
   lyLang = e.target.value;
   try { localStorage.setItem('chordbook.mixer.lylang', lyLang); } catch { /* da igual */ }
 });
-$('#mx-ly-run').addEventListener('click', lyRun);
+$('#mx-ly-run').addEventListener('click', () => lyRun());
+$('#mx-ly-none').addEventListener('click', () => lyNone());
 $('#mx-ly-stop').addEventListener('click', () => {
   if (!lyJob) return;
   lyJob.ctrl.abort();
@@ -2443,7 +2471,8 @@ function buildInputs(key = stemKey) {
 /** Monta la canción (si hace falta, o a la fuerza); devuelve lo montado. */
 function build(key = stemKey, force = false) {
   const inp = buildInputs(key), d = drafts.get(key);
-  if (!inp.lines.length) return d || null;
+  // Sin letra: solo si se sabe que no tiene (instrumental) y hay acordes
+  if (!inp.lines.length && (!lyrics.get(key) || !inp.ev.length)) return d || null;
   if (d && !force && (d.sig === inp.sig || !d.auto)) return d;
   const times = [], text = buildSong(inp.lines, inp.ev, chordName, { times });
   const nd = { text, times, base: times.filter((t) => t != null), auto: true, sig: inp.sig, from: inp.from, snap: inp.snap, reviewed: false, savedAt: d?.savedAt || null, at: Date.now() };
@@ -2591,7 +2620,7 @@ async function runAll() {
     if (!bassLines.get(key) && stemsOf()) { note('Sacando la línea de bajo…'); await bassRun(); if (!go()) return; }
     if (!lyrics.get(key)) { note('Sacando la letra (lo que más tarda)…'); await lyRun(); if (!go()) return; }
     const d = build(key);
-    note(d ? 'Hecho: repásala (paso 5) y guárdala (paso 6).' : 'No ha salido la letra: mira el paso 3.');
+    note(d ? `Hecho${noLyrics(lyrics.get(key)) ? ' (sin letra: solo los acordes)' : ''}: repásala (paso 5) y guárdala (paso 6).` : 'No se ha podido montar: mira los pasos 2 y 3.');
     if (d) { stepOpen.clear(); stepOpen.add(5); saveSteps(); }
   } finally {
     if (allJob?.stop) allMsg = 'Parado: lo ya hecho se queda.';
@@ -2633,13 +2662,15 @@ function stepInfo(n) {
   if (n === 3) {
     const l = lyrics.get(key);
     if (lyJob) return { state: 'run', sum: short(lyMsg) || 'Sacando…' };
+    if (noLyrics(l)) return { state: 'done', sum: 'Sin letra (instrumental)' };
     if (l) return { state: 'done', sum: `${lyLines(l).length} frases${l.lang ? ` (${l.lang})` : ''}${l.edit != null ? ' · corregida' : ''}` };
-    return lySource().ok ? { state: 'ready', sum: 'Lista para sacarla' } : { state: 'blocked', sum: 'Hace falta el paso 1' };
+    return lySource().ok ? { state: 'ready', sum: 'Lista para sacarla (o «Es instrumental»)' } : { state: 'blocked', sum: 'Hace falta el paso 1 (o, si no tiene letra, «Es instrumental»)' };
   }
   const d = drafts.get(key);
   if (n === 4) {
     if (d) return { state: stale() ? 'ready' : 'done', sum: `Montada${d.auto ? '' : ' · corregida a mano'}${stale() ? ' · hay cambios: vuelve a montarla' : ''}` };
-    return lyrics.get(key) ? { state: 'ready', sum: 'Se monta sola' } : { state: 'blocked', sum: 'Hace falta la letra (paso 3)' };
+    if (noLyrics(lyrics.get(key)) && !buildInputs(key).ev.length) return { state: 'blocked', sum: 'Sin letra: hacen falta los acordes (paso 2)' };
+    return lyrics.get(key) ? { state: 'ready', sum: 'Se monta sola' } : { state: 'blocked', sum: 'Hace falta la letra (paso 3; si no tiene, «Es instrumental»)' };
   }
   if (n === 5) return d ? (d.reviewed ? { state: 'done', sum: 'Repasada' } : { state: 'ready', sum: 'Sin repasar' }) : { state: 'blocked', sum: '' };
   if (n === 6) return d ? (d.savedAt ? { state: 'done', sum: `Guardada en ChordBook ${ago(d.savedAt)}` } : { state: 'ready', sum: d.reviewed ? 'Lista para guardar' : '' }) : { state: 'blocked', sum: '' };
@@ -2915,10 +2946,10 @@ function massRow(it) {
     : v ? `<span class="ok">✓</span>${txt ? ` <small>${esc(txt)}</small>` : ''}` : '<span class="no">—</span>');
   let sheet = '<span class="no">—</span>';
   if (d) sheet = d.savedAt ? '<span class="ok">Guardada</span>' : d.reviewed ? '<span class="ok">Repasada</span>' : '<span class="go">Por repasar</span>';
-  else if (l && !l.lines.length) sheet = '<span class="no">Sin letra</span>';
+  else if (noLyrics(l)) sheet = '<span class="no">Sin letra</span>';
   const sepLeft = st.sep > 0 ? ` <small>${dshort(st.sep)}</small>` : '';
   const layers = have.has(key) ? y(true) : batch.cur?.audio === key ? `<span class="go">sonando…</span>${sepLeft}` : sepNow ? `<span class="go">separando…</span>${on}${sepLeft}` : batch.wait.some((x) => x.audio === key) ? `<span class="go">grabada · espera turno</span>${sepLeft}` : y(false, '', 'sep');
-  const cells = [layers, y(c, c ? String(c.ev.length) : '', 'chords'), y(b, b ? String(b.ev.length) : '', 'bass'), y(l, l ? `${l.lines.length} fr.` : '', 'lyrics'), y(kaSet.has(key), '', 'karaoke'), sheet];
+  const cells = [layers, y(c, c ? String(c.ev.length) : '', 'chords'), y(b, b ? String(b.ev.length) : '', 'bass'), y(l, l ? (noLyrics(l) ? 'instrumental' : `${lyLines(l).length} fr.`) : '', 'lyrics'), y(kaSet.has(key), '', 'karaoke'), sheet];
   const tip = o && o.total > 0 ? Object.entries(st).filter(([, v]) => v > 0).map(([k, v]) => `${STEP_NAME[k]}: ${dshort(v)}`).join(' · ') : '';
   cells.push(o && o.total > 0 ? `<span title="${esc(tip)}">${dshort(o.total)}</span> <small>· a las ${hm(o.end)}</small>` : '');
   const here = it.id === songId;
