@@ -565,7 +565,7 @@ export function parseLyrics(text, orig = []) {
  * Entre líneas con un hueco grande, una en blanco. Si se pasa `times` (un array), se llena con el
  * minuto de cada línea del texto (null en las vacías).
  */
-export function buildSong(lines, ev, name, { gap = 3.5, times = null } = {}) {
+export function buildSong(lines, ev, name, { gap = 3.5, times = null, per = 4 } = {}) {
   const chords = [];
   for (const e of [...ev].sort((a, b) => a[0] - b[0])) {
     const n = name(e);
@@ -576,6 +576,14 @@ export function buildSong(lines, ev, name, { gap = 3.5, times = null } = {}) {
   const out = [], outT = [];
   const emit = (line, t) => { out.push(line); outT.push(t); };
   const blank = () => { if (out.length && out.at(-1) !== '') emit('', null); };
+  // Acordes sin letra (intro, solo, final o una canción instrumental): de per en per por línea y,
+  // cada cuatro líneas, una en blanco
+  const rows = (list) => {
+    for (let i = 0; i < list.length; i += per) {
+      if (i && (i / per) % 4 === 0) blank();
+      emit(list.slice(i, i + per).map((c) => `[${c.n}]`).join(' '), list[i].t);
+    }
+  };
   let ci = 0;
   const loose = (until) => {
     const list = [];
@@ -590,7 +598,7 @@ export function buildSong(lines, ev, name, { gap = 3.5, times = null } = {}) {
     const prevEnd = li ? lines[li - 1].e : -Infinity;
     if (before.length) {
       blank();
-      emit(before.map((c) => `[${c.n}]`).join(' '), before[0].t);
+      rows(before);
       blank();
     } else if (li && l.t - prevEnd >= gap) blank();
     // Los de la línea, en su palabra
@@ -618,7 +626,7 @@ export function buildSong(lines, ev, name, { gap = 3.5, times = null } = {}) {
     }).join(' '), l.t);
   });
   const rest = loose(Infinity);
-  if (rest.length) { blank(); emit(rest.map((c) => `[${c.n}]`).join(' '), rest[0].t); }
+  if (rest.length) { blank(); rows(rest); }
   while (out.length && out.at(-1) === '') { out.pop(); outT.pop(); }
   if (times) times.push(...outT);
   return `${out.join('\n')}\n`;

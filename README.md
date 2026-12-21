@@ -282,7 +282,11 @@ Es una web estática sin dependencias: las canciones se guardan en el navegador.
     separarla con IA; ver «Pistas IA»), **2 Acordes y línea de bajo** (los acordes con IA de las
     capas sin batería ni voz y las notas del bajo de la suya, con un solo botón; se corrigen como
     texto), **3 Letra** (Whisper, de la capa de voz; cada 30 s de canción tardan un rato, así que dice
-    por dónde va, el tiempo que lleva y lo que va entendiendo), **4 Letra con acordes** (se monta sola en
+    por dónde va, el tiempo que lleva y lo que va entendiendo; **sin letra**: con **Es instrumental**
+    se marca a mano, y al sacarla, si la voz separada casi no suena —menos del 2 % de tramos de
+    50 ms por encima de −36 dB— o Whisper no oye nada, se toma como instrumental sin descargar el
+    modelo; la hoja se monta entonces solo con los acordes, de cuatro en cuatro por línea, y
+    «Sacarlo todo» llega al final igual), **4 Letra con acordes** (se monta sola en
     cuanto están la letra y los acordes, y se vuelve a montar si cambian, mientras no se corrija a
     mano; con **Ajustar los cambios de acorde a los golpes del bajo**, de entrada, cada cambio va
     al ataque de la nota del bajo más cercana a menos de 0,25 s que sea su bajo o su raíz, o a la
