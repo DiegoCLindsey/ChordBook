@@ -672,6 +672,25 @@ o al final, desde el primero). **Mínimo
   cualquier momento. La escala es **de la canción**: por defecto, la pentatónica de su tono
   (menor o mayor); se cambia tocando su nombre (raíz y tipo: pentatónicas, blues, mayor,
   menor, menor armónica, dórica, mixolidia) y se transpone con la canción.
+- **Remix Studio** (en cada canción, el botón «Remix Studio» de la fila de «Ver como»; también en
+  `#/remix/<id>`): otra forma de la canción. **Marcas**: «Marcar aquí» pone una donde va la canción
+  (sonando o en pausa; tocando la barra se va a cualquier sitio); se numeran por orden de tiempo
+  (1, 2, 3…) y se ajustan de medio en medio segundo o se quitan. Las secciones marcadas en el
+  reproductor también valen (las repetidas, con su número: «Estribillo 2»). **Versiones**: cada una
+  es una lista de tramos, de un punto a otro (el inicio, una marca, una sección o el fin), que se
+  suben, bajan, repiten (⧉) o quitan; «Añadir» ofrece los tramos de un punto al siguiente y un
+  tramo libre. **Escuchar la versión** la toca seguida, con una barra con sus tramos para saltar.
+  **Con las pistas separadas**, si las hay en el dispositivo: dos reproductores de pistas se turnan
+  (un tramo cada uno) y en cada cambio se superponen, el que acaba un poco después de su marca y el
+  que empieza un poco antes, cruzando los volúmenes (igual potencia) con el reloj del audio, durante
+  el **fundido** elegido (de 0 a 6 s, 1,5 por defecto; nunca más de la mitad de un tramo, y sin
+  fundido si dos tramos van seguidos en la canción). **Con el enlace** (Spotify o YouTube, en el
+  reproductor de ChordBook): salta al tramo siguiente al llegar al final del que suena; con YouTube
+  baja y sube el volumen alrededor del salto, con Spotify el salto es seco (no deja cambiar el
+  volumen). Si hay las dos cosas, se elige con cuál; se recuerda. Las marcas y las versiones se
+  guardan en la canción (`remix`, se sincronizan con ella). La lógica está en `js/remix.js`
+  (puntos, tramos, plan con fundidos, volumen en cada momento) y el motor con pistas en
+  `js/remix-player.js`.
 - **Copia de seguridad**: Ajustes → «Exportar copia». Un único `chordbook-AAAA-MM-DD.json`
   con todo: canciones, cancioneros, bolos, grupos y sus ajustes. «Importar…» acepta ese .json y
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no

@@ -23,6 +23,8 @@ import { STEMS, PARTS, REST, visibleParts, loadStems, stemsBytes, putStemsBytes,
 import { StemPlayer, stemLevels, levelsNorm } from './stem-player.js';
 import { ChordSynth } from './harmony.js';
 import { extractPlan, extractAll } from './ai-extract.js';
+import { sanitizeRemix, emptyRemix, newId, markList, pointsOf, refLabel, partsOf, planOf, locate, blocksOf, FADE, FADE_MAX } from './remix.js';
+import { RemixPlayer } from './remix-player.js';
 import { getKeep, setKeep, storeIncoming, partialKeys, forgetPartial, forgetAllPartial, canMix, trimStored } from './stems-keep.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -875,7 +877,7 @@ function studyTick() {
   const over = study.view.over?.(i);
   const off = (x) => sectionHidden(x.g, over);
   // Marcando se oye todo: no se salta nada.
-  if (off(tl[k]) && !study.marking) {
+  if (off(tl[k]) && !study.marking && !study.remix) {
     const nx = tl.slice(k + 1).find((x) => !off(x));
     if (!nx) return studyEnded();
     study.ctrl.seek(nx.t);
@@ -6471,6 +6473,7 @@ function sanitizeSong(s) {
     ...(audioOf(s) ? { audio: audioOf(s) } : {}),
     ...(sanitizeSync(s.sync) ? { sync: sanitizeSync(s.sync) } : {}),
     ...(sanitizeMix(s.mix) ? { mix: sanitizeMix(s.mix) } : {}),
+    ...(sanitizeRemix(s.remix) ? { remix: sanitizeRemix(s.remix) } : {}),
     ...(sanitizeComments(s.comments).length ? { comments: sanitizeComments(s.comments) } : {}),
     ...(s.scale && SCALES[s.scale.type] ? { scale: { type: s.scale.type, ...(Number.isInteger(s.scale.root) && s.scale.root >= 0 && s.scale.root < 12 ? { root: s.scale.root } : {}) } } : {}),
     createdAt: Number(s.createdAt) || now,
@@ -6904,6 +6907,7 @@ function roleBar(place, { voicing = null, song = null, book = null, comments = n
     <button class="chip-btn${who.roles.length ? ' on' : ''}" data-act="as">${ICON.person}<span>Ver como: <b>${esc(who.label)}</b></span></button>
     ${canVoice ? `<button class="chip-btn" data-act="voices" aria-pressed="${voicing}">${ICON.marker}<span>Voces</span></button>` : ''}
     ${comments ? `<button class="chip-btn cmt-btn" data-act="comments" aria-pressed="${comments.on}">${ICON.comment}<span>Comentarios${comments.n ? ` · ${comments.n}` : ''}</span></button>` : ''}
+    ${song && comments ? `<a class="chip-btn rx-btn" href="#/remix/${encodeURIComponent(song.id)}" title="Marcas y versiones (remixes) de la canción">${ICON.sliders}<span>Remix Studio</span></a>` : ''}
     ${note}
   </div>`;
 }
@@ -8737,6 +8741,501 @@ function placePill() {
   if (!slide) { void pill.offsetWidth; pill.style.transition = ''; }
   pillWas = to;
 }
+/*
+ * Remix Studio: marcas numeradas en la canción y versiones hechas de tramos (de un punto a otro:
+ * el inicio, una marca, una sección marcada o el fin), en el orden que se quiera y repitiendo lo que
+ * se quiera. Suena con las pistas separadas, si las hay (fundido de verdad: dos reproductores que se
+ * cruzan), o con el enlace de Spotify o YouTube (saltando; con YouTube, bajando y subiendo el volumen).
+ */
+const RX_LEAD = 0.12; // con el enlace, el salto se pide un poco antes (lo que tarda en hacerlo)
+const RX_SRC_KEY = 'chordbook.remix.src';
+
+function rxStemEngine(st) {
+  const ac = new AudioContext({ latencyHint: 'playback' });
+  const master = ac.createGain();
+  master.gain.value = studyVolume() / 100;
+  master.connect(ac.destination);
+  const rp = new RemixPlayer(ac, master);
+  rp.load(st);
+  const shown = new Set(visibleParts(st).map((x) => x.i));
+  rp.setGains(PARTS.map((_, i) => (shown.has(i) ? 1 : 0)));
+  return {
+    kind: 'stems',
+    set(plan) { rp.setPlan(plan); if (rp.playing) rp.tick(); },
+    play(v) { ac.resume().catch(() => {}); rp.play(v); },
+    pause() { rp.pause(); },
+    get playing() { return rp.playing; },
+    vnow: () => rp.now(),
+    tick: () => rp.tick(),
+    seek: (v) => rp.seek(v),
+    destroy() { rp.pause(); ac.close().catch(() => {}); },
+  };
+}
+
+function rxLinkEngine() {
+  let plan = null, k = 0, on = false, vol = 1, hold = 0;
+  const can = () => !!study.ctrl && !!study.loaded;
+  const setVol = (f) => {
+    if (!study.ctrl?.hasVolume?.() || Math.abs(f - vol) < 0.02) return;
+    vol = f;
+    study.ctrl.volume(Math.round(studyVolume() * f));
+  };
+  const jump = (t) => {
+    study.ctrl.seek(t);
+    study.pos = t * 1000;
+    study.at = performance.now();
+    hold = performance.now() + 700; // lo que llegue del reproductor justo después puede ser de antes del salto
+  };
+  const e = {
+    kind: 'link',
+    set(p) {
+      const v = e.vnow();
+      plan = p;
+      if (on) e.play(v);
+      else { const l = locate(p, Math.min(v, p.total)); k = l?.k ?? 0; }
+    },
+    play(v = 0) {
+      if (!plan?.parts.length || !can()) return;
+      const l = locate(plan, v >= plan.total - 0.05 ? 0 : v);
+      k = l.k;
+      if (Math.abs(studyNow() - l.t) > 0.3) jump(l.t);
+      on = true;
+      setVol(1);
+      study.ctrl.play();
+    },
+    pause() { on = false; study.ctrl?.pause(); setVol(1); },
+    get playing() { return on; },
+    vnow() {
+      const p = plan?.parts[k];
+      return p ? p.v0 + Math.max(0, Math.min(p.len, studyNow() - p.a)) : 0;
+    },
+    tick() {
+      if (!on || !plan || !study.playing) return null;
+      const t = studyNow(), p = plan.parts[k];
+      if (!p) return null;
+      if (t >= p.b - RX_LEAD && performance.now() > hold) {
+        const nx = plan.parts[k + 1];
+        if (!nx) { e.pause(); return 'end'; }
+        k++;
+        if (Math.abs(nx.a - p.b) > 0.05) jump(nx.a);
+        return null;
+      }
+      // Fundido a través del silencio (si el reproductor deja cambiar el volumen): baja antes del salto y sube después
+      let f = 1;
+      if (p.fout > 0 && t > p.b - p.fout / 2) f = Math.max(0, (p.b - t) / (p.fout / 2));
+      if (p.fin > 0 && t < p.a + p.fin / 2) f = Math.min(f, Math.max(0, (t - p.a) / (p.fin / 2)));
+      setVol(Math.max(0.05, f));
+      return null;
+    },
+    seek(v) {
+      if (on) return e.play(v);
+      const l = plan && locate(plan, v);
+      if (l && can()) { k = l.k; jump(l.t); }
+    },
+    destroy() { if (on) e.pause(); setVol(1); },
+  };
+  return e;
+}
+
+/** El reproductor de la app (Spotify o YouTube) con esta canción, para el Remix Studio. */
+function rxMountStudy(song) {
+  const panel = studyPanel();
+  study.mounted++;
+  if (study.songId !== song.id && study.playing) study.ctrl?.pause();
+  study.onSection = null;
+  study.aid = null;
+  study.force = song.id;
+  study.view = null;
+  studyShow(panel, true, true);
+  studySync({ queue: [song], index: 0, goTo: () => {}, over: () => null }, true);
+  return () => {
+    study.mounted--;
+    setTimeout(() => studyAfterViews(panel), 0);
+  };
+}
+
+function showRemix(id) {
+  const song = findSong(id);
+  if (!song) return go('#/');
+  document.title = `Remix Studio · ${song.title} · ChordBook`;
+  const a = audioOf(song);
+  const rx = () => song.remix || (song.remix = emptyRemix());
+  let verId = song.remix?.versions?.[0]?.id || null;
+  let mode = 'song'; // lo que suena: la canción tal cual o la versión elegida
+  let waitDur = false; // «Escuchar la versión» espera a saber lo que dura la canción
+  let st = null, eng = null, unmount = null, want = kv.get(RX_SRC_KEY) || 'stems', looking = !!a && stemsOk && stemsHere.has(a);
+  app.innerHTML = `
+    <header class="bar">
+      <button class="icon-btn" data-act="back" aria-label="Volver a la canción">${ICON.back}</button>
+      <div class="bar-title"><div class="t">Remix Studio</div><div class="s">${esc(song.title)}${song.artist ? ` · ${esc(song.artist)}` : ''}</div></div>
+    </header>
+    <main class="library remix" id="rx">
+      <div class="rx-src" id="rx-src"></div>
+      <section class="rx-box">
+        <h2>Marcas</h2>
+        <p class="muted small">Toca «Marcar aquí» mientras suena (o en pausa) para poner una marca. Se numeran por orden; las secciones marcadas en el reproductor también valen.</p>
+        <div class="rx-tl" id="rx-tl"></div>
+        <div class="rx-tr">
+          <button class="btn" data-act="songplay" id="rx-songplay"></button>
+          <span class="rx-time" id="rx-time">0:00</span>
+          <button class="btn primary" data-act="mark" id="rx-mark">${ICON.marker}<span>Marcar aquí</span></button>
+        </div>
+        <div class="rx-marks" id="rx-marks"></div>
+      </section>
+      <section class="rx-box">
+        <h2>Versiones</h2>
+        <div id="rx-vers"></div>
+      </section>
+    </main>`;
+  const main = $('#rx');
+  // Las secciones marcadas en el reproductor (las repetidas, con su número: «Estribillo 2»)
+  const secs = () => timeline(song).map((x) => ({ key: x.key, label: secLabel(x.g) + (/#([2-9]|\d\d)$/.test(x.key) ? ` ${x.key.split('#').pop()}` : ''), t: x.t }));
+  const dur = () => {
+    if (st) return stemsSpan(st).end;
+    const ms = durs.get(a) || (study.loaded === a ? study.dur : 0);
+    return ms > 0 ? ms / 1000 : song.duration > 0 ? song.duration : null;
+  };
+  const ver = () => song.remix?.versions?.find((v) => v.id === verId) || null;
+  const fade = () => (Number.isFinite(song.remix?.fade) ? song.remix.fade : FADE);
+  const verPlan = () => planOf(partsOf(ver(), song.remix, secs(), dur()), fade());
+  const songPlan = () => planOf([{ a: 0, b: dur() || 3600, i: 0 }], 0);
+  const plan = () => (mode === 'ver' ? verPlan() : songPlan());
+  /** Por dónde va la canción (segundos). */
+  const songT = () => {
+    if (!eng) return 0;
+    const v = eng.vnow();
+    if (mode === 'song') return v;
+    return locate(verPlan(), v)?.t ?? 0;
+  };
+  const commit = () => {
+    const r = sanitizeRemix(song.remix);
+    if (r) song.remix = r; else delete song.remix;
+    save(song);
+  };
+  const ptName = (p) => (p.kind === 'mark' ? `Marca ${p.label}` : p.label);
+  const ptOpts = (pts, sel) => pts.map((p) => `<option value="${esc(p.ref)}"${p.ref === sel ? ' selected' : ''}>${esc(ptName(p))}${p.t != null ? ` · ${clock(p.t)}` : ''}</option>`).join('')
+    + (pts.some((p) => p.ref === sel) ? '' : `<option value="${esc(sel)}" selected>(ya no está)</option>`);
+
+  const setEngine = () => {
+    eng?.destroy();
+    eng = null;
+    unmount?.();
+    unmount = null;
+    const useStems = st && (want === 'stems' || !a);
+    if (useStems) eng = rxStemEngine(st);
+    else if (a) { unmount = rxMountStudy(song); study.remix = true; eng = rxLinkEngine(); }
+    eng?.set(plan());
+  };
+
+  const drawSrc = () => {
+    const box = $('#rx-src');
+    if (looking) { box.innerHTML = '<p class="muted small">Buscando las pistas separadas…</p>'; return; }
+    if (!eng) { box.innerHTML = `<p class="rx-warn">La canción no tiene enlace de Spotify ni de YouTube (ni pistas separadas): ponle uno para poder oírla aquí.</p>`; return; }
+    const link = a ? (audioSrc(a) === 'youtube' ? 'YouTube' : 'Spotify') : '';
+    const both = st && a;
+    const what = eng.kind === 'stems'
+      ? 'Con las <b>pistas separadas</b>: los cambios se funden de verdad (las dos partes se superponen).'
+      : `Con <b>${link}</b>: salta de un tramo a otro${study.ctrl?.hasVolume?.() ? ', bajando y subiendo el volumen' : ' (Spotify no deja cambiar el volumen aquí: el salto es seco; con las pistas separadas se funde)'}.`;
+    box.innerHTML = `<p class="small">${what}</p>${both ? `<div class="seg rx-seg" role="group" aria-label="Con qué suena">
+      <button class="chip-btn" data-act="src" data-v="stems" aria-pressed="${eng.kind === 'stems'}">Pistas separadas</button>
+      <button class="chip-btn" data-act="src" data-v="link" aria-pressed="${eng.kind === 'link'}">${link}</button></div>` : ''}`;
+  };
+
+  const drawTl = () => {
+    const d = dur(), box = $('#rx-tl');
+    if (!d) { box.innerHTML = '<p class="muted small">Dale a ▶ para que se sepa lo que dura la canción.</p>'; return; }
+    const pct = (t) => Math.max(0, Math.min(100, (t / d) * 100)).toFixed(2);
+    box.innerHTML = `<div class="rx-bar" data-act="tlseek" role="slider" aria-label="Posición en la canción" aria-valuemin="0" aria-valuemax="${Math.round(d)}" tabindex="0">
+      ${secs().map((s) => `<span class="rx-sec" style="left:${pct(s.t)}%" title="${esc(s.label)} · ${clock(s.t)}">${esc(s.label)}</span>`).join('')}
+      ${markList(song.remix).map((m) => `<span class="rx-pin" style="left:${pct(m.t)}%" title="Marca ${m.n} · ${fmtMark(m.t)}">${m.n}</span>`).join('')}
+      <span class="rx-head" id="rx-head"></span>
+    </div>`;
+  };
+
+  const drawMarks = () => {
+    const ms = markList(song.remix);
+    $('#rx-marks').innerHTML = ms.length
+      ? ms.map((m) => `<div class="rx-mk" data-m="${esc(m.id)}">
+          <b class="rx-n">${m.n}</b><span class="rx-mt">${fmtMark(m.t)}</span>
+          <button class="icon-btn sm" data-act="mplay" aria-label="Escuchar desde la marca ${m.n}">${ICON.play}</button>
+          <button class="icon-btn sm txt" data-act="mnudge" data-d="-0.5" aria-label="Medio segundo antes">−</button>
+          <button class="icon-btn sm txt" data-act="mnudge" data-d="0.5" aria-label="Medio segundo después">+</button>
+          <button class="icon-btn sm" data-act="mdel" aria-label="Quitar la marca ${m.n}">${ICON.close}</button>
+        </div>`).join('')
+      : '<p class="muted small">Aún no hay marcas.</p>';
+  };
+
+  const drawVers = () => {
+    const vs = song.remix?.versions || [];
+    if (!ver() && vs.length) verId = vs[0].id;
+    const v = ver(), pts = pointsOf(song.remix, secs(), dur());
+    const tabs = `<div class="rx-vtabs">${vs.map((x) => `<button class="chip-btn" data-act="vsel" data-v="${esc(x.id)}" aria-pressed="${x.id === verId}">${esc(x.name)}</button>`).join('')}
+      <button class="chip-btn" data-act="vnew">${ICON.plus}<span>Nueva versión</span></button></div>`;
+    if (!v) { $('#rx-vers').innerHTML = `${tabs}<p class="muted small">Una versión es la canción con otra forma: los tramos que quieras, en el orden que quieras, repitiendo lo que quieras.</p>`; return; }
+    const pl = verPlan(), ok = new Map(pl.parts.map((p) => [p.i, p]));
+    const playingVer = mode === 'ver' && eng?.playing;
+    const rows = v.parts.map((p, i) => {
+      const q = ok.get(i);
+      return `<div class="rx-part${q ? '' : ' bad'}" data-i="${i}">
+        <span class="rx-pn">${i + 1}</span>
+        <select data-f="a" aria-label="Desde">${ptOpts(pts, p.a)}</select>
+        <span class="rx-to">→</span>
+        <select data-f="b" aria-label="Hasta">${ptOpts(pts, p.b)}</select>
+        <span class="rx-len">${q ? clock(q.len) : 'no vale'}</span>
+        <span class="rx-pbtns">
+          <button class="icon-btn sm" data-act="pplay" aria-label="Escuchar la versión desde este tramo"${q ? '' : ' disabled'}>${ICON.play}</button>
+          <button class="icon-btn sm" data-act="pup" aria-label="Subir"${i ? '' : ' disabled'}>${ICON.up}</button>
+          <button class="icon-btn sm" data-act="pdown" aria-label="Bajar"${i < v.parts.length - 1 ? '' : ' disabled'}>${ICON.down}</button>
+          <button class="icon-btn sm txt" data-act="pdup" aria-label="Repetir (duplicar el tramo)" title="Repetir">⧉</button>
+          <button class="icon-btn sm" data-act="pdel" aria-label="Quitar el tramo">${ICON.close}</button>
+        </span>
+      </div>`;
+    }).join('');
+    const strip = pl.total > 0 ? `<div class="rx-strip" data-act="vseek" role="slider" aria-label="Posición en la versión" tabindex="0">${pl.parts.map((p) => `<span class="rx-blk" style="left:${((p.v0 / pl.total) * 100).toFixed(2)}%;width:${((p.len / pl.total) * 100).toFixed(2)}%" title="${esc(refLabel(v.parts[p.i].a, song.remix, secs()))} → ${esc(refLabel(v.parts[p.i].b, song.remix, secs()))}">${p.i + 1}</span>`).join('')}<span class="rx-head" id="rx-vhead"></span></div>` : '';
+    const quick = blocksOf(pts);
+    $('#rx-vers').innerHTML = `${tabs}
+      <div class="rx-ver">
+        <div class="rx-vname"><input class="input" data-f="name" value="${esc(v.name)}" aria-label="Nombre de la versión" maxlength="80">
+          <button class="btn sm" data-act="vdup">Duplicar</button>
+          <button class="btn sm danger-text" data-act="vdel">Borrar</button></div>
+        <div class="rx-play">
+          <button class="btn primary" data-act="vplay" id="rx-vplay"${pl.parts.length && eng ? '' : ' disabled'}>${playingVer ? `${ICON.pause}<span>Pausa</span>` : `${ICON.play}<span>Escuchar la versión</span>`}</button>
+          <span class="rx-time" id="rx-vtime">${clock(mode === 'ver' && eng ? eng.vnow() : 0)} / ${clock(pl.total)}</span>
+          <label class="rx-fade">Fundido <input type="range" data-f="fade" min="0" max="${FADE_MAX}" step="0.5" value="${fade()}"><output id="rx-fadev">${String(fade()).replace('.', ',')} s</output></label>
+        </div>
+        ${strip}
+        <div class="rx-parts">${rows || '<p class="muted small">Sin tramos: añade alguno.</p>'}</div>
+        <div class="rx-add"><span class="small muted">Añadir:</span>
+          ${quick.map((x) => `<button class="chip-btn sm" data-act="padd" data-a="${esc(x.a)}" data-b="${esc(x.b)}">${esc(x.label.replace(/\b(\d+)\b/g, 'Marca $1'))}</button>`).join('')}
+          <button class="chip-btn sm" data-act="padd" data-a="start" data-b="end">${ICON.plus}<span>Tramo libre</span></button>
+        </div>
+      </div>`;
+  };
+
+  const drawTr = () => {
+    const sb = $('#rx-songplay');
+    const on = mode === 'song' && eng?.playing;
+    sb.innerHTML = on ? `${ICON.pause}<span>Pausa</span>` : `${ICON.play}<span>Canción</span>`;
+    sb.disabled = !eng;
+    $('#rx-mark').disabled = !eng;
+  };
+  const draw = () => { drawSrc(); drawTl(); drawMarks(); drawVers(); drawTr(); };
+  /** Cambia lo que suena (la canción o la versión), sin perder el sitio en la canción. */
+  const setMode = (m) => {
+    if (mode === m) return;
+    const t = songT();
+    if (eng?.playing) eng.pause();
+    mode = m;
+    eng?.set(plan());
+    if (m === 'song') eng?.seek(t);
+  };
+  const replan = () => { if (eng) eng.set(plan()); };
+
+  const tick = () => {
+    if (!eng) return;
+    const r = eng.tick();
+    const d = dur(), t = songT();
+    const h = $('#rx-head');
+    if (h && d) h.style.left = `${Math.max(0, Math.min(100, (t / d) * 100)).toFixed(2)}%`;
+    $('#rx-time').textContent = fmtMark(t).replace(/\.\d$/, '');
+    if (mode === 'ver') {
+      const pl = verPlan(), v = eng.vnow(), vh = $('#rx-vhead');
+      if (vh && pl.total) vh.style.left = `${Math.max(0, Math.min(100, (v / pl.total) * 100)).toFixed(2)}%`;
+      const vt = $('#rx-vtime');
+      if (vt) vt.textContent = `${clock(v)} / ${clock(pl.total)}`;
+    }
+    if (r === 'end' || tick.was !== eng.playing) { tick.was = eng.playing; drawTr(); const vb = $('#rx-vplay'); if (vb) vb.innerHTML = mode === 'ver' && eng.playing ? `${ICON.pause}<span>Pausa</span>` : `${ICON.play}<span>Escuchar la versión</span>`; }
+    // Lo que dura se sabe al sonar (con el enlace): entonces, la línea de tiempo
+    if (d && !tick.d) {
+      tick.d = d;
+      drawTl();
+      replan();
+      if (waitDur) { waitDur = false; eng.play(0); }
+      drawVers();
+    }
+  };
+  const timer = setInterval(tick, 100);
+
+  const fromBar = (e, el) => { const r = el.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  main.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    const v = ver();
+    const pi = Number(b.closest('[data-i]')?.dataset.i);
+    const mid = b.closest('[data-m]')?.dataset.m;
+    switch (act) {
+      case 'src':
+        want = b.dataset.v;
+        kv.set(RX_SRC_KEY, want).catch(() => {});
+        setEngine();
+        draw();
+        break;
+      case 'songplay':
+        setMode('song');
+        if (eng.playing) eng.pause(); else eng.play(eng.vnow());
+        drawTr(); drawVers();
+        break;
+      case 'tlseek': {
+        const d = dur();
+        if (!d || !eng) break;
+        setMode('song');
+        eng.seek(fromBar(e, b) * d);
+        drawVers();
+        break;
+      }
+      case 'mark': {
+        const t = Math.round(songT() * 10) / 10;
+        rx().marks.push({ id: newId(), t });
+        commit();
+        drawTl(); drawMarks(); drawVers();
+        toast(`Marca ${markList(song.remix).find((m) => m.t === t)?.n ?? ''} en ${fmtMark(t)}`);
+        break;
+      }
+      case 'mplay': {
+        const m = song.remix?.marks.find((x) => x.id === mid);
+        if (!m || !eng) break;
+        setMode('song');
+        eng.play(m.t);
+        drawTr(); drawVers();
+        break;
+      }
+      case 'mnudge': {
+        const m = song.remix?.marks.find((x) => x.id === mid);
+        if (!m) break;
+        m.t = Math.max(0, Math.round((m.t + Number(b.dataset.d)) * 10) / 10);
+        commit(); replan(); draw();
+        break;
+      }
+      case 'mdel':
+        if (!song.remix) break;
+        song.remix.marks = song.remix.marks.filter((x) => x.id !== mid);
+        commit(); replan(); draw();
+        break;
+      case 'vsel':
+        if (mode === 'ver' && eng?.playing) eng.pause();
+        verId = b.dataset.v;
+        if (mode === 'ver') replan();
+        drawVers(); drawTr();
+        break;
+      case 'vnew': {
+        const r = rx(), n = r.versions.length + 1;
+        const nv = { id: newId(), name: `Versión ${n}`, parts: [] };
+        r.versions.push(nv);
+        verId = nv.id;
+        commit(); drawVers();
+        break;
+      }
+      case 'vdup': {
+        if (!v) break;
+        const nv = { id: newId(), name: `${v.name} (copia)`.slice(0, 80), parts: v.parts.map((p) => ({ ...p })) };
+        rx().versions.push(nv);
+        verId = nv.id;
+        commit(); drawVers();
+        break;
+      }
+      case 'vdel':
+        if (!v) break;
+        choiceDialog({ title: `¿Borrar la versión «${v.name}»?`, choices: [{ label: 'Cancelar', value: false }, { label: 'Borrar', value: true, kind: 'danger' }] }).then((ok) => {
+          if (!ok) return;
+          if (mode === 'ver' && eng?.playing) eng.pause();
+          song.remix.versions = song.remix.versions.filter((x) => x !== v);
+          verId = song.remix.versions[0]?.id || null;
+          commit(); drawVers(); drawTr();
+        });
+        break;
+      case 'vplay':
+        if (!eng) break;
+        if (mode === 'ver' && (eng.playing || waitDur)) { waitDur = false; eng.pause(); }
+        else if (!dur() && eng.kind === 'link' && ver()?.parts.some((x) => x.a === 'end' || x.b === 'end')) {
+          // Aún no se sabe lo que dura (hasta que suena): se pone a sonar y, en cuanto se sabe, la versión
+          setMode('ver');
+          waitDur = true;
+          study.ctrl?.play();
+        } else { setMode('ver'); eng.set(verPlan()); eng.play(eng.vnow()); }
+        drawTr(); drawVers();
+        break;
+      case 'vseek': {
+        const pl = verPlan();
+        if (!pl.total || !eng) break;
+        setMode('ver');
+        eng.seek(fromBar(e, b) * pl.total);
+        drawTr();
+        break;
+      }
+      case 'pplay': {
+        const q = verPlan().parts.find((x) => x.i === pi);
+        if (!q || !eng) break;
+        setMode('ver');
+        eng.play(q.v0);
+        drawTr(); drawVers();
+        break;
+      }
+      case 'pup': case 'pdown': {
+        if (!v) break;
+        const j = act === 'pup' ? pi - 1 : pi + 1;
+        if (j < 0 || j >= v.parts.length) break;
+        [v.parts[pi], v.parts[j]] = [v.parts[j], v.parts[pi]];
+        commit(); replan(); drawVers();
+        break;
+      }
+      case 'pdup':
+        if (!v) break;
+        v.parts.splice(pi + 1, 0, { ...v.parts[pi] });
+        commit(); replan(); drawVers();
+        break;
+      case 'pdel':
+        if (!v) break;
+        v.parts.splice(pi, 1);
+        commit(); replan(); drawVers();
+        break;
+      case 'padd': {
+        let tv = v;
+        if (!tv) { tv = { id: newId(), name: `Versión ${rx().versions.length + 1}`, parts: [] }; rx().versions.push(tv); verId = tv.id; }
+        tv.parts.push({ a: b.dataset.a, b: b.dataset.b });
+        commit(); replan(); drawVers();
+        break;
+      }
+      default: break;
+    }
+  });
+  main.addEventListener('change', (e) => {
+    const el = e.target, f = el.dataset?.f, v = ver();
+    if (!f || !v) return;
+    if (f === 'name') { v.name = el.value.trim() || 'Versión'; commit(); drawVers(); return; }
+    if (f === 'a' || f === 'b') {
+      const i = Number(el.closest('[data-i]').dataset.i);
+      v.parts[i][f] = el.value;
+      commit(); replan(); drawVers();
+    }
+    if (f === 'fade') { rx().fade = Number(el.value); commit(); replan(); drawVers(); }
+  });
+  main.addEventListener('input', (e) => {
+    if (e.target.dataset?.f === 'fade') $('#rx-fadev').textContent = `${String(e.target.value).replace('.', ',')} s`;
+  });
+  $('header [data-act="back"]').onclick = () => { if (history.length > 1) history.back(); else go(`#/song/${encodeURIComponent(song.id)}`); };
+
+  viewCleanup = () => {
+    clearInterval(timer);
+    eng?.destroy();
+    eng = null;
+    study.remix = false;
+    unmount?.();
+  };
+  setEngine();
+  draw();
+  if (looking) {
+    loadStems(a).then((x) => {
+      looking = false;
+      if (!x) return draw();
+      if (!document.body.contains(main)) return;
+      st = x;
+      setEngine();
+      draw();
+    }).catch(() => { looking = false; draw(); });
+  }
+}
+
 function route() {
   const instant = tabNav;
   tabNav = false;
@@ -8768,6 +9267,7 @@ function renderRoute() {
     if (!song) return go('#/');
     showContinuous(songSeq(song));
   } else if (view === 'song' && id) showViewer(id);
+  else if (view === 'remix' && id) showRemix(id);
   else if (view === 'book' && id && sub === 'all') {
     if (!book) return go('#/books');
     showContinuous(bookSeq(book), Number(sid) || 1);

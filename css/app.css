@@ -1937,3 +1937,39 @@ body.aid-on .sp-send .menu-pop { top: calc(100% + 6px); bottom: auto; }
 .keep-parts .chip-btn { gap: 0.35rem; }
 .files-busy { color: var(--accent); font-weight: 600; }
 .files-wait { padding: 1rem; color: var(--muted); }
+
+/* ---------- Remix Studio ---------- */
+.remix { max-width: 46rem; margin: 0 auto; padding-bottom: 7rem; }
+body.study-dock .remix, body.study-float .remix { padding-bottom: 18rem; }
+.rx-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 0.9rem 1rem; margin: 0.8rem 0; box-shadow: var(--lift); }
+.rx-box h2 { font-size: 1.05rem; margin: 0 0 0.3rem; }
+.rx-src { margin: 0.6rem 0 0; }
+.rx-src p { margin: 0 0 0.35rem; }
+.rx-warn { color: var(--danger); }
+.rx-seg { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+html .remix .chip-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: var(--accent); color: inherit; }
+.rx-bar, .rx-strip { position: relative; height: 46px; margin: 1.4rem 0 0.5rem; border-radius: 10px; background: color-mix(in srgb, var(--text) 7%, transparent); cursor: pointer; touch-action: none; }
+.rx-strip { height: 34px; margin-top: 0.6rem; }
+.rx-head { position: absolute; top: -4px; bottom: -4px; left: 0; width: 2px; background: var(--accent); pointer-events: none; }
+.rx-sec { position: absolute; top: -1.2rem; font-size: 0.68rem; color: var(--muted); white-space: nowrap; max-width: 6rem; overflow: hidden; text-overflow: ellipsis; border-left: 1px solid var(--muted); padding-left: 2px; pointer-events: none; }
+.rx-sec::after { content: ''; position: absolute; left: -1px; top: 1.2rem; height: 46px; border-left: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent); }
+.rx-pin { position: absolute; bottom: 4px; transform: translateX(-50%); min-width: 1.4rem; height: 1.4rem; border-radius: 0.7rem; background: var(--accent); color: var(--accent-ink); font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; padding: 0 0.25rem; pointer-events: none; }
+.rx-pin::before { content: ''; position: absolute; bottom: 100%; left: 50%; height: 20px; border-left: 2px solid var(--accent); }
+.rx-blk { position: absolute; top: 3px; bottom: 3px; display: grid; place-items: center; font-size: 0.72rem; font-weight: 600; border-radius: 6px; background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); overflow: hidden; pointer-events: none; }
+.rx-tr, .rx-play { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin: 0.4rem 0; }
+.rx-time { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 3.5rem; }
+.rx-mk { display: flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0; }
+.rx-n, .rx-pn { min-width: 1.6rem; height: 1.6rem; border-radius: 0.8rem; background: var(--accent); color: var(--accent-ink); display: inline-grid; place-items: center; font-size: 0.8rem; font-weight: 700; }
+.rx-pn { background: color-mix(in srgb, var(--text) 12%, transparent); color: inherit; }
+.rx-mt { font-variant-numeric: tabular-nums; min-width: 4rem; }
+.rx-vtabs, .rx-add { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin: 0.4rem 0; }
+.rx-vname { display: flex; gap: 0.4rem; align-items: center; margin: 0.6rem 0 0.2rem; }
+.rx-vname .input { flex: 1; min-width: 0; }
+.rx-part { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; padding: 0.35rem 0; border-top: 1px solid var(--border); }
+.rx-part select, .rx-vname .input { height: 36px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); padding: 0 0.5rem; font-size: 0.9rem; }
+.rx-part select { max-width: 11rem; min-width: 0; }
+.rx-part.bad .rx-len { color: var(--danger); }
+.rx-len { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 2.6rem; }
+.rx-pbtns { display: inline-flex; gap: 0.15rem; margin-left: auto; }
+.rx-fade { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; margin-left: auto; }
+.rx-fade input { width: 7rem; }
