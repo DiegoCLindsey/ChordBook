@@ -25,6 +25,7 @@ import { ChordSynth } from './harmony.js';
 import { extractPlan, extractAll } from './ai-extract.js';
 import { sanitizeRemix, emptyRemix, newId, markList, pointsOf, refLabel, partsOf, planOf, locate, blocksOf, FADE, FADE_MAX } from './remix.js';
 import { RemixPlayer } from './remix-player.js';
+import { mediaKeys, carMode, carTriggers } from './car.js';
 import { getKeep, setKeep, storeIncoming, partialKeys, forgetPartial, forgetAllPartial, canMix, trimStored } from './stems-keep.js';
 import { guitarVoicings, chordSvg, neckSvg, bassNotes, BASS_VARIANTS, scaleNotes, songScale, SCALES, GUITAR, BASS } from './fretboard.js';
 import { KINDS, GENERIC, defaultRoles, groupRoles, roleOf, roleNames, viewFor, lineKeys, rangesFor, paint, voiceHasPart, songVoices, voiceName, voiceColor, setVoiceColors, PALETTE, singersFor, voicesOf, setSingers, LAYER_NAMES, migrateVoices, sanitizeRoles, sanitizeMembers, sanitizeSongVoices, sanitizeVoiceMap, roleLook, mainLook, EMOJIS } from './roles.js';
@@ -731,6 +732,7 @@ function studyPanel() {
           <button class="chip-btn" data-sp="stems" id="sp-stems" aria-pressed="false" title="Oír las pistas separadas con IA (las del mezclador) en vez del enlace: cada instrumento se puede quitar" hidden><span>Pistas</span></button>
           <button class="chip-btn" data-sp="synth" id="sp-synth" aria-pressed="false" title="Oír solo lo sintetizado (acordes y bajo sacados), sin el audio del enlace: con su propio play y su barra de tiempo" hidden><span>Solo sintetizado</span></button>
           <button class="chip-btn" data-sp="link" id="sp-edit" title="Cambiar el enlace de audio de esta canción">${ICON.edit}</button>
+          <button class="chip-btn" data-sp="car" id="sp-car" aria-label="Modo coche" title="Modo coche: lo que suena, con botones grandes">${ICON.car}</button>
           ${mixerButton()}
           <button class="chip-btn" data-sp="solo" id="sp-link" aria-pressed="true" aria-label="Conectado" hidden>${ICON.link}</button>
           <details class="menu sp-send" id="sp-send" hidden>
@@ -2462,6 +2464,7 @@ async function studyClick(e) {
       break;
     case 'aid': study.aid?.(); break;
     case 'mixer': openMixer(); break;
+    case 'car': car.open('manual'); break;
     case 'stems': kv.set(USE_STEMS_KEY, useStems() ? '0' : '1').catch(() => {}); if (useSynth()) kv.set(USE_SYNTH_KEY, '0').catch(() => {}); studyResrc(); acctStemsWant(); break;
     case 'synth': kv.set(USE_SYNTH_KEY, useSynth() ? '0' : '1').catch(() => {}); synAudio(); studyResrc(); break;
     case 'send': b.closest('details').open = false; remoteSendHere(b.dataset.dev); break;
@@ -8245,6 +8248,14 @@ function showSettings() {
           ${setRow(ICON.radio, 'Unirse a una sesión', 'Teleprompter compartido: con su código o su QR', '', '', 'joinsession')}
           ${setRow(ICON.fork, 'Afinador', 'Con el micrófono', '', '', 'tuner')}
         </div></section>
+      <section class="set-group"><h2>Modo coche</h2>
+        <div class="set-card">
+          ${setRow(ICON.car, 'Abrir el modo coche', 'Lo que suena, con botones grandes (también en el reproductor)', '', '', 'car')}
+          <label class="set-row"><span class="set-text"><span class="set-t">Abrirlo al enchufar el cargador</span><span class="set-s">Con ChordBook abierto, en cuanto el móvil empieza a cargar</span></span>
+            <input type="checkbox" class="switch" data-act="carcharge" ${state.settings.carCharge ? 'checked' : ''}></label>
+          <label class="set-row"><span class="set-text"><span class="set-t">Abrirlo al ir en coche</span><span class="set-s">A más de 20 km/h, con ChordBook delante. Usa la ubicación del móvil solo para eso: ni se guarda ni se manda</span></span>
+            <input type="checkbox" class="switch" data-act="carspeed" ${state.settings.carSpeed ? 'checked' : ''}></label>
+        </div></section>
       <section class="set-group"><h2>Datos</h2>
         <div class="set-card">
           ${setRow(ICON.upload, 'Importar…', 'Copias (.json), ChordPro, texto o .zip', '', '', 'import')}
@@ -8271,6 +8282,7 @@ function showSettings() {
     else if (act === 'fup' || act === 'fdown') { state.settings.fontSize = Math.min(40, Math.max(12, state.settings.fontSize + (act === 'fup' ? 2 : -2))); persistLocal(); draw(); }
     else if (act === 'joinsession') sessionMenu();
     else if (act === 'tuner') openTuner();
+    else if (act === 'car') car.open('manual');
     else if (act === 'import') file.click();
     else if (act === 'bm') { e.preventDefault(); toast('Arrástralo a la barra de marcadores (si no se ve: Ctrl+Mayús+B)'); }
     else if (act === 'export') exportBackup();
@@ -8282,6 +8294,13 @@ function showSettings() {
     if (e.target.dataset.act === 'glass') { setGlass(e.target.checked); draw(); }
     if (e.target.dataset.act === 'glassitems') setItemsGlass(e.target.checked);
     if (e.target.dataset.act === 'lens') setLens(e.target.checked);
+    if (e.target.dataset.act === 'carcharge' || e.target.dataset.act === 'carspeed') {
+      state.settings[e.target.dataset.act === 'carcharge' ? 'carCharge' : 'carSpeed'] = e.target.checked;
+      persistLocal();
+      carAuto.refresh();
+      if (e.target.dataset.act === 'carcharge' && e.target.checked && !navigator.getBattery) toast('Este navegador no dice cuándo se enchufa el cargador: usa el botón o la velocidad');
+      if (e.target.dataset.act === 'carspeed' && e.target.checked && !navigator.geolocation) toast('Este navegador no da la ubicación');
+    }
     if (e.target.dataset.act === 'sharestems') {
       kv.set(SHARE_STEMS_KEY, e.target.checked ? '1' : '0').catch(() => {});
       syncShare();
@@ -9044,6 +9063,9 @@ function showRemix(id) {
       const vt = $('#rx-vtime');
       if (vt) vt.textContent = `${clock(v)} / ${clock(pl.total)}`;
     }
+    // Con el enlace: si deja cambiar el volumen se sabe cuando el reproductor está listo (el aviso, al día)
+    const hv = eng.kind === 'link' && !!study.ctrl?.hasVolume?.();
+    if (hv !== tick.hv) { tick.hv = hv; drawSrc(); }
     if (r === 'end' || tick.was !== eng.playing) { tick.was = eng.playing; drawTr(); const vb = $('#rx-vplay'); if (vb) vb.innerHTML = mode === 'ver' && eng.playing ? `${ICON.pause}<span>Pausa</span>` : `${ICON.play}<span>Escuchar la versión</span>`; }
     // Lo que dura se sabe al sonar (con el enlace): entonces, la línea de tiempo
     if (d && !tick.d) {
@@ -9236,6 +9258,58 @@ function showRemix(id) {
   }
 }
 
+/* ---------- En el coche: botones multimedia y modo coche (ver car.js) ---------- */
+const clickSp = (sp) => document.querySelector(`#study [data-sp="${sp}"]`)?.click();
+const vocalBtns = () => [...document.querySelectorAll('#sp-host-stems [data-stem]')].filter((b) => PARTS[Number(b.dataset.stem)]?.id.startsWith('vocals'));
+const carApi = {
+  info() {
+    const v = study.view, i = studyIndex(), song = studySong() || (study.songId ? findSong(study.songId) : null);
+    if (!song || !audioOf(song)) return { song: null, playing: false, t: 0, dur: 0 };
+    const seq = v?.src ? seqOfKey(v.src) : null, n = v?.queue.length || 0;
+    const where = seq?.container?.name ? `${seq.container.name}${n > 1 && i >= 0 ? ` · ${i + 1} de ${n}` : ''}` : '';
+    const g = study.active?.song === song.id ? groupSections(song.lines)[study.active.gi] : null;
+    const vb = study.src === 'stems' ? vocalBtns() : [];
+    return {
+      song: song.id, title: song.title, artist: song.artist, where,
+      sec: g ? secLabel(g) : '', nextTitle: i >= 0 ? v.queue[i + 1]?.title || '' : '',
+      canNext: i >= 0 && !!v.queue[i + 1],
+      t: studyNow(), dur: (study.dur || 0) / 1000, playing: !!study.playing,
+      voice: { can: vb.length > 0, on: vb.some((b) => b.getAttribute('aria-pressed') === 'true') },
+      auto: studyAuto(),
+    };
+  },
+  act(a, x) {
+    switch (a) {
+      case 'ready': if (!panelOpen(true)) toggleListen(true); break;
+      case 'toggle': case 'next': case 'auto': clickSp(a); break;
+      case 'play': if (!study.playing) clickSp('toggle'); break;
+      case 'pause': if (study.playing) { acctTouch(); studyPause('coche'); } break;
+      case 'prev': if (studyNow() > 4) carApi.act('seekTo', 0); else clickSp('prev'); break;
+      case 'seek': carApi.act('seekTo', studyNow() + x); break;
+      case 'seekTo': {
+        if (!study.ctrl || !study.loaded) break;
+        const d = study.dur ? study.dur / 1000 - 1 : Infinity, t = Math.max(0, Math.min(x, d));
+        study.ctrl.seek(t);
+        study.pos = t * 1000;
+        study.at = performance.now();
+        break;
+      }
+      case 'voice': {
+        const vb = vocalBtns(), on = vb.some((b) => b.getAttribute('aria-pressed') === 'true');
+        vb.filter((b) => (b.getAttribute('aria-pressed') === 'true') === on).forEach((b) => b.click());
+        break;
+      }
+      default: break;
+    }
+  },
+  setting: (k) => !!state.settings[k],
+  toast: (m) => toast(m),
+  closed: () => carAuto.quiet(),
+};
+const keys = mediaKeys(carApi);
+const car = carMode(carApi);
+const carAuto = carTriggers(carApi, car);
+
 function route() {
   const instant = tabNav;
   tabNav = false;
@@ -9349,6 +9423,7 @@ try {
 watchShared();
 refreshStems();
 synKeysLoad();
+steadyTick(() => keys.update(), 500);
 route();
 setTimeout(studyBoot, 0);
 // Canciones con el mapa de calor dentro (de antes): pasa a este navegador y se suben ya sin él.

@@ -886,7 +886,7 @@ dialog.tuner-dlg::backdrop { background: rgb(0 0 0 / 0.5); }
     background: var(--surface); border-left: 1px solid var(--border);
   }
   body.aid-on { --aid-w: clamp(280px, calc(30vw / var(--k, 1)), 380px); }
-  body.aid-on .sheet { margin-right: var(--aid-w); margin-left: max(0px, calc((calc(100vw / var(--k, 1)) - var(--aid-w) - 920px) / 2)); }
+  body.aid-on :is(.sheet, .role-bar) { margin-right: var(--aid-w); margin-left: max(0px, calc((calc(100vw / var(--k, 1)) - var(--aid-w) - 920px) / 2)); }
 }
 
 /* ---- Lista del cancionero o bolo al lado de la letra (pantallas grandes) ---- */
@@ -1025,7 +1025,7 @@ html[data-nav-dir='back']::view-transition-old(sheet) { animation-name: sheet-ou
 .study.min .sp-frame { height: 0; min-height: 0 !important; margin-top: -0.35rem; }
 #sp-min svg { transition: transform 0.15s; }
 .study.min #sp-min svg { transform: rotate(180deg); }
-.study.min .sp-foot, .study.min .sp-box, .study.min .sp-none { display: none; }
+.study.min .sp-foot, .study.min .sp-box, .study.min .sp-none, .study.min .sp-syn { display: none; }
 .sp-foot { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
 .sp-foot .chip-btn svg { width: 0.95rem; height: 0.95rem; }
 .sp-foot [data-sp=auto][aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
@@ -1973,3 +1973,82 @@ html .remix .chip-btn[aria-pressed='true'] { background: color-mix(in srgb, var(
 .rx-pbtns { display: inline-flex; gap: 0.15rem; margin-left: auto; }
 .rx-fade { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; margin-left: auto; }
 .rx-fade input { width: 7rem; }
+
+/* ---- Móvil en horizontal (poca altura) ----
+   Abajo no cabe el reproductor: va en una columna a la derecha, de arriba abajo y con su propio scroll, y
+   la pantalla sigue a su izquierda. Plegado (⌄), vuelve a ser una barra abajo y deja todo el ancho. */
+@media (orientation: landscape) and (max-height: 520px) {
+  :root { --land-w: clamp(270px, calc(44vw / var(--k, 1)), 420px); }
+  .bar { min-height: 46px; padding-top: calc(0.15rem + env(safe-area-inset-top)); padding-bottom: 0.15rem; }
+  .tabbar { padding: 3px; bottom: calc(0.4rem + env(safe-area-inset-bottom)); }
+  .tabbar a { height: 38px; flex-direction: row; gap: 6px; font-size: 0.78rem; }
+  .tabbar a svg { width: 19px; height: 19px; }
+  .tab-pill { top: 3px; bottom: 3px; }
+  .controls { padding-top: 0.25rem; padding-bottom: calc(0.25rem + env(safe-area-inset-bottom)); }
+  body:is(.study-dock, .study-float):has(> .aid:not([hidden]) .study:not(.min)) .aid:not([hidden]) {
+    top: 0; bottom: 0; right: 0; left: auto; width: var(--land-w); max-height: none;
+    border-radius: 0; border: 0; border-left: 1px solid var(--border); box-shadow: none;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding: calc(0.4rem + env(safe-area-inset-top)) calc(0.6rem + env(safe-area-inset-right)) calc(0.6rem + env(safe-area-inset-bottom)) 0.6rem;
+  }
+  body:is(.study-dock, .study-float):has(> .aid:not([hidden]) .study:not(.min)) #app { padding-bottom: 0; margin-right: var(--land-w); }
+  body:is(.study-dock, .study-float):has(> .aid:not([hidden]) .study:not(.min)) .controls { right: var(--land-w); }
+  body:is(.study-dock, .study-float):has(> .aid:not([hidden]) .study:not(.min)) .tabbar { left: calc((100vw / var(--k, 1) - var(--land-w)) / 2); width: min(440px, calc(100vw / var(--k, 1) - var(--land-w) - 1rem)); }
+  body:is(.study-dock, .study-float):has(> .aid:not([hidden]) .study:not(.min)) .library { padding-bottom: 4rem; }
+  body:is(.study-dock, .study-float):has(> .aid:not([hidden]) .study:not(.min)) .fab { right: calc(var(--land-w) + 1rem); bottom: 4rem; }
+  body:is(.study-dock, .study-float):has(> .aid:not([hidden]) .study:not(.min)) .study { padding: 0; }
+  /* Plegado: una barra fina abajo */
+  body.study-dock .aid:not([hidden]):has(.study.min) { padding-top: 0.2rem; padding-bottom: calc(0.2rem + env(safe-area-inset-bottom)); }
+  /* Con el panel de al lado (pantallas anchas): que quepa y, si no, scroll */
+  body.aid-on { --aid-w: var(--land-w); }
+  body.aid-on .aid { top: 46px; width: var(--land-w); overflow-y: auto; overflow-x: hidden; }
+  body.aid-on .library { margin-right: var(--land-w); }
+  body.aid-on .fab { right: calc(var(--land-w) + 1rem); }
+  .aid .sp-stems-row { max-width: 100%; flex-wrap: wrap; justify-content: flex-start; }
+  .aid .sp-stem { width: 42px; height: 42px; font-size: 1.05rem; }
+  body.aid-on:has(.controls) .aid { bottom: calc(52px + env(safe-area-inset-bottom)); }
+}
+
+/* ---------- Modo coche (car.js): oscuro, lo justo, botones enormes ---------- */
+.car {
+  --car-acc: #2fd8d8; --car-card: #15151b;
+  position: fixed; inset: 0; z-index: 60; background: #07070a; color: #f4f4f7;
+  display: grid; grid-template-rows: auto 1fr auto auto; gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overscroll-behavior: contain; touch-action: manipulation;
+}
+body.car-on { overflow: hidden; }
+.car button { font: inherit; color: inherit; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.car button:disabled { opacity: 0.35; cursor: default; }
+.car-top { display: flex; align-items: center; gap: 12px; color: #9a9aa6; font-size: 17px; min-width: 0; }
+.car-where { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.car .car-exit { height: 52px; padding: 0 24px; border-radius: 26px; background: var(--car-card); color: #f4f4f7; font-size: 18px; font-weight: 650; }
+.car-now { display: flex; flex-direction: column; justify-content: center; min-height: 0; gap: 6px; overflow: hidden; }
+.car-title { font-size: clamp(28px, 7vmin, 52px); font-weight: 800; line-height: 1.08; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.car-artist { font-size: clamp(17px, 4.2vmin, 26px); color: #9a9aa6; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.car-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.car-sec { font-size: 20px; font-weight: 700; padding: 6px 16px; border-radius: 999px; background: color-mix(in srgb, var(--car-acc) 22%, transparent); color: var(--car-acc); }
+.car-sec[hidden], .car-after[hidden], .car-chip[hidden] { display: none; }
+.car-after { font-size: 17px; color: #9a9aa6; }
+.car-bar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; font-size: 18px; font-variant-numeric: tabular-nums; color: #9a9aa6; }
+.car-track { height: 12px; border-radius: 6px; background: #2a2a33; overflow: hidden; }
+.car-track i { display: block; height: 100%; background: var(--car-acc); border-radius: 6px; transform-origin: left; transform: scaleX(0); transition: transform 0.25s linear; }
+.car-side { display: contents; }
+.car-keys { display: grid; gap: 10px; grid-template-columns: 1fr 1.2fr 1fr; grid-template-rows: 1fr 1fr; grid-template-areas: 'prev play next' 'back play fwd'; height: min(300px, 38vh); }
+.car-k { border-radius: 24px; background: var(--car-card); display: grid; place-items: center; align-content: center; gap: 2px; font-size: 15px; color: #9a9aa6; font-weight: 600; min-height: 0; }
+.car-k svg { width: 40px; height: 40px; fill: #f4f4f7; stroke: none; }
+.car-k:active:not(:disabled) { transform: scale(0.97); }
+.car-prev { grid-area: prev; } .car-next { grid-area: next; } .car-back { grid-area: back; } .car-fwd { grid-area: fwd; }
+.car-play { grid-area: play; background: var(--car-acc); }
+.car-play svg { width: 58px; height: 58px; fill: #04201f; stroke: none; }
+.car-opt { display: flex; gap: 10px; }
+.car-chip { min-height: 48px; padding: 4px 18px; border-radius: 24px; background: var(--car-card); font-size: 17px; font-weight: 600; }
+.car-chip[aria-pressed='true'] { background: color-mix(in srgb, var(--car-acc) 25%, var(--car-card)); color: var(--car-acc); }
+@media (orientation: landscape) and (max-height: 560px) {
+  .car { grid-template-columns: 1fr 1.05fr; grid-template-rows: auto 1fr auto; column-gap: 22px; }
+  .car-top { grid-column: 1 / -1; }
+  .car-now { grid-column: 1; grid-row: 2; }
+  .car-bar { grid-column: 1; grid-row: 3; }
+  .car-side { grid-column: 2; grid-row: 2 / 4; display: grid; gap: 10px; grid-template-rows: 1fr auto; min-height: 0; }
+  .car-keys { height: auto; min-height: 0; }
+}
