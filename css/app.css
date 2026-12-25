@@ -2008,3 +2008,47 @@ html .remix .chip-btn[aria-pressed='true'] { background: color-mix(in srgb, var(
   .aid .sp-stem { width: 42px; height: 42px; font-size: 1.05rem; }
   body.aid-on:has(.controls) .aid { bottom: calc(52px + env(safe-area-inset-bottom)); }
 }
+
+/* ---------- Modo coche (car.js): oscuro, lo justo, botones enormes ---------- */
+.car {
+  --car-acc: #2fd8d8; --car-card: #15151b;
+  position: fixed; inset: 0; z-index: 60; background: #07070a; color: #f4f4f7;
+  display: grid; grid-template-rows: auto 1fr auto auto; gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; overscroll-behavior: contain; touch-action: manipulation;
+}
+body.car-on { overflow: hidden; }
+.car button { font: inherit; color: inherit; border: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.car button:disabled { opacity: 0.35; cursor: default; }
+.car-top { display: flex; align-items: center; gap: 12px; color: #9a9aa6; font-size: 17px; min-width: 0; }
+.car-where { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.car .car-exit { height: 52px; padding: 0 24px; border-radius: 26px; background: var(--car-card); color: #f4f4f7; font-size: 18px; font-weight: 650; }
+.car-now { display: flex; flex-direction: column; justify-content: center; min-height: 0; gap: 6px; overflow: hidden; }
+.car-title { font-size: clamp(28px, 7vmin, 52px); font-weight: 800; line-height: 1.08; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.car-artist { font-size: clamp(17px, 4.2vmin, 26px); color: #9a9aa6; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.car-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.car-sec { font-size: 20px; font-weight: 700; padding: 6px 16px; border-radius: 999px; background: color-mix(in srgb, var(--car-acc) 22%, transparent); color: var(--car-acc); }
+.car-sec[hidden], .car-after[hidden], .car-chip[hidden] { display: none; }
+.car-after { font-size: 17px; color: #9a9aa6; }
+.car-bar { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; font-size: 18px; font-variant-numeric: tabular-nums; color: #9a9aa6; }
+.car-track { height: 12px; border-radius: 6px; background: #2a2a33; overflow: hidden; }
+.car-track i { display: block; height: 100%; background: var(--car-acc); border-radius: 6px; transform-origin: left; transform: scaleX(0); transition: transform 0.25s linear; }
+.car-side { display: contents; }
+.car-keys { display: grid; gap: 10px; grid-template-columns: 1fr 1.2fr 1fr; grid-template-rows: 1fr 1fr; grid-template-areas: 'prev play next' 'back play fwd'; height: min(300px, 38vh); }
+.car-k { border-radius: 24px; background: var(--car-card); display: grid; place-items: center; align-content: center; gap: 2px; font-size: 15px; color: #9a9aa6; font-weight: 600; min-height: 0; }
+.car-k svg { width: 40px; height: 40px; fill: #f4f4f7; stroke: none; }
+.car-k:active:not(:disabled) { transform: scale(0.97); }
+.car-prev { grid-area: prev; } .car-next { grid-area: next; } .car-back { grid-area: back; } .car-fwd { grid-area: fwd; }
+.car-play { grid-area: play; background: var(--car-acc); }
+.car-play svg { width: 58px; height: 58px; fill: #04201f; stroke: none; }
+.car-opt { display: flex; gap: 10px; }
+.car-chip { min-height: 48px; padding: 4px 18px; border-radius: 24px; background: var(--car-card); font-size: 17px; font-weight: 600; }
+.car-chip[aria-pressed='true'] { background: color-mix(in srgb, var(--car-acc) 25%, var(--car-card)); color: var(--car-acc); }
+@media (orientation: landscape) and (max-height: 560px) {
+  .car { grid-template-columns: 1fr 1.05fr; grid-template-rows: auto 1fr auto; column-gap: 22px; }
+  .car-top { grid-column: 1 / -1; }
+  .car-now { grid-column: 1; grid-row: 2; }
+  .car-bar { grid-column: 1; grid-row: 3; }
+  .car-side { grid-column: 2; grid-row: 2 / 4; display: grid; gap: 10px; grid-template-rows: 1fr auto; min-height: 0; }
+  .car-keys { height: auto; min-height: 0; }
+}

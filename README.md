@@ -691,6 +691,30 @@ o al final, desde el primero). **Mínimo
   guardan en la canción (`remix`, se sincronizan con ella). La lógica está en `js/remix.js`
   (puntos, tramos, plan con fundidos, volumen en cada momento) y el motor con pistas en
   `js/remix-player.js`.
+- **En el coche**. *Botones multimedia* (los del volante por Bluetooth, los de los auriculares y los
+  de la pantalla bloqueada): ChordBook le dice al sistema qué suena (título, artista y la lista: «La
+  Tregua · 15 de 41», con la barra de tiempo) y qué hacer con cada botón: play y pausa, **siguiente** y
+  **anterior** de la lista (anterior, pasados 4 s, vuelve al principio de la canción) y ±10 s. Antes
+  los recibía el reproductor de Spotify incrustado y «siguiente» hacía cosas raras: el navegador manda
+  los botones al marco donde suena algo, y ahora la página tiene algo sonando (un silencio en bucle,
+  mientras suena la canción), así que llegan a ChordBook. Con las pistas separadas o lo sintetizado
+  también salen los controles en la pantalla bloqueada. *Modo coche* (🚗 en el reproductor, o Ajustes →
+  Modo coche): pantalla completa y oscura con lo que suena, la sección, la siguiente de la lista, la
+  barra de tiempo y cinco botones enormes (anterior, −10 s, play/pausa, +10 s, siguiente); con pistas,
+  «🎤 Quitar la voz» (para cantar); y «Seguir con la siguiente». En horizontal, lo que suena a la
+  izquierda y los botones a la derecha. La pantalla no se apaga mientras está abierto. *Que se abra
+  solo* (Ajustes → Modo coche, apagado por defecto): **al enchufar el cargador** (con ChordBook abierto;
+  el navegador avisa cuando empieza a cargar) o **al ir en coche** (a más de 20 km/h dos veces seguidas,
+  con la ubicación del móvil, solo con ChordBook delante y sin guardarla ni mandarla). Una web no puede
+  saber si el móvil está conectado al coche por Bluetooth o a Android Auto, por eso estas dos pistas.
+  Si se sale a mano, no se vuelve a abrir solo hasta el próximo enchufe o, por la velocidad, en media
+  hora. **Android Auto**: solo admite apps nativas de Android (no webs ni apps instaladas desde el
+  navegador); con Android Auto, los botones del volante van a la última app de música compatible (la
+  de Spotify, por ejemplo), no a ChordBook. Está en `js/car.js`.
+- **Móvil en horizontal**: con poca altura, el reproductor va en una columna a la derecha (de arriba
+  abajo, con su propio scroll) y la pantalla sigue a su izquierda; plegado (⌄), vuelve a ser una barra
+  abajo y deja todo el ancho. Cabecera, pestañas y botonera más bajas. Con el panel de al lado
+  (pantallas de 900 px o más), más ancho y con scroll.
 - **Copia de seguridad**: Ajustes → «Exportar copia». Un único `chordbook-AAAA-MM-DD.json`
   con todo: canciones, cancioneros, bolos, grupos y sus ajustes. «Importar…» acepta ese .json y
   deja elegir entre **combinar** (añade lo que falta y actualiza lo que sea más reciente; no
